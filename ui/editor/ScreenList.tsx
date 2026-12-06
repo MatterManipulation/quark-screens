@@ -54,6 +54,14 @@ export function ScreenList(props: Props) {
   useEffect(() => {
     if (collapsed && collapsed !== props.screen) setCollapsed(undefined);
   }, [props.screen, collapsed]);
+  useEffect(() => {
+    if (!props.locked) return;
+    setRenaming(undefined);
+    setDeleting(undefined);
+    drag.current = undefined;
+    setDragging(undefined);
+    setOver(undefined);
+  }, [props.locked]);
 
   const act = (ops: readonly Op[] | undefined, label: string, then?: string) => {
     if (props.locked) return;
@@ -235,7 +243,9 @@ export function ScreenList(props: Props) {
                           setCollapsed(undefined);
                           props.onScreen(item);
                         }}
-                        onDoubleClick={() => setRenaming({ kind: "screen", id: item.id })}
+                        onDoubleClick={() => {
+                          if (!props.locked) setRenaming({ kind: "screen", id: item.id });
+                        }}
                         onPointerDown={(event) => drags.down(item.id, event)}
                         onPointerMove={drags.move}
                         onPointerUp={drags.up}
@@ -263,6 +273,7 @@ export function ScreenList(props: Props) {
                       components={doc.components}
                       onLayer={props.onLayer}
                       onApply={onApply}
+                      locked={props.locked}
                     />
                   )}
                 </li>

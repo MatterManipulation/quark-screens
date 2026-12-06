@@ -1,19 +1,14 @@
 import { Button, Icon, Tooltip, WindowActions, WindowDock } from "@matter/ui";
 import type { ComponentProps } from "react";
-import type { FileSummary } from "../../src/service.js";
 import { ActNote } from "./ActNote.js";
 import { ClashNotice } from "./ClashNotice.js";
-import { ShareReview } from "./comments/ShareReview.js";
 import { Dock, modeLabel, PhoneDock } from "./Dock.js";
 import type { LayerKind } from "./layer-acts.js";
-import { NameDialog } from "./NameDialog.js";
-import { SaveVersionDialog } from "./SaveVersion.js";
 import type { SaveState } from "./useDesign.js";
 
 type Action = NonNullable<ComponentProps<typeof WindowActions>["actions"]>[number];
 type ActNoteProp = ComponentProps<typeof ActNote>["note"];
 type ClashResolve = ComponentProps<typeof ClashNotice>["onResolve"];
-type DialogProblem = ComponentProps<typeof NameDialog>["problem"];
 
 export function EditorLead({
   note,
@@ -240,82 +235,5 @@ export function EditorNotice({
         </Tooltip>
       )}
     </div>
-  );
-}
-
-export function EditorDialogs({
-  fileId,
-  save,
-  naming,
-  createBusy,
-  createProblem,
-  onCancelNew,
-  onCreate,
-  renaming,
-  renameProblem,
-  onCancelRename,
-  onRename,
-  versioning,
-  onCloseVersion,
-  sharing,
-  onCloseShare,
-}: {
-  readonly fileId: string | undefined;
-  readonly save: SaveState;
-  readonly naming: boolean;
-  readonly createBusy: boolean;
-  readonly createProblem: DialogProblem;
-  readonly onCancelNew: () => void;
-  readonly onCreate: (title: string) => void | Promise<void>;
-  readonly renaming: FileSummary | undefined;
-  readonly renameProblem: DialogProblem;
-  readonly onCancelRename: () => void;
-  readonly onRename: (title: string) => void | Promise<void>;
-  readonly versioning: FileSummary | undefined;
-  readonly onCloseVersion: () => void;
-  readonly sharing: FileSummary | undefined;
-  readonly onCloseShare: () => void;
-}) {
-  return (
-    <>
-      {naming && (
-        <NameDialog
-          title="New file"
-          label="File name"
-          action="Create"
-          name="Untitled"
-          busy={createBusy}
-          problem={createProblem}
-          onCancel={onCancelNew}
-          onDone={onCreate}
-        />
-      )}
-      {renaming && (
-        <NameDialog
-          title="Rename file"
-          label="File name"
-          action="Rename"
-          name={renaming.title}
-          problem={renameProblem}
-          onCancel={onCancelRename}
-          onDone={onRename}
-        />
-      )}
-      {versioning && (
-        <SaveVersionDialog
-          file={versioning.id}
-          edits={versioning.id === fileId ? save : undefined}
-          onClose={onCloseVersion}
-        />
-      )}
-      {sharing && (
-        <ShareReview
-          file={sharing.id}
-          title={sharing.title}
-          rev={sharing.rev}
-          onClose={onCloseShare}
-        />
-      )}
-    </>
   );
 }

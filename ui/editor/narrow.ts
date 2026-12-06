@@ -41,7 +41,7 @@ export function stepScreen(
 }
 
 /** An element's laid-out width, kept current as it resizes (Infinity until measured). */
-export function useWidth(ref: RefObject<HTMLElement | null>): number {
+export function useWidth(ref: RefObject<HTMLElement | null>, key?: unknown): number {
   const [width, setWidth] = useState(Number.POSITIVE_INFINITY);
   useLayoutEffect(() => {
     const element = ref.current;
@@ -51,6 +51,6 @@ export function useWidth(ref: RefObject<HTMLElement | null>): number {
     const watch = new ResizeObserver(measure);
     watch.observe(element);
     return () => watch.disconnect();
-  }, [ref]);
+  }, [ref, key]);
   return width;
 }

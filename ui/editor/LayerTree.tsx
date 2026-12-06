@@ -20,6 +20,7 @@ type Props = {
   readonly components: DesignFile["components"];
   readonly onLayer: (layer: string, extend: boolean) => void;
   readonly onApply: (ops: readonly Op[], label: string) => string | undefined;
+  readonly locked?: string;
 };
 
 type Over = { readonly id: string; readonly zone: Zone };
@@ -32,13 +33,30 @@ export function indentOf(depth: number): number {
   return 6 + Math.max(0, depth - 1) * 10;
 }
 
-export function LayerTree({ tree, scope, label, selected, components, onLayer, onApply }: Props) {
+export function LayerTree({
+  tree,
+  scope,
+  label,
+  selected,
+  components,
+  onLayer,
+  onApply,
+  locked,
+}: Props) {
   const drag = useRef<Drag | undefined>(undefined);
   const swallow = useRef(false);
   const [over, setOver] = useState<Over | undefined>();
   const [dragging, setDragging] = useState<string | undefined>();
   const [renaming, setRenaming] = useState<string | undefined>();
   const reveal = useMemo(() => holding(tree, selected), [tree, selected]);
+
+  useEffect(() => {
+    if (!locked) return;
+    setRenaming(undefined);
+    drag.current = undefined;
+    setDragging(undefined);
+    setOver(undefined);
+  }, [locked]);
 
   const overAt = (x: number, y: number): Over | undefined => {
     const row = document.elementFromPoint(x, y)?.closest<HTMLElement>("[data-layer-row]");
@@ -52,7 +70,7 @@ export function LayerTree({ tree, scope, label, selected, components, onLayer, o
   };
 
   const down = (layer: string, event: PointerEvent<HTMLButtonElement>) => {
-    if (event.button !== 0 || layer === tree.id || renaming) return;
+    if (locked || event.button !== 0 || layer === tree.id || renaming) return;
     drag.current = { layer, x: event.clientX, y: event.clientY, moved: false };
     event.currentTarget.setPointerCapture(event.pointerId);
   };
@@ -106,7 +124,9 @@ export function LayerTree({ tree, scope, label, selected, components, onLayer, o
         }
         onLayer(id, extend);
       }}
-      onRename={setRenaming}
+      onRename={(id) => {
+        if (!locked) setRenaming(id);
+      }}
       onRenamed={(id, name) => {
         setRenaming(undefined);
         if (name)

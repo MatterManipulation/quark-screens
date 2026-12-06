@@ -1,5 +1,6 @@
 // Versions beside the work: the panel's list, and the saved Version the board shows in the
 // file's place, read only, until Back to now. The editor holds one of these.
+import { useComputer } from "@matter/sdk/window";
 import { useCallback, useState } from "react";
 import type { DesignFile } from "../../../src/model/types.js";
 import type { VersionFacts } from "../../../src/model/versions.js";
@@ -12,14 +13,16 @@ type Now = { readonly rev: number; readonly doc: DesignFile };
 export type VersionView = ReturnType<typeof useVersionView>;
 
 export function useVersionView(file: string | undefined, now: Now | undefined) {
-  // Open for one file: opening another file closes it.
+  const computer = useComputer()?.on ?? "";
+  const key = file ? `${computer}\0${file}` : undefined;
+  // Open for one `(computer, file)`: opening another file or switching computer closes it.
   const [openFor, setOpenFor] = useState<string>();
-  const [pick, setPick] = useState<{ readonly file: string; readonly rev: number }>();
-  const open = file !== undefined && openFor === file;
+  const [pick, setPick] = useState<{ readonly key: string; readonly rev: number }>();
+  const open = key !== undefined && openFor === key;
   const nowRev = now?.rev ?? 0;
   const { list, older } = useVersionList(file, nowRev, open);
   const rows = list ? versionRows(nowRev, list.versions) : [];
-  const picked = open && pick?.file === file ? pick.rev : undefined;
+  const picked = open && pick?.key === key ? pick.rev : undefined;
   /** A saved Version shown on the board in place of the file; none while it shows now. */
   const showing = picked !== undefined && picked !== now?.rev ? picked : undefined;
   const doc: VersionDoc = useVersionDoc(file ?? "", showing, now);
@@ -32,9 +35,9 @@ export function useVersionView(file: string | undefined, now: Now | undefined) {
   }, []);
   const choose = useCallback(
     (rev: number) => {
-      if (file) setPick({ file, rev });
+      if (key) setPick({ key, rev });
     },
-    [file],
+    [key],
   );
 
   /** Keys while open: Escape closes; the arrows walk the list from the panel, or anywhere
@@ -60,9 +63,9 @@ export function useVersionView(file: string | undefined, now: Now | undefined) {
 
   return {
     open,
-    /** Opens the panel for `id`, showing the file as it is now. */
+    /** Opens the panel for `id` on the current computer, showing the file as it is now. */
     openFor: (id: string) => {
-      setOpenFor(id);
+      setOpenFor(`${computer}\0${id}`);
       setPick(undefined);
     },
     close,

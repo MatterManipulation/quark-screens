@@ -11,7 +11,7 @@ import {
   ProblemNotice,
   Segmented,
 } from "@matter/ui";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { fileName } from "../../../src/export/names.js";
 import { stillPlan } from "../../../src/export/still.js";
 import { screenById } from "../../../src/model/edit.js";
@@ -59,6 +59,13 @@ export function ExportDialog({
   const [failed, setFailed] = useState<Problem>();
   const stillCall = useCall(Library.exportStill);
   const packetCall = useCall(Library.exportPacket);
+  const live = useRef(true);
+  useEffect(
+    () => () => {
+      live.current = false;
+    },
+    [],
+  );
   // A screen the picked Version doesn't have starts again from its start screen.
   const choice =
     still && doc && screenById(doc, still.screen) ? still : doc ? firstStill(doc) : undefined;
@@ -86,12 +93,12 @@ export function ExportDialog({
           : { title: "Save the code packet", suggestedName: fileName(`${file.title} packet`) },
       );
     } catch (error) {
-      setFailed(problemOf(error));
+      if (live.current) setFailed(problemOf(error));
       return;
     } finally {
-      setPicking(false);
+      if (live.current) setPicking(false);
     }
-    if (!path) return;
+    if (!path || !live.current) return;
     const result =
       kind === "still"
         ? await stillCall.run({
@@ -101,7 +108,7 @@ export function ExportDialog({
             ...(from !== current && { rev: from }),
           })
         : await packetCall.run({ file: file.id, path, ...(from !== current && { rev: from }) });
-    if (result.ok) setSaved(result.value.path);
+    if (live.current && result.ok) setSaved(result.value.path);
   };
 
   return (

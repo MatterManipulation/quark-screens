@@ -7,17 +7,28 @@
 
 /* Library: files, then the open file's pages, screens and layers */
 .screens-library {
+  --matter-computer-inset: 8px;
   display: flex;
   flex-direction: column;
   gap: 8px;
   padding: 8px 8px 16px;
   min-height: 0;
 }
+.screens-computer {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
 .screens-library-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 4px;
   padding: 0 0 4px;
+}
+.screens-library-notice-slot {
+  flex: 1 0 100%;
+  min-width: 0;
 }
 .screens-library-head > :first-child {
   flex: 1;
@@ -186,6 +197,9 @@
 }
 .screens-layers .screens-row {
   min-height: 26px;
+}
+.screens-computer[data-away] .screens-row {
+  opacity: 0.65;
 }
 .screens-layers .screens-row-pick {
   min-height: 26px;

@@ -1,9 +1,9 @@
 // A file's notes as the window reads them, and the person's acts on them. A pin or a reply
 // made on a phone goes when its computer is back, so neither is lost to a moment away.
 import { problemOf } from "@matter/sdk";
-import { useCall, useLastingCall, useRead } from "@matter/sdk/window";
+import { useCall, useComputer, useLastingCall, useRead } from "@matter/sdk/window";
 import type { ProblemNotice } from "@matter/ui";
-import { useCallback, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { Note, NoteBox, NoteWhere } from "../../../src/model/comments.js";
 import type { Step } from "../../../src/model/routes.js";
 import { Notes, type NotesLive } from "../../../src/service.js";
@@ -49,12 +49,23 @@ function parseNotes(text: string): readonly Note[] {
 const words = (problem: unknown) => problemOf(problem).message;
 
 export function useNotes(file: string | undefined): NotesApi {
+  const computer = useComputer()?.on ?? "";
+  const key = file ? `${computer}\0${file}` : undefined;
   const read = useRead(Notes.file, file ? { file } : undefined);
-  const live = read.kind === "ready" ? read.value : read.kind === "loading" ? read.last : undefined;
+  const [lastLive, setLastLive] = useState<{ readonly key: string; readonly value: NotesLive }>();
+  const readyLive = read.kind === "ready" ? read.value : undefined;
+  useEffect(() => {
+    if (key && readyLive) setLastLive({ key, value: readyLive });
+  }, [key, readyLive]);
+  const live = readyLive ?? (lastLive && lastLive.key === key ? lastLive.value : undefined);
   const pinCall = useLastingCall(Notes.pin);
   const replyCall = useLastingCall(Notes.reply);
   const resolveCall = useCall(Notes.resolve);
   const removeCall = useCall(Notes.remove);
+  const [actError, setActError] = useState<{
+    readonly key: string;
+    readonly problem: NotesApi["problem"];
+  }>();
 
   const pin = useCallback(
     async (input: PinInput) => {
@@ -84,13 +95,23 @@ export function useNotes(file: string | undefined): NotesApi {
       pin,
       reply,
       resolve: (note: number, resolved: boolean) => {
-        if (file) void runResolve({ file, note, resolved });
+        if (!file || !key) return;
+        const forKey = key;
+        setActError(undefined);
+        void runResolve({ file, note, resolved }).then((done) => {
+          if (!done.ok && done.problem) setActError({ key: forKey, problem: done.problem });
+        });
       },
       remove: (note: number) => {
-        if (file) void runRemove({ file, note });
+        if (!file || !key) return;
+        const forKey = key;
+        setActError(undefined);
+        void runRemove({ file, note }).then((done) => {
+          if (!done.ok && done.problem) setActError({ key: forKey, problem: done.problem });
+        });
       },
-      problem: resolveCall.problem ?? removeCall.problem,
+      problem: actError && actError.key === key ? actError.problem : undefined,
     }),
-    [live, pin, reply, file, runResolve, runRemove, resolveCall.problem, removeCall.problem],
+    [live, pin, reply, file, key, runResolve, runRemove, actError],
   );
 }

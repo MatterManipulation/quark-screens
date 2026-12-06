@@ -12,10 +12,14 @@ import { RowMenu } from "./RowMenu.js";
 
 export function LibraryDeleted({
   trash,
+  away = false,
+  own = true,
   onRestored,
 }: {
   trash: readonly DeletedSummary[];
-  onRestored: (id: string) => void;
+  away?: boolean;
+  own?: boolean;
+  onRestored: (id: string, startedOwn: boolean) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [purging, setPurging] = useState<DeletedSummary>();
@@ -43,36 +47,40 @@ export function LibraryDeleted({
                   <span className="screens-row-title">{file.title}</span>
                   <span className="screens-row-meta">{deletedWords(file.deleted, now)}</span>
                 </div>
-                <RowMenu
-                  label={`Actions for ${file.title}`}
-                  groups={[
-                    [
-                      {
-                        label: "Restore",
-                        icon: "undo",
-                        onSelect: async () => {
-                          const result = await restore.run({ file: file.id });
-                          if (result.ok) onRestored(file.id);
+                {!away && (
+                  <RowMenu
+                    label={`Actions for ${file.title}`}
+                    groups={[
+                      [
+                        {
+                          label: "Restore",
+                          icon: "undo",
+                          onSelect: async () => {
+                            if (away) return;
+                            const startedOwn = own;
+                            const result = await restore.run({ file: file.id });
+                            if (result.ok) onRestored(file.id, startedOwn);
+                          },
                         },
-                      },
-                    ],
-                    [
-                      {
-                        label: "Delete for good…",
-                        icon: "delete",
-                        danger: true,
-                        onSelect: () => setPurging(file),
-                      },
-                    ],
-                  ]}
-                />
+                      ],
+                      [
+                        {
+                          label: "Delete for good…",
+                          icon: "delete",
+                          danger: true,
+                          onSelect: () => setPurging(file),
+                        },
+                      ],
+                    ]}
+                  />
+                )}
               </div>
             </li>
           ))}
         </ul>
       )}
       <ProblemNotice problem={restore.problem ?? purge.problem} />
-      {purging && (
+      {purging && !away && (
         <ConfirmModal
           title={`Delete ${purging.title} for good?`}
           body={`Its screens, Versions and notes go. A safety copy keeps it for ${SAFETY_DAYS} days.`}

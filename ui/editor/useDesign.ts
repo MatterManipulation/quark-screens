@@ -1,6 +1,6 @@
 // The open file as the person edits it: a draft that changes at once, saved in
 // order behind the scenes, with one chronological Undo that includes the agent's changes.
-import { useCall, useLastingCall, useRead } from "@matter/sdk/window";
+import { type LastingCall, useCall, useLastingCall, useRead } from "@matter/sdk/window";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { applyOps, type Op } from "../../src/model/edit.js";
 import type { DesignFile } from "../../src/model/types.js";
@@ -15,7 +15,165 @@ export type SaveState =
   /** Another save changed what the person is changing: saving waits for `resolve`. */
   | { readonly kind: "clash"; readonly names: readonly string[] };
 
-type Draft = { readonly file: string; readonly doc: DesignFile; readonly rev: number };
+type Draft = {
+  readonly key: string;
+  readonly file: string;
+  readonly doc: DesignFile;
+  readonly rev: number;
+};
+
+type SaveCall = LastingCall<
+  { readonly file: string; readonly base: number; readonly doc: never },
+  { readonly rev: number },
+  unknown
+>;
+
+type QueueHooks = {
+  readonly onSaved: (doc: DesignFile, rev: number, stillDirty: boolean) => void;
+  readonly onChanged: () => void;
+  readonly onState: (state: SaveState) => void;
+  readonly onSettledEmpty: (key: string) => void;
+};
+
+/** One `(computer, file)` save queue, bound to its originating `useLastingCall`.
+ * Retained across file/computer switches while an edit is pending, clashed, or failed,
+ * so a rejected or clashed detached save is rebased or surfaced when the person returns. */
+class SaveQueue {
+  readonly key: string;
+  readonly file: string;
+  private readonly call: SaveCall;
+  private hooks: QueueHooks;
+  baseDoc: DesignFile;
+  baseRev: number;
+  latest: DesignFile;
+  dirty = false;
+  sending = false;
+  clash:
+    | { readonly doc: DesignFile; readonly rev: number; readonly names: readonly string[] }
+    | undefined;
+  lastError: string | undefined;
+  detached = false;
+  private timer: ReturnType<typeof setTimeout> | undefined;
+
+  constructor(options: {
+    key: string;
+    file: string;
+    call: SaveCall;
+    doc: DesignFile;
+    rev: number;
+    hooks: QueueHooks;
+  }) {
+    this.key = options.key;
+    this.file = options.file;
+    this.call = options.call;
+    this.baseDoc = options.doc;
+    this.baseRev = options.rev;
+    this.latest = options.doc;
+    this.hooks = options.hooks;
+  }
+
+  get hasUnsettledWork(): boolean {
+    return this.dirty || this.sending || this.clash !== undefined || this.lastError !== undefined;
+  }
+
+  reattach(hooks: QueueHooks): SaveState {
+    this.hooks = hooks;
+    this.detached = false;
+    if (this.clash) return { kind: "clash", names: this.clash.names };
+    if (this.lastError) return { kind: "failed", message: this.lastError };
+    if (this.sending || this.dirty) return { kind: "saving" };
+    return { kind: "saved" };
+  }
+
+  schedule(doc: DesignFile) {
+    if (this.detached) return;
+    this.latest = doc;
+    this.dirty = true;
+    this.lastError = undefined;
+    if (this.timer) clearTimeout(this.timer);
+    if (this.clash) return;
+    this.hooks.onState({ kind: "saving" });
+    this.timer = setTimeout(() => {
+      this.timer = undefined;
+      void this.flush();
+    }, saveDelay);
+  }
+
+  pauseForClash(doc: DesignFile, rev: number, names: readonly string[]) {
+    this.clash = { doc, rev, names };
+    this.lastError = undefined;
+    if (this.timer) {
+      clearTimeout(this.timer);
+      this.timer = undefined;
+    }
+  }
+
+  adopt(doc: DesignFile, rev: number, clearDirty: boolean) {
+    this.baseDoc = doc;
+    this.baseRev = rev;
+    this.clash = undefined;
+    this.lastError = undefined;
+    if (clearDirty) {
+      this.latest = doc;
+      this.dirty = false;
+      if (this.timer) {
+        clearTimeout(this.timer);
+        this.timer = undefined;
+      }
+    }
+  }
+
+  async flush() {
+    if (this.clash || this.sending || !this.dirty) return;
+    this.dirty = false;
+    this.sending = true;
+    this.lastError = undefined;
+    if (!this.detached) this.hooks.onState({ kind: "saving" });
+    const doc = this.latest;
+    const base = this.baseRev;
+    const answer = await this.call({ file: this.file, base, doc: doc as never });
+    this.sending = false;
+    if (answer.outcome === "answered" && answer.ok) {
+      this.baseDoc = doc;
+      this.baseRev = answer.value.rev;
+      if (!this.detached) this.hooks.onSaved(doc, answer.value.rev, this.dirty);
+      if (this.dirty && !this.clash) {
+        void this.flush();
+      } else if (this.detached && !this.hasUnsettledWork) {
+        this.hooks.onSettledEmpty(this.key);
+      }
+      return;
+    }
+    const problem = answer.problem as { code?: string; message?: string };
+    if (problem.code === "SCREENS_FILE_CHANGED") {
+      // Someone else saved first: keep dirty so the follow effect rebases now (or on return).
+      this.dirty = true;
+      if (!this.detached) this.hooks.onChanged();
+      return;
+    }
+    const message = problem.message ?? "Screens couldn't save that.";
+    this.lastError = message;
+    if (!this.detached) this.hooks.onState({ kind: "failed", message });
+  }
+
+  detach(flushPending: boolean): boolean {
+    this.detached = true;
+    if (this.timer) {
+      clearTimeout(this.timer);
+      this.timer = undefined;
+    }
+    if (!flushPending) {
+      this.dirty = false;
+      this.clash = undefined;
+      this.lastError = undefined;
+      return false;
+    }
+    if (this.dirty && !this.clash && !this.sending) {
+      void this.flush();
+    }
+    return this.hasUnsettledWork;
+  }
+}
 
 export type Design = {
   readonly open: OpenFile | null | undefined;
@@ -36,6 +194,19 @@ export type Design = {
 
 const saveDelay = 250;
 const parsed = new Map<string, DesignFile>();
+/** Unsettled save queues kept on `globalThis` for the lifetime of the Matter page, shared
+ * across per-computer bundles so closing and reopening Screens on any computer recovers
+ * any conflicted or failed draft instead of losing it. */
+const RETAINED_KEY = Symbol.for("matter.screens.retainedQueues");
+function retainedQueues(): Map<string, SaveQueue> {
+  const host = globalThis as Record<PropertyKey, unknown>;
+  let map = host[RETAINED_KEY] as Map<string, SaveQueue> | undefined;
+  if (!map) {
+    map = new Map<string, SaveQueue>();
+    host[RETAINED_KEY] = map;
+  }
+  return map;
+}
 /** The window reads each revision's JSON once. */
 export function parseDoc(text: string): DesignFile {
   let doc = parsed.get(text);
@@ -58,20 +229,45 @@ export function incomingStep(open: OpenFile): { readonly label: string; readonly
   return { label: "Change from elsewhere" };
 }
 
-export function useDesign(file: string | undefined): Design {
+export function useDesign(file: string | undefined, computer?: string): Design {
+  const key = file ? `${computer ?? ""}\0${file}` : undefined;
   const read = useRead(Library.file, file ? { file } : undefined);
-  const open = read.kind === "ready" ? read.value : read.kind === "loading" ? read.last : undefined;
-  const call = useLastingCall(Library.save);
+  const [lastOpen, setLastOpen] = useState<{
+    readonly key: string;
+    readonly value: OpenFile | null;
+  }>();
+  const hasReady = read.kind === "ready";
+  const readyValue = hasReady ? read.value : undefined;
+  useEffect(() => {
+    if (!key || !hasReady || readyValue === undefined) return;
+    if (readyValue === null || readyValue.id === file) setLastOpen({ key, value: readyValue });
+  }, [key, file, hasReady, readyValue]);
+  const open: OpenFile | null | undefined =
+    hasReady && readyValue !== undefined && (readyValue === null || readyValue.id === file)
+      ? readyValue
+      : lastOpen && lastOpen.key === key
+        ? lastOpen.value
+        : undefined;
+
+  const call = useLastingCall(Library.save) as unknown as SaveCall;
   // Undo of a Keep reopens the notes it resolved; Redo resolves them again.
   const keptCall = useCall(Notes.kept);
-  const keptNotes = useRef(keptCall.run);
-  keptNotes.current = keptCall.run;
+  const keptNotes = useRef<{ readonly key: string | undefined; readonly run: typeof keptCall.run }>(
+    {
+      key,
+      run: keptCall.run,
+    },
+  );
+  keptNotes.current = { key, run: keptCall.run };
   const settleNotes = useCallback(
     (step: Snapshot, kept: boolean) => {
-      if (step.kept && file) void keptNotes.current({ file, proposal: step.kept, kept });
+      if (step.kept && file && key && keptNotes.current.key === key) {
+        void keptNotes.current.run({ file, proposal: step.kept, kept });
+      }
     },
-    [file],
+    [file, key],
   );
+
   const [draft, setDraftState] = useState<Draft | undefined>();
   // The draft as it is now, for edits a field bound earlier (an op applies to the latest doc).
   const current = useRef<Draft | undefined>(undefined);
@@ -82,225 +278,272 @@ export function useDesign(file: string | undefined): Design {
   const [save, setSave] = useState<SaveState>({ kind: "saved" });
   const [past, setPast] = useState<readonly Snapshot[]>([]);
   const [future, setFuture] = useState<readonly Snapshot[]>([]);
-  // What the draft builds on: the last accepted design this window saw or saved.
-  const adopted = useRef<Draft | undefined>(undefined);
-  // The newer file that clashed with the draft, held until the person chooses.
-  const clash = useRef<{ readonly doc: DesignFile; readonly rev: number } | undefined>(undefined);
-  const latest = useRef<DesignFile | undefined>(undefined);
-  const dirty = useRef(false);
-  const sending = useRef(false);
+  // Active save queue for the current `(computer, file)`. Unsettled queues from other files,
+  // other computers, or prior window opens live in `retainedQueues` for the page's lifetime.
+  const queue = useRef<SaveQueue | undefined>(undefined);
   // Bumped when a save settles, so changes that arrived meanwhile are judged by revision then.
   const [settled, setSettled] = useState(0);
-  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
-  const flush = useCallback(async () => {
-    const base = adopted.current;
-    const doc = latest.current;
-    if (clash.current || sending.current || !dirty.current || !file || !doc || base?.file !== file)
-      return;
-    dirty.current = false;
-    sending.current = true;
-    setSave({ kind: "saving" });
-    const answer = await call({ file, base: base.rev, doc: doc as never });
-    sending.current = false;
-    if (answer.outcome === "answered" && answer.ok) {
-      adopted.current = { file, doc, rev: answer.value.rev };
-      const shown = current.current;
-      if (shown && shown.file === file) setDraft({ ...shown, rev: answer.value.rev });
-      setSettled((n) => n + 1);
-      if (dirty.current) void flush();
-      else setSave({ kind: "saved" });
-      return;
-    }
-    const problem = answer.problem as { code?: string; message?: string };
-    if (problem.code === "SCREENS_FILE_CHANGED") {
-      // Someone else saved first: the follow effect lays this draft over their change and
-      // saves again, now or when their change arrives.
-      dirty.current = true;
-      setSettled((n) => n + 1);
-      return;
-    }
-    setSave({ kind: "failed", message: problem.message ?? "Screens couldn't save that." });
-  }, [call, file, setDraft]);
-
-  const persist = useCallback(
-    (doc: DesignFile) => {
-      latest.current = doc;
-      dirty.current = true;
-      if (timer.current) clearTimeout(timer.current);
-      if (clash.current) return;
-      setSave({ kind: "saving" });
-      timer.current = setTimeout(() => void flush(), saveDelay);
-    },
-    [flush],
+  const hooksFor = useCallback(
+    (forKey: string): QueueHooks => ({
+      onSaved: (_savedDoc, savedRev, stillDirty) => {
+        const shown = current.current;
+        if (shown && shown.key === forKey) setDraft({ ...shown, rev: savedRev });
+        setSettled((n) => n + 1);
+        if (!stillDirty) setSave({ kind: "saved" });
+      },
+      onChanged: () => setSettled((n) => n + 1),
+      onState: setSave,
+      onSettledEmpty: (settledKey) => {
+        const map = retainedQueues();
+        if (map.get(settledKey)?.detached) map.delete(settledKey);
+      },
+    }),
+    [setDraft],
   );
 
-  // Follow the saved file: adopt changes from elsewhere (the agent, a Keep, another window).
-  // Unsaved edits of the person's are laid over the newer file, never sent over it; where
-  // both changed the same thing, saving waits for the person to choose.
+  const makeQueue = useCallback(
+    (forKey: string, forFile: string, doc: DesignFile, rev: number) =>
+      new SaveQueue({
+        key: forKey,
+        file: forFile,
+        call,
+        doc,
+        rev,
+        hooks: hooksFor(forKey),
+      }),
+    [call, hooksFor],
+  );
+
+  // On file/computer switch: detach and flush the previous queue, keeping it in `retainedQueues()`
+  // until settled; reattach any retained unsettled queue for the new `(computer, file)`.
   useEffect(() => {
-    if (!open || !file || open.id !== file) return;
-    const incoming = parseDoc(open.doc);
-    const base = adopted.current;
-    if (base?.file !== file) {
-      adopted.current = { file, doc: incoming, rev: open.rev };
-      latest.current = incoming;
-      dirty.current = false;
-      // A question about the file before goes with it.
-      if (clash.current) setSave({ kind: "saved" });
-      clash.current = undefined;
-      setDraft({ file, doc: incoming, rev: open.rev });
+    const map = retainedQueues();
+    const prev = queue.current;
+    if (prev && prev.key !== key) {
+      if (prev.detach(true)) map.set(prev.key, prev);
+      else map.delete(prev.key);
+      queue.current = undefined;
+    }
+    setPast([]);
+    setFuture([]);
+    if (key) {
+      const kept = map.get(key);
+      if (kept) {
+        map.delete(key);
+        queue.current = kept;
+        setSave(kept.reattach(hooksFor(key)));
+        setDraft({ key, file: kept.file, doc: kept.latest, rev: kept.baseRev });
+      } else {
+        setSave({ kind: "saved" });
+      }
+    } else {
+      setSave({ kind: "saved" });
+    }
+  }, [key, hooksFor, setDraft]);
+
+  // On window unmount: detach and flush the active queue, retaining it if still unsettled so
+  // reopening Screens can recover a conflicted or failed draft.
+  useEffect(
+    () => () => {
+      const active = queue.current;
+      queue.current = undefined;
+      if (active) {
+        const map = retainedQueues();
+        if (active.detach(true)) map.set(active.key, active);
+        else map.delete(active.key);
+      }
+    },
+    [],
+  );
+
+  // Follow the saved file: adopt changes from elsewhere (the agent, a Keep, another window),
+  // rebase any retained unsettled draft on return, or clear the open draft on authoritative `null`.
+  useEffect(() => {
+    if (!hasReady || !file || !key) return;
+    const map = retainedQueues();
+    if (readyValue === null) {
+      if (queue.current?.key === key) {
+        queue.current.detach(false);
+        queue.current = undefined;
+      }
+      map.delete(key);
+      setDraft(undefined);
       setPast([]);
       setFuture([]);
+      setSave({ kind: "saved" });
       return;
     }
+    if (!readyValue || readyValue.id !== file) return;
+    const incoming = parseDoc(readyValue.doc);
+    let active = queue.current;
+    if (!active || active.key !== key) {
+      if (active) {
+        if (active.detach(true)) map.set(active.key, active);
+        else map.delete(active.key);
+      }
+      const kept = map.get(key);
+      if (kept) {
+        map.delete(key);
+        active = kept;
+        queue.current = kept;
+        setSave(kept.reattach(hooksFor(key)));
+        setDraft({ key, file, doc: kept.latest, rev: kept.baseRev });
+      } else {
+        queue.current = makeQueue(key, file, incoming, readyValue.rev);
+        setSave({ kind: "saved" });
+        setDraft({ key, file, doc: incoming, rev: readyValue.rev });
+        setPast([]);
+        setFuture([]);
+        return;
+      }
+    }
     // A save in flight is judged when it settles: its own echo carries its answer's revision.
-    if (sending.current || open.rev <= (clash.current?.rev ?? base.rev)) return;
-    const mine = latest.current;
-    if (dirty.current && mine) {
+    const floor = active.clash ? active.clash.rev : active.baseRev;
+    if (active.sending || readyValue.rev <= floor) return;
+    if (active.dirty || active.clash) {
       // The draft stays built on `base` until it lands on the newer file.
-      const rebased = rebase(base.doc, mine, incoming);
+      const rebased = rebase(active.baseDoc, active.latest, incoming);
       if (rebased.kind === "clash") {
-        clash.current = { doc: incoming, rev: open.rev };
-        if (timer.current) clearTimeout(timer.current);
+        active.pauseForClash(incoming, readyValue.rev, rebased.names);
         setSave({ kind: "clash", names: rebased.names });
         return;
       }
-      clash.current = undefined;
-      adopted.current = { file, doc: incoming, rev: open.rev };
-      const step = incomingStep(open);
+      const prevBase = active.baseDoc;
+      active.adopt(incoming, readyValue.rev, false);
+      const step = incomingStep(readyValue);
       setPast((items) => [
-        { doc: base.doc, ...step },
-        ...stepsOver(base.doc, incoming, items).slice(-99),
+        { doc: prevBase, ...step },
+        ...stepsOver(prevBase, incoming, items).slice(-99),
       ]);
-      setFuture((items) => stepsOver(base.doc, incoming, items));
-      setDraft({ file, doc: rebased.doc, rev: open.rev });
-      persist(rebased.doc);
+      setFuture((items) => stepsOver(prevBase, incoming, items));
+      setDraft({ key, file, doc: rebased.doc, rev: readyValue.rev });
+      active.schedule(rebased.doc);
       return;
     }
-    adopted.current = { file, doc: incoming, rev: open.rev };
-    latest.current = incoming;
+    if (active.lastError) return;
+    active.adopt(incoming, readyValue.rev, true);
     const shown = current.current;
-    if (shown && shown.file === file && JSON.stringify(shown.doc) !== JSON.stringify(incoming)) {
-      setPast((items) => [...items.slice(-99), { doc: shown.doc, ...incomingStep(open) }]);
+    if (shown && shown.key === key && JSON.stringify(shown.doc) !== JSON.stringify(incoming)) {
+      setPast((items) => [...items.slice(-99), { doc: shown.doc, ...incomingStep(readyValue) }]);
       setFuture([]);
     }
-    setDraft({ file, doc: incoming, rev: open.rev });
-  }, [open, file, persist, settled, setDraft]);
+    setDraft({ key, file, doc: incoming, rev: readyValue.rev });
+  }, [hasReady, readyValue, file, key, hooksFor, makeQueue, settled, setDraft]);
 
   const resolve = useCallback(
     (way: "mine" | "theirs") => {
-      const theirs = clash.current;
-      const base = adopted.current;
-      const mine = latest.current;
-      if (!theirs || !base || !mine || !file || base.file !== file) return;
-      clash.current = undefined;
-      adopted.current = { file, doc: theirs.doc, rev: theirs.rev };
-      setPast((items) => stepsOver(base.doc, theirs.doc, items));
-      setFuture((items) => stepsOver(base.doc, theirs.doc, items));
-      const doc = choose(base.doc, mine, theirs.doc, way);
+      const active = queue.current;
+      const theirs = active?.clash;
+      if (!theirs || !active || !file || !key || active.key !== key) return;
+      const baseDoc = active.baseDoc;
+      const mine = active.latest;
+      setPast((items) => stepsOver(baseDoc, theirs.doc, items));
+      setFuture((items) => stepsOver(baseDoc, theirs.doc, items));
+      const doc = choose(baseDoc, mine, theirs.doc, way);
       if (sameDesign(doc, theirs.doc)) {
-        latest.current = theirs.doc;
-        dirty.current = false;
-        setDraft({ file, doc: theirs.doc, rev: theirs.rev });
+        active.adopt(theirs.doc, theirs.rev, true);
+        setDraft({ key, file, doc: theirs.doc, rev: theirs.rev });
         setSave({ kind: "saved" });
         return;
       }
-      setDraft({ file, doc, rev: theirs.rev });
-      persist(doc);
+      active.adopt(theirs.doc, theirs.rev, false);
+      setDraft({ key, file, doc, rev: theirs.rev });
+      active.schedule(doc);
     },
-    [file, persist, setDraft],
-  );
-
-  useEffect(
-    () => () => {
-      if (timer.current) clearTimeout(timer.current);
-    },
-    [],
+    [file, key, setDraft],
   );
 
   const commitDoc = useCallback(
     (doc: DesignFile, label: string, join?: string) => {
       const shown = current.current;
-      if (!shown) return;
+      const active = queue.current;
+      if (!shown || !active || !key || shown.key !== key || active.key !== key) return;
       setPast((items) =>
         pushStep(items, { doc: shown.doc, label, ...(join !== undefined && { join }) }, doc),
       );
       setFuture([]);
       setDraft({ ...shown, doc });
-      persist(doc);
+      active.schedule(doc);
     },
-    [persist, setDraft],
+    [key, setDraft],
   );
 
   // Applies to the draft as it is when the edit lands, not as it was when a field opened.
   const apply = useCallback(
     (ops: readonly Op[], label: string, join?: string) => {
       const shown = current.current;
-      if (!shown || shown.file !== file) return "Nothing is open.";
+      if (!shown || !key || shown.key !== key) return "Nothing is open.";
       const result = applyOps(shown.doc, ops);
       if (!result.ok) return result.problems[0]?.message ?? "That change doesn't fit.";
       commitDoc(result.file, label, join);
       return undefined;
     },
-    [file, commitDoc],
+    [key, commitDoc],
   );
 
   const undo = useCallback(() => {
     const last = past.at(-1);
     const shown = current.current;
-    if (!last || !shown) return;
+    const active = queue.current;
+    if (!last || !shown || !active || !key || shown.key !== key || active.key !== key) return;
     setPast(past.slice(0, -1));
     setFuture((items) => [
       ...items,
       { doc: shown.doc, label: last.label, ...(last.kept && { kept: last.kept }) },
     ]);
     setDraft({ ...shown, doc: last.doc });
-    persist(last.doc);
+    active.schedule(last.doc);
     settleNotes(last, false);
-  }, [past, persist, setDraft, settleNotes]);
+  }, [past, key, setDraft, settleNotes]);
 
   const redo = useCallback(() => {
     const next = future.at(-1);
     const shown = current.current;
-    if (!next || !shown) return;
+    const active = queue.current;
+    if (!next || !shown || !active || !key || shown.key !== key || active.key !== key) return;
     setFuture(future.slice(0, -1));
     setPast((items) => [
       ...items,
       { doc: shown.doc, label: next.label, ...(next.kept && { kept: next.kept }) },
     ]);
     setDraft({ ...shown, doc: next.doc });
-    persist(next.doc);
+    active.schedule(next.doc);
     settleNotes(next, true);
-  }, [future, persist, setDraft, settleNotes]);
+  }, [future, key, setDraft, settleNotes]);
 
   const reload = useCallback(() => {
-    if (!open || !file) return;
+    if (!open || !file || !key) return;
     const doc = parseDoc(open.doc);
-    adopted.current = { file, doc, rev: open.rev };
-    latest.current = doc;
-    dirty.current = false;
-    clash.current = undefined;
-    setDraft({ file, doc, rev: open.rev });
+    const active = queue.current;
+    if (active && active.key === key) {
+      active.adopt(doc, open.rev, true);
+    } else {
+      active?.detach(false);
+      queue.current = makeQueue(key, file, doc, open.rev);
+    }
+    retainedQueues().delete(key);
+    setDraft({ key, file, doc, rev: open.rev });
     setSave({ kind: "saved" });
-  }, [open, file, setDraft]);
+  }, [open, file, key, makeQueue, setDraft]);
 
-  const doc = draft && draft.file === file ? draft.doc : undefined;
+  const matches = Boolean(draft && key && draft.key === key);
+  const doc = matches ? draft?.doc : undefined;
   return useMemo(
     () => ({
       open,
       doc,
-      rev: draft?.rev ?? 1,
-      save,
+      rev: matches && draft ? draft.rev : 1,
+      save: matches ? save : { kind: "saved" },
       apply,
       replace: commitDoc,
       undo,
       redo,
-      canUndo: past.at(-1)?.label,
-      canRedo: future.at(-1)?.label,
+      canUndo: matches ? past.at(-1)?.label : undefined,
+      canRedo: matches ? future.at(-1)?.label : undefined,
       reload,
       resolve,
     }),
-    [open, doc, draft?.rev, save, apply, commitDoc, undo, redo, past, future, reload, resolve],
+    [open, doc, matches, draft, save, apply, commitDoc, undo, redo, past, future, reload, resolve],
   );
 }

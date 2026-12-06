@@ -1,7 +1,8 @@
 // Comment mode on the board: pins on every frame, a click or a drag to point a note, the
 // Comments panel in the inspector's place. The editor holds one of these.
+import { useComputer } from "@matter/sdk/window";
 import { useFinger } from "@matter/ui";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type Note, notesAt } from "../../../src/model/comments.js";
 import { screenById } from "../../../src/model/edit.js";
 import type { DesignFile, Screen } from "../../../src/model/types.js";
@@ -52,8 +53,28 @@ export function useBoardComments({ file, doc, rev, mode, cropUrl, onGo, sheet }:
   const [asked, setAsked] = useState(0);
   const ask = useCallback(() => setAsked((n) => n + 1), []);
 
+  const computer = useComputer()?.on ?? "";
+  const sessionKey = `${computer}\0${file ?? ""}`;
+  const sessionRef = useRef(0);
+  const prevSession = useRef(sessionKey);
+  if (prevSession.current !== sessionKey) {
+    prevSession.current = sessionKey;
+    sessionRef.current += 1;
+  }
+  useEffect(() => {
+    setPointed(undefined);
+    setActive(undefined);
+  }, [sessionKey]);
+
   const toggle = useCallback(() => {
     setOn((now) => !now);
+    setPointed(undefined);
+    setAsked(0);
+  }, []);
+  const reset = useCallback(() => {
+    sessionRef.current += 1;
+    setOn(false);
+    setActive(undefined);
     setPointed(undefined);
     setAsked(0);
   }, []);
@@ -96,7 +117,9 @@ export function useBoardComments({ file, doc, rev, mode, cropUrl, onGo, sheet }:
       ...(pointed.draft.layer && { layer: pointed.draft.layer }),
       box: pointed.draft.box,
     };
+    const started = sessionRef.current;
     const done = await api.pin(input);
+    if (sessionRef.current !== started) return undefined;
     if ("problem" in done) return done.problem;
     setPointed(undefined);
     setActive(done.n);
@@ -144,6 +167,7 @@ export function useBoardComments({ file, doc, rev, mode, cropUrl, onGo, sheet }:
     api,
     on,
     toggle,
+    reset,
     open,
     onKey,
     pins,

@@ -1,4 +1,11 @@
-import { type PlaceProps, useCall, useCommand, useLive, useWindowName } from "@matter/sdk/window";
+import {
+  type PlaceProps,
+  useCommand,
+  useComputer,
+  useEverywhere,
+  useNavigate,
+  useWindowName,
+} from "@matter/sdk/window";
 import { ListState, SidebarLayout, useCompact, useFinger, useWindowKeys } from "@matter/ui";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { screenById } from "../../src/model/edit.js";
@@ -10,7 +17,7 @@ import { makeResolver } from "../../src/model/tokens.js";
 import type { DesignFile, Node, Screen } from "../../src/model/types.js";
 import type { Use } from "../../src/model/uses.js";
 import { atWidth, editingAt, opsAt, widthLabel } from "../../src/model/widths.js";
-import { commands, Design, type FileSummary, Library } from "../../src/service.js";
+import { commands, type FileSummary, Library } from "../../src/service.js";
 import { pickedOption } from "../held/choices.js";
 import { Player } from "../play/Player.js";
 import type { views } from "../views.js";
@@ -19,11 +26,11 @@ import { Board, type BoardHandle } from "./Board.js";
 import { showsCompare } from "./board-mode.js";
 import { LayerActsContext, useLayerActs } from "./clipboard/useLayerActs.js";
 import { useBoardComments } from "./comments/useBoardComments.js";
-import { EditorDialogs, EditorDocks, EditorLead, EditorNotice } from "./EditorDialogs.js";
+import { EditorDocks, EditorLead, EditorNotice } from "./EditorDialogs.js";
 import { FindBar } from "./FindBar.js";
 import { keyNudge } from "./hand.js";
 import { Inspector } from "./Inspector.js";
-import { type FileAct, Library as LibraryList } from "./Library.js";
+import { Library as LibraryList } from "./Library.js";
 import { keyIsTheTarget, layerStep } from "./layer-steps.js";
 import { endPanelWidth, NARROW_STAGE, sidebarWidthFor, stepScreen, useWidth } from "./narrow.js";
 import { EndPanelShown, PanelCue } from "./PanelCue.js";
@@ -40,15 +47,45 @@ function parseAt(at: string | undefined) {
 }
 
 export function EditorPlace({ params, client }: PlaceProps<typeof views, "main">) {
-  const { files, assets, trash } = useLive(Library.files);
+  const everywhere = useEverywhere(Library.files);
+  const computer = useComputer();
+  const computerOn = computer?.on;
+  const ownAway = computer?.reached === false;
+  const navigate = useNavigate<typeof views>();
+  const ownEntry = everywhere.find((each) => each.own);
+  const ownReady = ownEntry?.read.state === "ready";
+  const ownLibrary = ownReady ? ownEntry.read.value : undefined;
+  const files = ownLibrary?.files ?? EMPTY_FILES;
+  const assets = ownLibrary?.assets ?? "";
   const target = parseAt(params.at);
-  const [fileId, setFileId] = useState<string | undefined>(
-    target.file ?? files.find((file) => !file.archived)?.id,
-  );
+  const firstFile = files.find((file) => !file.archived)?.id;
+  // Latch the default file on the first ready own-library read so recency reorders or
+  // temporary unreachability never jump the board to another file under the user.
+  const [pickedFile, setPickedFile] = useState<{
+    readonly on: string | undefined;
+    readonly id: string | undefined;
+    readonly latched: boolean;
+  }>(() => ({
+    on: computerOn,
+    id: target.file ?? firstFile,
+    latched: target.file !== undefined || ownReady,
+  }));
+  const sameComputer = pickedFile.on === computerOn;
+  const fileId = sameComputer
+    ? pickedFile.latched
+      ? pickedFile.id
+      : (target.file ?? firstFile)
+    : (target.file ?? firstFile);
   useEffect(() => {
-    if (target.file) setFileId(target.file);
-  }, [target.file]);
-  const design = useDesign(fileId);
+    if (target.file) {
+      setPickedFile({ on: computerOn, id: target.file, latched: true });
+      return;
+    }
+    if (ownReady && (!sameComputer || !pickedFile.latched)) {
+      setPickedFile({ on: computerOn, id: firstFile, latched: true });
+    }
+  }, [computerOn, target.file, ownReady, sameComputer, pickedFile.latched, firstFile]);
+  const design = useDesign(fileId, computerOn);
   // Undo and Redo say what they did, briefly: the label is otherwise only in Undo's tooltip.
   const acts = useActNote();
   const undo = () => {
@@ -70,7 +107,7 @@ export function EditorPlace({ params, client }: PlaceProps<typeof views, "main">
   const roomWidth = useWidth(room);
   // Whether the end panel shows: a phone's put-away sheet leaves the sidebar its width.
   const [endShown, setEndShown] = useState(true);
-  const stageWidth = useWidth(stageRoom);
+  const stageWidth = useWidth(stageRoom, computerOn);
   // On a phone the design panel is a sheet the person opens; each ask has its own key.
   const [designAsk, setDesignAsk] = useState<number>();
   const summary = files.find((file) => file.id === fileId);
@@ -100,13 +137,6 @@ export function EditorPlace({ params, client }: PlaceProps<typeof views, "main">
   // Inspect: the board measures and the panel reads, for whoever builds it.
   const [inspecting, setInspecting] = useState(false);
   const board = useRef<BoardHandle>(null);
-  const create = useCall(Design.create);
-  const rename = useCall(Library.rename);
-  const copy = useCall(Library.copy);
-  const archive = useCall(Library.archive);
-  const remove = useCall(Library.remove);
-  const [renaming, setRenaming] = useState<FileSummary | undefined>();
-  const [versioning, setVersioning] = useState<FileSummary | undefined>();
   // Try it: where playing began, while it plays.
   const [playing, setPlaying] = useState<{ at?: Step } | undefined>(() =>
     params.play
@@ -200,18 +230,26 @@ export function EditorPlace({ params, client }: PlaceProps<typeof views, "main">
         });
     },
   });
-  const [sharing, setSharing] = useState<FileSummary | undefined>();
+  const selectOwnFile = useCallback(
+    (id: string, screen?: string) => {
+      setPickedFile({ on: computerOn, id, latched: true });
+      setEditing(undefined);
+      setScreenId(screen);
+      setLayers(new Set());
+      navigate("main", { at: screen ? `${id}/${screen}` : id });
+    },
+    [computerOn, navigate],
+  );
   // Versions beside the work: a saved Version picked there shows on the board, read only.
   const versions = useVersionView(fileId, doc ? { rev: design.rev, doc } : undefined);
-  const onVersion = versions.showing !== undefined;
+  const onVersion = design.open !== null && versions.showing !== undefined;
   const [versionsAsk, setVersionsAsk] = useState(0);
   const closeVersions = versions.close;
+  useEffect(() => {
+    if (design.open === null && versions.open) closeVersions();
+  }, [design.open, versions.open, closeVersions]);
   const openVersions = (file: FileSummary) => {
-    if (file.id !== fileId) {
-      setFileId(file.id);
-      setScreenId(undefined);
-      setLayers(new Set());
-    }
+    if (file.id !== fileId) selectOwnFile(file.id);
     setInspecting(false);
     if (comments.on) comments.toggle();
     // Versions shows a past board in the file's place; Compare's would leave it blank.
@@ -258,7 +296,7 @@ export function EditorPlace({ params, client }: PlaceProps<typeof views, "main">
   });
 
   const addScreen = (pageId?: string) => {
-    if (!doc) return;
+    if (!doc || ownAway) return;
     let n = 1;
     while (screenById(doc, `screen-${n}`)) n++;
     const id = `screen-${n}`;
@@ -352,66 +390,81 @@ export function EditorPlace({ params, client }: PlaceProps<typeof views, "main">
     }
   });
 
-  const onAct = async (file: FileSummary, act: FileAct) => {
-    if (act === "rename") setRenaming(file);
-    else if (act === "copy") {
-      const result = await copy.run({ file: file.id });
-      if (result.ok) setFileId(result.value.id);
-    } else if (act === "version") setVersioning(file);
-    else if (act === "versions") openVersions(file);
-    else if (act === "review") setSharing(file);
-    else if (act === "archive") void archive.run({ file: file.id, archived: !file.archived });
-    else {
-      // Delete moves the file to Deleted, from where the library restores it.
-      const result = await remove.run({ file: file.id });
-      if (!result.ok) return;
-      if (file.id === fileId)
-        setFileId(files.find((item) => item.id !== file.id && !item.archived)?.id);
-      acts.say(`Moved ${file.title} to Deleted`);
-    }
-  };
-
-  const [naming, setNaming] = useState(false);
-  const newFile = async (title: string) => {
-    const result = await create.run({ title, start: "neutral" });
-    if (result.ok) {
-      const made = result.value as { file: string; screen: string };
-      setNaming(false);
-      setFileId(made.file);
-      setScreenId(made.screen);
-      setLayers(new Set());
-    }
-  };
-
   const proposal = design.open?.proposals[0];
   const [comparingNow, setComparing] = useState(false);
   const comparing = showsCompare(comparingNow, proposal !== undefined, onVersion);
   // The agent's options: the one the person picked.
   const [picked, setPicked] = useState<string | undefined>();
   const option = pickedOption(proposal, picked);
+
+  // Switching the window to another computer keeps the sidebar mounted and resets the open
+  // stage cleanly to that computer's target file.
+  const prevComputer = useRef(computerOn);
+  const resetComments = comments.reset;
+  useEffect(() => {
+    if (prevComputer.current === computerOn) return;
+    prevComputer.current = computerOn;
+    setPickedFile({
+      on: computerOn,
+      id: target.file ?? firstFile,
+      latched: target.file !== undefined || ownReady,
+    });
+    openedAt.current = target.screen;
+    setScreenId(target.screen);
+    setLayers(new Set());
+    setStates(target.screen && target.state ? { [target.screen]: target.state } : {});
+    setEditing(undefined);
+    setFinding(false);
+    setComparing(false);
+    setPicked(undefined);
+    setNotice(undefined);
+    setDesignAsk(undefined);
+    setInspecting(false);
+    setPlaying(
+      params.play
+        ? { at: target.screen ? { screen: target.screen, state: target.state } : undefined }
+        : undefined,
+    );
+    closeVersions();
+    resetComments();
+  }, [
+    computerOn,
+    target.file,
+    target.screen,
+    target.state,
+    params.play,
+    firstFile,
+    ownReady,
+    closeVersions,
+    resetComments,
+  ]);
+
   const sidebar = (
     <LibraryList
-      files={files}
-      trash={trash}
+      everywhere={everywhere}
       current={fileId}
       doc={doc}
+      save={design.save}
       screen={screenId}
       tree={tree}
       selected={layers}
-      onFile={(id) => {
-        setFileId(id);
+      onFile={selectOwnFile}
+      onDeletedCurrent={(next) => {
+        setPickedFile({ on: computerOn, id: next, latched: true });
+        setEditing(undefined);
         setScreenId(undefined);
         setLayers(new Set());
+        navigate("main", next ? { at: next } : {});
       }}
-      onNew={() => setNaming(true)}
-      onAct={onAct}
+      onVersions={openVersions}
+      onSay={acts.say}
       onScreen={pickScreen}
       onLayer={(layer, extend) =>
         setLayers((current) => (extend ? toggle(current, layer) : new Set([layer])))
       }
       onAddScreen={addScreen}
-      onApply={onVersion ? refuseOnVersion : apply}
-      locked={onVersion ? BACK_FIRST : undefined}
+      onApply={onVersion ? refuseOnVersion : ownAway ? refuseWhenAway : apply}
+      locked={onVersion ? BACK_FIRST : ownAway ? AWAY_LOCKED : undefined}
       state={screen ? states[screen.id] : undefined}
       onGoTo={(id) => {
         setEditing(undefined);
@@ -427,6 +480,7 @@ export function EditorPlace({ params, client }: PlaceProps<typeof views, "main">
     // The layer menu's hand acts; Inspect only reads, so it offers none.
     <LayerActsContext.Provider value={inspecting ? undefined : hand}>
       <Inspector
+        key={computerOn ?? "here"}
         doc={doc}
         screen={screen}
         state={screen ? states[screen.id] : undefined}
@@ -547,7 +601,7 @@ export function EditorPlace({ params, client }: PlaceProps<typeof views, "main">
               }}
             />
           )}
-          {fileId && (
+          {fileId && design.open !== null && (
             <VersionBar
               file={fileId}
               view={versions}
@@ -576,7 +630,7 @@ export function EditorPlace({ params, client }: PlaceProps<typeof views, "main">
           {comparing ? null : onVersion ? (
             versionDoc && versionPage ? (
               <Board
-                key="version"
+                key={computerOn ? `${computerOn}:version` : "version"}
                 ref={board}
                 still
                 doc={versionDoc}
@@ -610,12 +664,24 @@ export function EditorPlace({ params, client }: PlaceProps<typeof views, "main">
               </ListState>
             )
           ) : !doc || !page ? (
-            <ListState tone={fileId && design.open === undefined ? "loading" : undefined}>
-              {fileId && design.open === undefined ? "Opening…" : "Pick a file, or add one with +."}
+            <ListState
+              tone={
+                (fileId && design.open === undefined) ||
+                (!fileId && ownEntry?.read.state === "reading")
+                  ? "loading"
+                  : undefined
+              }
+            >
+              {fileId && design.open === null
+                ? "That file isn't here any more. Pick another, or add one with +."
+                : (fileId && design.open === undefined) ||
+                    (!fileId && ownEntry?.read.state === "reading")
+                  ? "Opening…"
+                  : "Pick a file, or add one with +."}
             </ListState>
           ) : (
             <Board
-              key="now"
+              key={computerOn ? `${computerOn}:now` : "now"}
               ref={board}
               doc={doc}
               page={page}
@@ -693,7 +759,7 @@ export function EditorPlace({ params, client }: PlaceProps<typeof views, "main">
           />
           {playing && doc && (
             <Player
-              key={fileId}
+              key={`${computerOn ?? ""}:${fileId ?? ""}`}
               file={doc}
               at={playing.at}
               mode={mode}
@@ -751,37 +817,22 @@ export function EditorPlace({ params, client }: PlaceProps<typeof views, "main">
           />
         </div>
       </SidebarLayout>
-      <EditorDialogs
-        fileId={fileId}
-        save={design.save}
-        naming={naming}
-        createBusy={create.busy}
-        createProblem={create.problem}
-        onCancelNew={() => setNaming(false)}
-        onCreate={newFile}
-        renaming={renaming}
-        renameProblem={rename.problem}
-        onCancelRename={() => setRenaming(undefined)}
-        onRename={async (title) => {
-          if (renaming && (await rename.run({ file: renaming.id, title })).ok)
-            setRenaming(undefined);
-        }}
-        versioning={versioning}
-        onCloseVersion={() => setVersioning(undefined)}
-        sharing={sharing}
-        onCloseShare={() => setSharing(undefined)}
-      />
     </div>
   );
 }
+
+const EMPTY_FILES: readonly FileSummary[] = [];
 
 /** Below this window width the end panel is a sheet over the board (the kit's SidebarLayout:
  * a main area of 360 beside a panel of 320). */
 const SHEET_BELOW = 680;
 /** Why the file's acts wait while a saved Version is on the board. */
 const BACK_FIRST = "Go back to now first";
+/** Why the sidebar's writes wait while this computer isn't reached. */
+const AWAY_LOCKED = "Can't reach this computer now";
 /** The sidebar's writes while a past Version is on the board: refused, saying why. */
 const refuseOnVersion = (): string => BACK_FIRST;
+const refuseWhenAway = (): string => AWAY_LOCKED;
 const NO_LAYERS: ReadonlySet<string> = new Set();
 const NO_STATES: Readonly<Record<string, string>> = {};
 /** A still board's acts: it offers none. */

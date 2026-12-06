@@ -1,0 +1,102 @@
+import { Call, type Handlers } from "@matter/sdk/backend";
+import * as Effect from "effect/Effect";
+import { kitAnswer, outline, readScreen, tokensAnswer } from "../answers.js";
+import { readComponent } from "../answers-components.js";
+import { findAnswer } from "../answers-find.js";
+import { briefAnswer } from "../model/brief.js";
+import { screenById } from "../model/edit.js";
+import { mergeDocs } from "../model/merge.js";
+import { clashSummaryLines } from "../model/merge-parts.js";
+import { specAnswer } from "../model/spec.js";
+import { versionAnswer } from "../model/versions.js";
+import { optionNames } from "../proposals.js";
+import { ComponentGone, type Design, LayerGone, ScreenGone, StateGone } from "../service.js";
+import type { Core } from "./core.js";
+import { authorOf, type InputOf, json } from "./shared.js";
+
+type DesignIn<K extends keyof Handlers<typeof Design>> = InputOf<Handlers<typeof Design>, K>;
+
+const VERSIONS_PAGE = 30;
+
+/** What an agent reads: the outline, a screen or component, the kit, and the tokens. */
+export function designRead(core: Core) {
+  const { db, resolve, agentView, optionView } = core;
+  return {
+    outline: Effect.fn(function* ({ file, page, find, versions, cursor }: DesignIn<"outline">) {
+      const entry = yield* resolve(file);
+      if (versions) {
+        const from = cursor ?? 0;
+        const rows = db.versions(entry.row.id, VERSIONS_PAGE + 1, from);
+        return json({
+          rev: entry.row.rev,
+          versions: rows.slice(0, VERSIONS_PAGE).map(versionAnswer),
+          ...(rows.length > VERSIONS_PAGE && {
+            more: `Older Versions follow; outline again with versions: true and cursor ${from + VERSIONS_PAGE}.`,
+          }),
+          restore:
+            '{"op":"restore","version":N} first in an edit brings one back as a new revision.',
+        });
+      }
+      const view = agentView(entry, authorOf((yield* Call).agent));
+      if (find) return json(findAnswer(view.doc, find, cursor));
+      const names = optionNames(view.proposal);
+      const merged = view.proposal
+        ? mergeDocs(view.proposal.baseDoc, view.doc, entry.doc)
+        : undefined;
+      const clashes =
+        merged && merged.clashParts.length > 0
+          ? clashSummaryLines(merged.clashParts, entry.doc, view.doc)
+          : [];
+      const proposalLine = names.length
+        ? `Your options wait for the person: ${names.join(", ")}. This is ${names[0]}; read, look, try and replay take option.`
+        : "You're editing your proposal; the person keeps or discards it.";
+      return json({
+        ...outline(view.doc, entry.row.rev, page, cursor),
+        ...(view.proposal && {
+          proposal: clashes.length
+            ? `${proposalLine} Clashes with the person's edits: ${clashes.join("; ")}.`
+            : proposalLine,
+        }),
+        ...(view.doc.brief && { brief: "read with brief: true" }),
+      });
+    }),
+    read: Effect.fn(function* (input: DesignIn<"read">) {
+      const { file, screen, component, state, layer, depth, cursor, expand, width } = input;
+      const entry = yield* resolve(file);
+      const view = yield* optionView(entry, authorOf((yield* Call).agent), input.option);
+      if (input.brief) return json(briefAnswer(view.doc));
+      if (component !== undefined) {
+        const answer = readComponent(view.doc, entry.row.rev, component, layer, depth, cursor);
+        return answer ? json(answer) : yield* new ComponentGone({ component });
+      }
+      const found = screen === undefined ? undefined : screenById(view.doc, screen);
+      if (!found) return yield* new ScreenGone({ screen: screen ?? "" });
+      if (state && state !== "default" && !found.states?.some((item) => item.id === state))
+        return yield* new StateGone({ state });
+      if (input.spec) {
+        const at = layer ?? found.root.id;
+        const spec = specAnswer(view.doc, found, {
+          layer: at,
+          ...(state && state !== "default" && { state }),
+          ...(width !== undefined && { width }),
+        });
+        return spec
+          ? json({
+              rev: entry.row.rev,
+              screen: found.id,
+              ...(found.ready && { ready: true }),
+              ...spec,
+            })
+          : yield* new LayerGone({ layer: at });
+      }
+      return json(
+        readScreen(view.doc, entry.row.rev, found, state, layer, depth, cursor, expand, width),
+      );
+    }),
+    kit: ({ topic, query }: DesignIn<"kit">) => Effect.succeed(kitAnswer(topic, query) as never),
+    tokens: Effect.fn(function* ({ file, query, cursor }: DesignIn<"tokens">) {
+      const entry = yield* resolve(file);
+      return json(tokensAnswer(agentView(entry, authorOf((yield* Call).agent)).doc, query, cursor));
+    }),
+  };
+}

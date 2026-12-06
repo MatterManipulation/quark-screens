@@ -1,0 +1,177 @@
+// A file's shared review: its pinned Version to play and comment on from any device paired
+// with this Matter, a phone included. Nothing here edits the design. When a newer Version
+// was kept since, one quiet line says so and Show the newest pins the review to it.
+import {
+  type PlaceProps,
+  useCall,
+  useLive,
+  useMatterVariables,
+  useWindowName,
+} from "@matter/sdk/window";
+import { ListState, SidebarLayout, useSidebar } from "@matter/ui";
+import { useEffect, useMemo, useState } from "react";
+import type { Note } from "../../src/model/comments.js";
+import { assetUrlIn } from "../../src/model/files.js";
+import type { Step } from "../../src/model/routes.js";
+import type { DesignFile } from "../../src/model/types.js";
+import { newerKept, type VersionFacts } from "../../src/model/versions.js";
+import { Library, Notes } from "../../src/service.js";
+import { registerFonts } from "../art/fonts.js";
+import { CommentsPanel } from "../editor/comments/CommentsPanel.js";
+import { type NotesApi, useNotes } from "../editor/comments/useNotes.js";
+import { useVersionDoc } from "../editor/versions/useVersionDoc.js";
+import { modeFor } from "../held/choices.js";
+import { Player } from "../play/Player.js";
+import type { views } from "../views.js";
+import { NewerKept } from "./NewerKept.js";
+
+/** The newest Version kept since the review's: the list is read again as the file moves on. */
+function useNewerKept(file: string, rev: number, fileRev: number) {
+  const { run } = useCall(Library.versions);
+  const [listed, setListed] = useState<readonly Pick<VersionFacts, "rev" | "kind">[]>([]);
+  useEffect(() => {
+    let live = true;
+    if (fileRev > rev)
+      void run({ file, offset: 0 }).then((done) => {
+        if (live && done.ok) setListed(done.value.versions);
+      });
+    return () => {
+      live = false;
+    };
+  }, [file, rev, fileRev, run]);
+  return newerKept(listed, rev);
+}
+
+export function ReviewPlace({ params, client }: PlaceProps<typeof views, "review">) {
+  const file = params.at;
+  const { files, assets } = useLive(Library.files);
+  const summary = files.find((item) => item.id === file);
+  const notes = useNotes(summary ? file : undefined);
+  const version = useVersionDoc(file, notes.review?.rev);
+  useWindowName(summary ? `Review ${summary.title}` : "Review");
+  useEffect(() => {
+    void registerFonts();
+  }, []);
+
+  if (!summary) return <ListState>This design was deleted.</ListState>;
+  if (!notes.loaded) return <ListState tone="loading">Opening…</ListState>;
+  if (!notes.review) return <ListState>{summary.title} isn't shared for review.</ListState>;
+  if (version.kind === "gone") return <ListState>That Version isn't kept any more.</ListState>;
+  if (version.kind === "loading") return <ListState tone="loading">Opening…</ListState>;
+  return (
+    <Reviewing
+      file={file}
+      fileRev={summary.rev}
+      rev={version.rev}
+      doc={version.doc}
+      notes={notes}
+      assetUrl={assetUrlIn(version.doc, assets, (path) => client.fileUrl(path))}
+      cropUrl={(id) => client.fileUrl(`${assets}/${id}.png`)}
+    />
+  );
+}
+
+type ReviewingProps = {
+  readonly file: string;
+  /** The file's revision now, so a Version kept since shows. */
+  readonly fileRev: number;
+  readonly rev: number;
+  readonly doc: DesignFile;
+  readonly notes: NotesApi;
+  readonly assetUrl: (id: string) => string | undefined;
+  readonly cropUrl: (id: string) => string;
+};
+
+function Reviewing({ file, fileRev, rev, doc, notes, assetUrl, cropUrl }: ReviewingProps) {
+  const newer = useNewerKept(file, rev, fileRev);
+  const share = useCall(Notes.share);
+  const scheme = useMatterVariables()["color-scheme"];
+  const mode = modeFor(doc.tokens.modes, scheme);
+  // Going to a note plays from its step, its pins on show.
+  const [at, setAt] = useState<{ readonly step?: Step; readonly key: number; readonly n?: number }>(
+    { key: 0 },
+  );
+  const mine = useMemo(() => notes.notes.filter((note) => note.where.version <= rev), [notes, rev]);
+
+  const go = (note: Note) =>
+    setAt((now) => ({
+      key: now.key + 1,
+      n: note.n,
+      step: { screen: note.where.screen, ...(note.where.state && { state: note.where.state }) },
+    }));
+
+  return (
+    <div className="screens-review">
+      <SidebarLayout
+        width={300}
+        sidebar={
+          <ReviewNotes
+            notes={{ ...notes, notes: mine }}
+            doc={doc}
+            active={at.n}
+            cropUrl={cropUrl}
+            onGo={go}
+          />
+        }
+      >
+        <div className="screens-review-stage">
+          {newer && (
+            <NewerKept
+              busy={share.busy}
+              problem={share.problem}
+              onShow={() => void share.run({ file, rev: newer.rev })}
+            />
+          )}
+          <div className="screens-review-play">
+            <Player
+              key={at.key}
+              file={doc}
+              at={at.step}
+              mode={mode}
+              assetUrl={assetUrl}
+              variant="window"
+              comment={{
+                notes: mine,
+                active: at.n,
+                startOn: at.n !== undefined,
+                onPin: async (note) => {
+                  const done = await notes.pin({ ...note, version: rev, from: "review" });
+                  return "problem" in done ? done.problem : undefined;
+                },
+              }}
+            />
+          </div>
+        </div>
+      </SidebarLayout>
+    </div>
+  );
+}
+
+/** The notes beside the player; on a phone, the drawer Back leads to. */
+function ReviewNotes(props: {
+  readonly notes: NotesApi;
+  readonly doc: DesignFile;
+  readonly active?: number;
+  readonly cropUrl: (id: string) => string;
+  readonly onGo: (note: Note) => void;
+}) {
+  const sidebar = useSidebar();
+  return (
+    <CommentsPanel
+      api={props.notes}
+      doc={props.doc}
+      active={props.active}
+      cropUrl={props.cropUrl}
+      onGo={(note) => {
+        props.onGo(note);
+        sidebar.picked();
+      }}
+      canRemove={(note) => note.by.kind === "person"}
+      empty={
+        props.notes.notes.length > 0
+          ? "No open notes."
+          : "No notes yet. Comment, then tap the design."
+      }
+    />
+  );
+}

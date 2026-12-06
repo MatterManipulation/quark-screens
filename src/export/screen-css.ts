@@ -1,0 +1,198 @@
+// One screen's printed stylesheet: every layer's CSS in each state and mode, from the same
+// trees and nodeCss the renderer draws, folded into rules a browser cascades back exactly.
+import { expandTree } from "../model/components.js";
+import { starterPaint } from "../model/paint.js";
+import { runCss } from "../model/run-style.js";
+import { runsOf, styled } from "../model/runs.js";
+import { stateTree } from "../model/states.js";
+import {
+  type Axis,
+  type Css,
+  childAxis,
+  nodeCss,
+  progressBarCss,
+  rootCss,
+  screenCss,
+} from "../model/style.js";
+import { makeResolver, type Resolver } from "../model/tokens.js";
+import type { DesignFile, Node, Screen } from "../model/types.js";
+import { atWidth, type Insets, insetsOf } from "../model/widths.js";
+import {
+  type Decls,
+  decls,
+  declsRule,
+  type LayerRules,
+  type LayerStyles,
+  layerRules,
+  rule,
+} from "./cascade.js";
+import { slug, uniqueNames } from "./names.js";
+import { modeVariables, variableResolver } from "./vars.js";
+
+/** A screen's tree in one state as every viewer draws it, before sample rows fill repeats. */
+export function exportTree(file: DesignFile, screen: Screen, state: string): Node {
+  const own = stateTree(screen, state === "default" ? undefined : state);
+  return atWidth(expandTree(own, file.components), file, screen.w, screen.w);
+}
+
+export const statesOf = (screen: Screen): readonly string[] => [
+  "default",
+  ...(screen.states ?? []).map((item) => item.id),
+];
+
+export const modesOf = (file: DesignFile, screen: Screen): readonly string[] =>
+  screen.mode ? [screen.mode] : file.tokens.modes;
+
+/** A part of a layer that has its own rule: the bar inside a progress, a working dot. */
+export const partKey = (layer: string, part: "bar" | "dot" | `run${number}`) => `${layer}::${part}`;
+
+type Found = { shared: Record<string, Decls>; drawn: Record<string, Record<string, Decls>> };
+type Collected = Map<string, Found>;
+
+function layerCss(
+  node: Node,
+  resolve: Resolver,
+  parent: Axis | undefined,
+  insets: Insets,
+  root: boolean,
+  h: Screen["h"],
+): Css {
+  const context = { resolve, parent, insets };
+  const css = root ? rootCss(node, context, h) : nodeCss(node, context);
+  // A picture the file doesn't hold draws as a quiet box, as in the renderer.
+  if (
+    node.type === "image" &&
+    css.background === undefined &&
+    resolve.picture(node.src) === undefined
+  )
+    return { ...css, background: starterPaint.missing };
+  return css;
+}
+
+function parts(node: Node, resolve: Resolver): [string, Css][] {
+  if (node.type === "progress") return [[partKey(node.id, "bar"), progressBarCss(node, resolve)]];
+  // Each styled stretch of words is a span with its own class, in every state that has it.
+  if (node.type === "text")
+    return (runsOf(node) ?? []).flatMap((run, index): [string, Css][] =>
+      styled(run) ? [[partKey(node.id, `run${index}`), runCss(run, resolve)]] : [],
+    );
+  if (node.type !== "dots") return [];
+  const size = typeof node.size === "number" ? node.size : 4;
+  return [
+    [
+      partKey(node.id, "dot"),
+      {
+        width: size,
+        height: size,
+        borderRadius: size,
+        background: "currentColor",
+        display: "block",
+      },
+    ],
+  ];
+}
+
+/** Walks one state's tree in one way of resolving, keeping each shown layer's CSS. */
+function collect(
+  tree: Node,
+  resolve: Resolver,
+  insets: Insets,
+  h: Screen["h"],
+  keep: (key: string, css: Css) => void,
+): void {
+  const visit = (node: Node, parent: Axis | undefined, root: boolean) => {
+    if (node.hidden === true) return;
+    keep(node.id, layerCss(node, resolve, parent, insets, root, h));
+    for (const [key, css] of parts(node, resolve)) keep(key, css);
+    const inner = childAxis(node);
+    for (const child of node.children ?? []) visit(child, inner, false);
+  };
+  visit(tree, undefined, true);
+}
+
+export type ScreenStyles = {
+  readonly frame: string;
+  /** Class name by layer (or part) key. */
+  readonly classes: ReadonlyMap<string, string>;
+  readonly rules: ReadonlyMap<string, LayerRules>;
+  /** States each layer shows in, Default first. */
+  readonly shownIn: ReadonlyMap<string, readonly string[]>;
+  readonly modes: readonly string[];
+  readonly families: ReadonlySet<string>;
+};
+
+export function screenStyles(file: DesignFile, screen: Screen, frame: string): ScreenStyles {
+  const modes = modesOf(file, screen);
+  const states = statesOf(screen);
+  const shared = variableResolver(file.tokens, modes[0] ?? "light");
+  const real = new Map(modes.map((mode) => [mode, makeResolver(file.tokens, mode)]));
+  // A design's own keyboard is the device's in a real app, so the room it takes isn't printed.
+  const insets = insetsOf(screen);
+  const found: Collected = new Map();
+  const entry = (key: string) => {
+    const hit = found.get(key);
+    if (hit) return hit;
+    const made: Found = { shared: {}, drawn: {} };
+    found.set(key, made);
+    return made;
+  };
+  for (const state of states) {
+    const tree = exportTree(file, screen, state);
+    collect(tree, shared, insets, screen.h, (key, css) => {
+      entry(key).shared[state] = decls(css);
+    });
+    for (const [mode, resolve] of real)
+      collect(tree, resolve, insets, screen.h, (key, css) => {
+        const item = entry(key);
+        item.drawn[state] = { ...item.drawn[state], [mode]: decls(css) };
+      });
+  }
+  const vars = Object.fromEntries(modes.map((mode) => [mode, modeVariables(file.tokens, mode)]));
+  const name = uniqueNames();
+  const classes = new Map<string, string>();
+  const rules = new Map<string, LayerRules>();
+  const shownIn = new Map<string, readonly string[]>();
+  const families = new Set<string>();
+  for (const [key, styles] of found) {
+    const present = states.filter((state) => styles.shared[state] !== undefined);
+    classes.set(key, name(`${frame}__${slug(key.replace("::", "__"))}`));
+    rules.set(key, layerRules(styles as LayerStyles, present, modes, vars));
+    shownIn.set(key, present);
+    for (const byMode of Object.values(styles.drawn))
+      for (const css of Object.values(byMode)) familyOf(css["font-family"], families);
+  }
+  familyOf(String(screenCss(screen.w, screen.h).fontFamily), families);
+  return { frame, classes, rules, shownIn, modes, families };
+}
+
+function familyOf(stack: string | undefined, into: Set<string>) {
+  const first = stack?.match(/^"([^"]+)"/)?.[1];
+  if (first) into.add(first);
+}
+
+const attr = (name: string, value: string) => `[data-${name}=${JSON.stringify(value)}]`;
+
+/** The screen's CSS file: the frame, then every layer's base, mode, state and combined rules. */
+export function printScreenCss(screen: Screen, styles: ScreenStyles): string {
+  const frame = `.${styles.frame}`;
+  const out: string[] = [declsRule(frame, decls(screenCss(screen.w, screen.h)))];
+  const each = (print: (cls: string, rules: LayerRules) => string[]) => {
+    for (const [key, rules] of styles.rules)
+      out.push(...print(`.${styles.classes.get(key)}`, rules));
+  };
+  each((cls, rules) => [declsRule(cls, rules.base)]);
+  each((cls, rules) =>
+    Object.entries(rules.modes).map(([mode, patch]) => rule(`${attr("mode", mode)} ${cls}`, patch)),
+  );
+  each((cls, rules) =>
+    Object.entries(rules.states).map(([state, patch]) =>
+      rule(`${attr("state", state)} ${cls}`, patch),
+    ),
+  );
+  each((cls, rules) =>
+    rules.both.map(({ state, mode, patch }) =>
+      rule(`${attr("state", state)}${attr("mode", mode)} ${cls}`, patch),
+    ),
+  );
+  return `${out.join("\n\n")}\n`;
+}

@@ -1,0 +1,911 @@
+.screens-editor {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+/* Library: files, then the open file's pages, screens and layers */
+.screens-library {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 8px 16px;
+  min-height: 0;
+}
+.screens-library-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 0 4px;
+}
+.screens-library-head > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+.screens-files,
+.screens-files ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.screens-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-height: 32px;
+  border-radius: var(--matter-radius);
+  color: var(--matter-text-secondary);
+  transition: background-color var(--matter-motion-quick) var(--matter-ease-out);
+}
+.screens-row:hover {
+  background: var(--matter-hover);
+}
+.screens-row[aria-current="true"] {
+  background: var(--matter-selection);
+  color: var(--matter-text);
+}
+.screens-row-pick {
+  all: unset;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+  min-height: 32px;
+  padding: 4px 8px;
+  border-radius: inherit;
+  cursor: pointer;
+  font-size: 13px;
+}
+.screens-row-pick:focus-visible {
+  box-shadow: var(--matter-focus-ring);
+}
+.screens-row-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.screens-file-row .screens-row-pick {
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 1px;
+  min-height: 36px;
+}
+.screens-file-row .screens-row-title {
+  font-weight: 500;
+}
+.screens-file[data-open] > .screens-file-row {
+  color: var(--matter-text);
+}
+.screens-row-meta {
+  font-size: 11.5px;
+  color: var(--matter-text-faint);
+}
+.screens-row-waiting {
+  color: var(--matter-warn);
+}
+.screens-row-glyph {
+  flex-shrink: 0;
+  color: var(--matter-text-faint);
+}
+.screens-row[aria-current="true"] .screens-row-glyph {
+  color: var(--matter-text-secondary);
+}
+.screens-row-end {
+  margin-left: auto;
+  color: var(--matter-text-faint);
+}
+.screens-row-menu {
+  opacity: 0;
+  margin-right: 2px;
+}
+.screens-row:hover .screens-row-menu,
+.screens-row:focus-within .screens-row-menu,
+.screens-row[aria-current="true"] .screens-row-menu,
+.screens-page-head:hover .screens-row-menu,
+.screens-page-head:focus-within .screens-row-menu {
+  opacity: 1;
+}
+@media (hover: none) {
+  .screens-row-menu {
+    opacity: 1;
+  }
+}
+.screens-parts {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 2px 0 8px 10px;
+}
+.screens-page-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 4px 2px 8px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--matter-text-faint);
+}
+.screens-page-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.screens-page-acts {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+/* A screen dragged onto another page: a line where it lands, at the end of that page. */
+.screens-page ul[data-drop="end"] {
+  position: relative;
+}
+.screens-page ul[data-drop="end"]::after {
+  content: "";
+  position: absolute;
+  inset-inline: 8px 4px;
+  bottom: -1px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--matter-accent);
+  pointer-events: none;
+}
+.screens-page ul:empty {
+  min-height: 28px;
+}
+.screens-screen-row[data-dragged] {
+  opacity: 0.5;
+}
+.screens-add-page {
+  all: unset;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 6px 0 2px;
+  padding: 4px 8px;
+  border-radius: var(--matter-radius);
+  color: var(--matter-text-faint);
+  font-size: 12px;
+  cursor: pointer;
+  transition: color var(--matter-motion-quick) var(--matter-ease-out);
+}
+.screens-add-page:hover {
+  color: var(--matter-text-secondary);
+}
+.screens-add-page:focus-visible {
+  box-shadow: var(--matter-focus-ring);
+}
+.screens-screen-row .screens-row-pick {
+  min-height: 30px;
+}
+.screens-layers .screens-row {
+  min-height: 26px;
+}
+.screens-layers .screens-row-pick {
+  min-height: 26px;
+  padding-block: 2px;
+  padding-inline-start: 2px;
+  font-size: 12.5px;
+}
+.screens-layers .screens-row-pick {
+  gap: 6px;
+}
+/* A long name shows its end while the row is pointed at or focused: the ellipsis moves to
+   the start, and the words keep their own order. */
+.screens-layer-row:hover .screens-row-title,
+.screens-layer-row:has(:focus-visible) .screens-row-title {
+  direction: rtl;
+  text-align: left;
+}
+.screens-row-name {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+.screens-layer-row[data-hidden] .screens-row-title {
+  color: var(--matter-text-faint);
+}
+/* Dragging a layer in the tree: a line where it lands between rows, an outline on the frame
+   it goes into. The row being dragged stays in place, quieter. */
+.screens-layers[data-dragging] .screens-row-pick {
+  cursor: grabbing;
+}
+.screens-layer-row[data-dragged] {
+  opacity: 0.5;
+}
+.screens-layer-row[data-drop="into"] {
+  box-shadow: inset 0 0 0 1.5px var(--matter-accent);
+}
+.screens-layer-row[data-drop="before"]::before,
+.screens-layer-row[data-drop="after"]::before {
+  content: "";
+  position: absolute;
+  inset-inline: 8px 4px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--matter-accent);
+  pointer-events: none;
+}
+.screens-layer-row[data-drop="before"]::before {
+  top: -1px;
+}
+.screens-layer-row[data-drop="after"]::before {
+  bottom: -1px;
+}
+.screens-layer-rename {
+  flex: 1;
+  min-width: 0;
+  height: 24px;
+  font-size: 12px;
+}
+.screens-file-title {
+  display: flex;
+  align-items: center;
+  max-width: 100%;
+}
+/* A file changed elsewhere since this window saw it: a quiet mark, never a jump. */
+.screens-row-changed {
+  flex-shrink: 0;
+  width: 6px;
+  height: 6px;
+  margin-inline: 6px 2px;
+  border-radius: 50%;
+  background: var(--matter-text-faint);
+}
+.screens-disclose {
+  all: unset;
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  color: var(--matter-text-faint);
+  cursor: pointer;
+}
+.screens-turned {
+  transform: rotate(90deg);
+}
+.screens-glyph {
+  transition: transform var(--matter-motion-quick) var(--matter-ease-out);
+}
+.screens-archived-toggle {
+  all: unset;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px;
+  font-size: 12px;
+  color: var(--matter-text-faint);
+  cursor: pointer;
+}
+
+/* The stage: board, dock and notices */
+.screens-stage {
+  position: relative;
+  flex: 1;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--matter-sunken);
+  container: screens-stage / inline-size;
+}
+.screens-board {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  cursor: default;
+  touch-action: none;
+  background-image: radial-gradient(
+    color-mix(in srgb, var(--matter-text) 13%, transparent) 1px,
+    transparent 1.2px
+  );
+}
+.screens-world {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+  will-change: transform;
+}
+.screens-board[data-easing] .screens-world {
+  transition: transform var(--matter-motion-move) var(--matter-ease-move);
+}
+.screens-frame {
+  position: absolute;
+}
+/* A drag on the board moves or picks layers, never selects the design's words; typing in
+   place has its own field. */
+.screens-frame-art {
+  -webkit-user-select: none;
+  user-select: none;
+  position: relative;
+  box-shadow:
+    0 0 0 1px var(--matter-glass-edge),
+    var(--matter-shadow-small);
+  cursor: default;
+}
+.screens-frame[data-active] .screens-frame-art {
+  box-shadow:
+    0 0 0 calc(1.5px / var(--screens-zoom))
+    color-mix(in srgb, var(--matter-accent) 55%, transparent),
+    var(--matter-shadow-small);
+}
+.screens-caption {
+  position: absolute;
+  left: 0;
+  bottom: 100%;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 0 0 8px;
+  transform-origin: 0 100%;
+  font-size: 12px;
+  line-height: 1.3;
+  color: var(--matter-text-secondary);
+  white-space: nowrap;
+  cursor: grab;
+  user-select: none;
+}
+.screens-caption:active {
+  cursor: grabbing;
+}
+.screens-caption-name {
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.screens-frame[data-active] .screens-caption-name {
+  color: var(--matter-text);
+}
+.screens-caption-state {
+  color: var(--matter-text);
+}
+.screens-caption-size {
+  margin-left: auto;
+  color: var(--matter-text-faint);
+  font-variant-numeric: tabular-nums;
+}
+.screens-outline {
+  position: absolute;
+  pointer-events: none;
+  box-sizing: border-box;
+  border: calc(1.5px / var(--screens-zoom)) solid var(--matter-accent);
+}
+.screens-outline.hover {
+  border-width: calc(1px / var(--screens-zoom));
+  border-color: color-mix(in srgb, var(--matter-accent) 60%, transparent);
+}
+/* An empty frame with no paint: seen and pickable on the board, never in a picture. */
+.screens-empty-frame {
+  position: absolute;
+  pointer-events: none;
+  box-sizing: border-box;
+  border: calc(1px / var(--screens-zoom)) dashed var(--matter-border);
+}
+.screens-arrows {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 1px;
+  height: 1px;
+  pointer-events: none;
+}
+/* Labels sit over the frames so one in a narrow gap stays readable; lines stay under them. */
+.screens-arrows[data-part="labels"] {
+  z-index: 1;
+}
+.screens-arrow path {
+  fill: none;
+  stroke: color-mix(in srgb, var(--matter-accent) 70%, transparent);
+}
+.screens-arrow.auto path {
+  stroke: var(--matter-text-faint);
+}
+.screens-arrow.failure path {
+  stroke: color-mix(in srgb, var(--matter-danger) 70%, transparent);
+}
+.screens-arrow-label {
+  display: flex;
+  justify-content: flex-start;
+  transform-origin: 0 50%;
+}
+.screens-arrow-label[data-align="end"] {
+  justify-content: flex-end;
+  transform-origin: 100% 50%;
+}
+.screens-arrow-label > span {
+  padding: 2px 8px;
+  border-radius: var(--matter-radius-pill);
+  background: var(--matter-raised);
+  box-shadow: 0 0 0 1px var(--matter-glass-edge);
+  color: var(--matter-text-secondary);
+  font-size: 11px;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+.screens-arrow.failure .screens-arrow-label > span {
+  color: var(--matter-danger);
+}
+.screens-dock {
+  position: absolute;
+  left: 50%;
+  bottom: 16px;
+  transform: translateX(-50%);
+  /* Placed from the middle, it would shrink to half the stage and wrap its controls. */
+  width: max-content;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  border-radius: var(--matter-radius-pill);
+  background: var(--matter-raised);
+  box-shadow:
+    0 0 0 1px var(--matter-glass-edge),
+    var(--matter-shadow-small);
+}
+.screens-dock-rule {
+  width: 1px;
+  height: 18px;
+  margin: 0 4px;
+  background: var(--matter-border-subtle);
+}
+.screens-notice {
+  position: absolute;
+  left: 50%;
+  top: 12px;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: min(560px, calc(100% - 32px));
+  padding: 6px 6px 6px 14px;
+  border-radius: var(--matter-radius-pill);
+  background: var(--matter-raised);
+  box-shadow:
+    0 0 0 1px var(--matter-glass-edge),
+    var(--matter-shadow-small);
+  font-size: 12.5px;
+  color: var(--matter-text);
+}
+.screens-clash {
+  position: absolute;
+  left: 50%;
+  top: 12px;
+  z-index: 4;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: min(420px, calc(100% - 32px));
+  padding: 12px;
+  border-radius: var(--matter-radius-large);
+  background: var(--matter-raised);
+  box-shadow:
+    0 0 0 1px var(--matter-glass-edge),
+    var(--matter-shadow-small);
+  font-size: 12.5px;
+  color: var(--matter-text);
+}
+.screens-clash-acts {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.screens-proposal {
+  position: absolute;
+  left: 16px;
+  top: 12px;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  max-width: min(960px, calc(100% - 140px));
+  padding: 8px 8px 8px 14px;
+  border-radius: var(--matter-radius-large);
+  background: var(--matter-raised);
+  box-shadow:
+    0 0 0 1px var(--matter-glass-edge),
+    var(--matter-shadow-small);
+  font-size: 12.5px;
+  color: var(--matter-text-secondary);
+  animation: screens-arrive var(--matter-motion-arrive) var(--matter-ease-out);
+}
+.screens-proposal-words {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 1px;
+}
+.screens-proposal-who,
+.screens-proposal-note {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.screens-proposal-who strong {
+  color: var(--matter-text);
+  font-weight: 600;
+}
+.screens-proposal-note {
+  color: var(--matter-text-faint);
+}
+.screens-proposal-options {
+  flex-shrink: 0;
+}
+/* One height with the bar's small buttons. */
+.screens-proposal-options > label {
+  padding: 3px 10px;
+}
+@media (pointer: coarse) {
+  .screens-proposal-options > label {
+    padding: 6px 12px;
+  }
+}
+.screens-proposal-acts {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.screens-compare {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  /* Starts below the proposal bar (12 px from the top, its own height, then room). */
+  padding: calc(var(--screens-bar-h, 52px) + 24px) 24px 24px;
+  background: var(--matter-sunken);
+  overflow: auto;
+}
+.screens-compare-head,
+.screens-compare-sides {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 24px;
+}
+.screens-compare-head {
+  position: sticky;
+  top: calc(-1 * (var(--screens-bar-h, 52px) + 24px));
+  padding: 0 0 8px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--matter-text-faint);
+}
+.screens-compare-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+.screens-compare-name {
+  margin: 0 0 6px -8px;
+  font-size: 13px;
+  font-weight: 500;
+}
+.screens-compare-sides {
+  height: min(70vh, 720px);
+}
+.screens-compare-absent {
+  display: grid;
+  place-items: center;
+  margin: 0;
+  border: 1px dashed var(--matter-border-subtle);
+  border-radius: var(--matter-radius);
+  font-size: 12.5px;
+  color: var(--matter-text-faint);
+}
+.screens-fitted {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+.screens-fitted-art {
+  overflow: hidden;
+  box-shadow:
+    0 0 0 1px var(--matter-glass-edge),
+    var(--matter-shadow-small);
+}
+@keyframes screens-arrive {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .screens-proposal {
+    animation: none;
+  }
+}
+
+.screens-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.screens-dialog h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+.screens-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+/* The page's one act sits on the stage's top-right corner, as Play does in a design tool. */
+.screens-lead {
+  position: absolute;
+  top: 12px;
+  right: 16px;
+  z-index: 2;
+}
+.screens-lead button {
+  min-width: 72px;
+  box-shadow: var(--matter-shadow-small);
+}
+.screens-proposal-acts [aria-pressed="true"] {
+  background: var(--matter-selection);
+  color: var(--matter-text);
+}
+
+/* The hand's marks: resize handles, where a drag lands, typing in place. */
+.screens-handle {
+  position: absolute;
+  z-index: 2;
+  width: calc(9px / var(--screens-zoom));
+  height: calc(9px / var(--screens-zoom));
+  translate: -50% -50%;
+  border: calc(1.5px / var(--screens-zoom)) solid var(--matter-accent);
+  border-radius: calc(2px / var(--screens-zoom));
+  background: var(--matter-window);
+}
+.screens-handle[data-handle="e"] {
+  cursor: ew-resize;
+}
+.screens-handle[data-handle="s"] {
+  cursor: ns-resize;
+}
+.screens-handle[data-handle="se"] {
+  cursor: nwse-resize;
+}
+.screens-drop-line {
+  position: absolute;
+  z-index: 2;
+  pointer-events: none;
+  border-radius: 1px;
+  background: var(--matter-accent);
+}
+.screens-type-in-place {
+  position: absolute;
+  z-index: 3;
+  margin: 0;
+  border: 0;
+  outline: calc(1.5px / var(--screens-zoom)) solid var(--matter-accent);
+  background: transparent;
+  resize: none;
+  overflow: hidden;
+  field-sizing: content;
+}
+
+/* What Undo or Redo just did, beside Try it: quiet words that come and go. */
+.screens-lead {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.screens-act-note {
+  font-size: 12px;
+  color: var(--matter-text-secondary);
+  white-space: nowrap;
+  pointer-events: none;
+}
+.screens-act-note-words {
+  display: inline-block;
+  max-width: 280px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: middle;
+  padding: 3px 10px;
+  border-radius: var(--matter-radius-pill);
+  background: var(--matter-raised);
+  box-shadow: 0 0 0 1px var(--matter-glass-edge);
+  animation: screens-act-note-in var(--matter-motion-quick) var(--matter-ease-out);
+  transition: opacity var(--matter-motion-quick) var(--matter-ease-out);
+}
+.screens-act-note-words[data-leaving] {
+  opacity: 0;
+}
+@keyframes screens-act-note-in {
+  from {
+    opacity: 0;
+    transform: translateY(-2px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .screens-act-note-words {
+    animation: none;
+    transition: none;
+  }
+}
+/* A phone's safe areas: the status bar and home indicator, quiet until the frame is chosen. */
+.screens-safe {
+  position: absolute;
+  left: 0;
+  right: 0;
+  pointer-events: none;
+  background: color-mix(in srgb, var(--matter-accent) 5%, transparent);
+  opacity: 0.6;
+}
+.screens-safe[data-edge="top"] {
+  top: 0;
+  border-bottom: calc(1px / var(--screens-zoom)) dashed
+    color-mix(in srgb, var(--matter-accent) 45%, transparent);
+}
+.screens-safe[data-edge="bottom"] {
+  bottom: 0;
+  border-top: calc(1px / var(--screens-zoom)) dashed
+    color-mix(in srgb, var(--matter-accent) 45%, transparent);
+}
+.screens-frame[data-active] .screens-safe {
+  opacity: 1;
+}
+/* Find and replace: a raised card over the board's top left, out of the lead's way. */
+.screens-find {
+  position: absolute;
+  top: 12px;
+  left: 16px;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: min(440px, calc(100% - 200px));
+  min-width: 300px;
+  padding: 6px;
+  border-radius: var(--matter-radius-large);
+  background: var(--matter-raised);
+  box-shadow:
+    0 0 0 1px var(--matter-glass-edge),
+    var(--matter-shadow-raised);
+  animation: screens-find-in var(--matter-motion-arrive) var(--matter-ease-out);
+}
+.screens-find-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.screens-find-field {
+  flex: 1;
+  min-width: 0;
+  margin-right: 4px;
+}
+.screens-find-place {
+  flex-shrink: 0;
+  margin: 0 6px;
+  color: var(--matter-text-faint);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.screens-find-where {
+  margin: 0 8px 2px;
+  color: var(--matter-text-secondary);
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.screens-find .screens-find-row + .screens-find-row {
+  padding-top: 6px;
+  border-top: 1px solid var(--matter-border-subtle);
+}
+.screens-find [aria-pressed="true"] {
+  background: var(--matter-selection);
+  color: var(--matter-text);
+}
+@keyframes screens-find-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .screens-find {
+    animation: none;
+  }
+}
+.screens-frame-art textarea {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+/* A phone's board shows one screen, fitted below the proposal bar and above the hint, so
+   neither covers it. */
+.screens-stage[data-compact]:has(> .screens-proposal) > .screens-board {
+  top: calc(var(--screens-bar-h, 0px) + 8px);
+}
+.screens-stage[data-compact]:has(> .screens-board-hint) > .screens-board {
+  bottom: 44px;
+}
+.screens-board-hint {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+  position: absolute;
+  left: 50%;
+  bottom: 8px;
+  z-index: 2;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: calc(100% - 24px);
+  min-height: 32px;
+  margin: 0;
+  padding: 2px 12px;
+  border-radius: var(--matter-radius-pill);
+  background: var(--matter-raised);
+  box-shadow: 0 0 0 1px var(--matter-glass-edge);
+  color: var(--matter-text-secondary);
+  font-size: 12.5px;
+  text-align: center;
+}
+.screens-board-hint:has(button) {
+  padding-right: 2px;
+}
+
+/* Half a screen and a phone: the proposal bar spans the stage in two parts, who changed
+   what (whole words, up to two lines each), then its acts on their own row. */
+@container screens-stage (width < 640px) {
+  .screens-proposal {
+    left: 8px;
+    right: 8px;
+    top: 8px;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 8px 12px;
+    max-width: none;
+    padding: 10px 8px 8px 12px;
+  }
+  .screens-proposal-words {
+    flex: 1 1 100%;
+    gap: 2px;
+  }
+  .screens-proposal-who,
+  .screens-proposal-note {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
+    overflow-wrap: normal;
+  }
+  .screens-proposal-options {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  .screens-proposal-acts {
+    margin-left: auto;
+  }
+  .screens-find {
+    left: 8px;
+    right: 8px;
+    width: auto;
+    min-width: 0;
+  }
+}
+
+/* Trying it on a phone: the dock's one act is the way back, in words, across the dock. */
+.screens-dock-back {
+  flex: 1;
+}

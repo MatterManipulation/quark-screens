@@ -1,0 +1,129 @@
+// What the inspector edits: the picked layers as the chosen state shows them, the fields
+// they share, and a `set` that writes to exactly that screen, state and those layers.
+
+import { drawnTree, expandTree, ownerOf } from "../../../src/model/components.js";
+import type { Op } from "../../../src/model/edit.js";
+import type { FieldName, NodeType } from "../../../src/model/fields.js";
+import { findNode, stateTree } from "../../../src/model/states.js";
+import type { Component, DesignFile, Node, Screen } from "../../../src/model/types.js";
+import { changedInState, commonFields, commonValue, tokensOfType } from "./values.js";
+
+/** `join` names a run of typing whose edits are one Undo step. */
+export type Apply = (ops: readonly Op[], label: string, join?: string) => string | undefined;
+
+export type Target = {
+  readonly doc: DesignFile;
+  readonly mode: string;
+  readonly screen: Screen;
+  readonly state: string | undefined;
+  readonly nodes: readonly Node[];
+  readonly types: readonly NodeType[];
+  /** Screen, state and layers: an edit begun on one keeps to it. */
+  readonly key: string;
+  readonly isRoot: boolean;
+  readonly apply: Apply;
+  /** One instance picked: the layer as stored, and what it draws. */
+  readonly instance?: { readonly node: Node; readonly component: Component | undefined };
+  /** One layer inside an instance picked: edits become that instance's overrides. */
+  readonly inside?: {
+    readonly instance: Node;
+    readonly component: Component;
+    readonly inner: string;
+  };
+  /** Fields the chosen state changes from Default (one layer only). */
+  readonly changed: ReadonlySet<FieldName>;
+  readonly dimTokens: readonly string[];
+  readonly has: (name: FieldName) => boolean;
+  readonly get: (name: FieldName) => unknown;
+  readonly set: (fields: Readonly<Record<string, unknown>>, label: string, join?: string) => void;
+  /** Each layer its own fields (from its own value), still one undo step. */
+  readonly setEach: (
+    fields: (node: Node) => Readonly<Record<string, unknown>>,
+    label: string,
+  ) => void;
+};
+
+export function makeTarget({
+  doc,
+  mode,
+  screen,
+  state,
+  tree,
+  ids,
+  apply,
+}: {
+  doc: DesignFile;
+  mode: string;
+  screen: Screen;
+  state: string | undefined;
+  tree: Node;
+  ids: readonly string[];
+  apply: Apply;
+}): Target | undefined {
+  // A layer inside an instance is found in the drawn tree; `set` on it writes an override.
+  const drawn = () => expandTree(tree, doc.components);
+  const nodes = ids
+    .map((id) => findNode(tree, id) ?? (ownerOf(id) ? findNode(drawn(), id) : undefined))
+    .filter((node): node is Node => !!node);
+  if (!nodes.length) return undefined;
+  const layers = nodes.map((node) => node.id);
+  const types = [...new Set(nodes.map((node) => node.type))];
+  const shared = new Set(commonFields(types));
+  const only = nodes.length === 1 ? nodes[0] : undefined;
+  const base =
+    state && only
+      ? findNode(ownerOf(only.id) ? drawnTree(doc, screen) : stateTree(screen), only.id)
+      : undefined;
+  const owner = only && ownerOf(only.id);
+  const host = owner ? findNode(tree, owner.instance) : undefined;
+  const hostComponent = host?.type === "instance" ? doc.components?.[String(host.of)] : undefined;
+  return {
+    doc,
+    mode,
+    screen,
+    state,
+    nodes,
+    types,
+    key: `${screen.id}/${state ?? ""}/${layers.join(",")}`,
+    isRoot: layers.includes(tree.id),
+    apply,
+    ...(only?.type === "instance" && {
+      instance: { node: only, component: doc.components?.[String(only.of)] },
+    }),
+    ...(owner &&
+      host &&
+      hostComponent && {
+        inside: { instance: host, component: hostComponent, inner: owner.inner },
+      }),
+    changed: state && only ? changedInState(base, only, [...shared]) : new Set(),
+    dimTokens: tokensOfType(doc.tokens, "dimension"),
+    has: (name) => shared.has(name),
+    // An instance shows what it draws: the component root's values under its own.
+    get: (name) =>
+      commonValue(
+        nodes.map((node) =>
+          node.type === "instance" ? { ...expandTree(node, doc.components), ...node } : node,
+        ),
+        name,
+      ),
+    set: (fields, label, join) => {
+      apply(
+        [{ op: "set", screen: screen.id, ...(state && { state }), layers, fields }],
+        label,
+        join,
+      );
+    },
+    setEach: (fields, label) => {
+      apply(
+        nodes.map((node) => ({
+          op: "set" as const,
+          screen: screen.id,
+          ...(state && { state }),
+          layers: [node.id],
+          fields: fields(node),
+        })),
+        label,
+      );
+    },
+  };
+}

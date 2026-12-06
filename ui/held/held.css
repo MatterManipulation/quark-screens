@@ -1,0 +1,188 @@
+/* A design held in a conversation. In a preview it keeps one height under Matter's cap,
+   so the chat never scrolls inside it; in a pane it takes the holder's room. */
+.screens-card {
+  --screens-card-still: 320px;
+  /* The control row's room: playing takes it, so the card keeps its height. */
+  --screens-card-row: 34px;
+  --screens-card-narrow-playing: 400px;
+  container: screens-card / inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--matter-text);
+}
+.screens-card[data-place="pane"] {
+  height: 100%;
+  min-height: 0;
+  padding: 12px;
+  gap: 8px;
+}
+
+/* Where Matter draws no frame: the file's name and the way to Screens. */
+.screens-card-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.screens-card-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+  color: var(--matter-text-strong);
+}
+
+/* The room the screen sits in: the whole screen, scaled down, never cropped. */
+.screens-card-stage {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: var(--screens-card-still);
+  min-height: 0;
+  padding: 12px;
+  border-radius: var(--matter-radius-small);
+  background: var(--matter-sunken);
+}
+.screens-card[data-playing] .screens-card-stage {
+  height: calc(var(--screens-card-still) + var(--screens-card-row));
+  padding: 0;
+}
+/* Stop sits on the stage's corner, as the editor's one act does, clear of the player's bar. */
+.screens-card-stop {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 1;
+}
+.screens-card[data-place="pane"] .screens-card-stage {
+  flex: 1;
+  height: auto;
+}
+.screens-card-stage > .screens-player {
+  border-radius: inherit;
+}
+/* The screen's edge reads on any ground, a dark design on a dark chat included. */
+.screens-card-stage .screens-fitted-art,
+.screens-card-stage .screens-player-device {
+  box-shadow:
+    0 0 0 1px var(--matter-border),
+    var(--matter-shadow-small);
+}
+.screens-card-absent {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  margin: 0;
+  color: var(--matter-text-faint);
+}
+
+/* One quiet row of controls, one height. */
+.screens-card-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.screens-card-picks {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.screens-card-pick {
+  min-width: 0;
+  max-width: 50%;
+}
+.screens-card-sides {
+  display: flex;
+  flex: none;
+  gap: 4px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.screens-card-name {
+  min-width: 0;
+  overflow: hidden;
+  padding: 0 2px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--matter-text-secondary);
+}
+.screens-card-play {
+  flex: none;
+  margin-left: auto;
+}
+
+/* A waiting change, or Kept with Undo: words, then the acts at the line's end. */
+.screens-card-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-width: 0;
+  padding-top: 6px;
+  border-top: 1px solid var(--matter-border-subtle);
+  animation: screens-card-in var(--matter-motion-arrive) var(--matter-ease-out) both;
+}
+.screens-card-words {
+  flex: 1 1 180px;
+  min-width: 0;
+  margin: 0;
+}
+.screens-card-words > strong {
+  font-weight: 600;
+  color: var(--matter-text-strong);
+}
+.screens-card-note {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--matter-text-secondary);
+}
+.screens-card-acts {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+}
+/* A failure takes a line of its own under the words. */
+.screens-card-line > :not(.screens-card-acts):not(.screens-card-words) {
+  flex-basis: 100%;
+}
+@keyframes screens-card-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* Narrow, the waiting change's acts take a line of their own; under a finger every
+   control is 40 px tall. The stage gives up that room, so the card never scrolls. */
+@container screens-card (width < 520px) {
+  .screens-card-stage {
+    --screens-card-still: 260px;
+  }
+  /* The player's bar wraps here: playing takes the card's whole room under Matter's
+     cap, and the waiting change returns with Stop. */
+  .screens-card[data-place="preview"][data-playing] .screens-card-stage {
+    height: var(--screens-card-narrow-playing);
+  }
+  .screens-card[data-place="preview"][data-playing] .screens-card-line {
+    display: none;
+  }
+}
+@media (pointer: coarse) {
+  .screens-card {
+    --screens-card-row: 46px;
+  }
+}

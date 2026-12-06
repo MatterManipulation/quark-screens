@@ -1,0 +1,174 @@
+/* The library's carrying parts: the note under its head, Deleted, and the safety copies. */
+
+.screens-library-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+  margin: 0 0 4px;
+  padding: 6px 4px 6px 10px;
+  border: 1px solid var(--matter-border-subtle);
+  border-radius: var(--matter-radius);
+  background: var(--matter-sunken);
+  font-size: 12px;
+  color: var(--matter-text-secondary);
+  animation: screens-library-arrive var(--matter-motion-arrive) var(--matter-ease-out);
+}
+.screens-library-notice > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+.screens-library-saved {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+}
+.screens-library-saved-words {
+  color: var(--matter-text);
+  overflow-wrap: anywhere;
+}
+.screens-library-dismiss {
+  flex-shrink: 0;
+}
+@keyframes screens-library-arrive {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .screens-library-notice {
+    animation: none;
+  }
+}
+
+/* Deleted: quieter than live files; each row's menu restores or deletes for good. */
+.screens-deleted-row {
+  color: var(--matter-text-faint);
+}
+.screens-deleted-words {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 1px;
+  flex: 1;
+  min-width: 0;
+  min-height: 36px;
+  padding: 4px 8px;
+  font-size: 13px;
+}
+.screens-deleted-row .screens-row-title {
+  color: var(--matter-text-secondary);
+}
+
+/* Restore from a safety copy */
+.screens-safety-head {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.screens-safety-lead {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--matter-text-secondary);
+  text-wrap: pretty;
+}
+.screens-safety-body {
+  max-height: min(56vh, 480px);
+  overflow: auto;
+  margin: 0 -8px;
+  padding: 0 8px;
+}
+.screens-safety-copies,
+.screens-safety-files ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.screens-safety-copy + .screens-safety-copy {
+  border-top: 1px solid var(--matter-border-subtle);
+}
+.screens-safety-pick {
+  all: unset;
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: 12px minmax(0, max-content) minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 6px 8px;
+  border-radius: var(--matter-radius);
+  font-size: 13px;
+  color: var(--matter-text-secondary);
+  cursor: pointer;
+  transition: background-color var(--matter-motion-quick) var(--matter-ease-out);
+}
+.screens-safety-pick:hover {
+  background: var(--matter-hover);
+}
+.screens-safety-pick:focus-visible {
+  box-shadow: var(--matter-focus-ring);
+}
+.screens-safety-copy[data-open] > .screens-safety-pick {
+  background: var(--matter-selection);
+  color: var(--matter-text);
+}
+.screens-safety-when {
+  font-weight: 500;
+  color: var(--matter-text);
+  white-space: nowrap;
+}
+.screens-safety-why {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.screens-safety-files {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 4px 0 10px 30px;
+}
+.screens-safety-file {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 40px;
+  padding: 2px 0;
+}
+.screens-safety-file-words {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  color: var(--matter-text);
+}
+@media (max-width: 480px) {
+  .screens-safety-pick {
+    grid-template-columns: 12px minmax(0, 1fr);
+    row-gap: 0;
+  }
+  .screens-safety-why {
+    grid-column: 2;
+    font-size: 12px;
+    white-space: normal;
+  }
+  .screens-safety-files {
+    padding-left: 22px;
+  }
+}
+
+/* Archived and Deleted open by touch too: a whole row to press. */
+@media (pointer: coarse) {
+  .screens-archived-toggle {
+    box-sizing: border-box;
+    min-height: 44px;
+  }
+  .screens-deleted-words {
+    min-height: 44px;
+  }
+}

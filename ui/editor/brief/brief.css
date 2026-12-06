@@ -1,0 +1,117 @@
+/* The brief above the tokens: a fold with the same head as Tokens, quiet lines typed in
+   place, and one hairline between it and the tokens below. */
+.screens-brief {
+  display: flex;
+  flex-direction: column;
+  padding: 8px 10px 8px 10px;
+  border-bottom: 1px solid var(--matter-border-subtle);
+  color: var(--matter-text);
+  font: 12px / 1.4 var(--matter-font);
+}
+.screens-brief-head {
+  all: unset;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 4px;
+  border-radius: var(--matter-radius-small);
+  cursor: pointer;
+  transition: background-color var(--matter-motion-quick) var(--matter-ease-out);
+}
+.screens-brief-head:hover {
+  background: var(--matter-hover);
+}
+.screens-brief-head:focus-visible {
+  box-shadow: var(--matter-focus-ring);
+}
+.screens-brief-head > .screens-glyph {
+  flex: none;
+  color: var(--matter-text-faint);
+}
+.screens-brief-title {
+  color: var(--matter-text-strong);
+  font: 600 13px / 1.4 var(--matter-font);
+}
+.screens-brief-body {
+  display: flex;
+  flex-direction: column;
+  padding: 2px 0 6px 4px;
+}
+.screens-brief-label {
+  margin: 10px 0 2px;
+  color: var(--matter-text-faint);
+  font: 500 11.5px / 1.4 var(--matter-font);
+}
+.screens-brief-label:first-child {
+  margin-top: 2px;
+}
+.screens-brief-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.screens-brief-line {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.screens-brief .screens-brief-input {
+  flex: 1;
+  min-width: 0;
+  height: 26px;
+  margin-left: -6px;
+  padding: 0 6px;
+  border-color: transparent;
+  background: transparent;
+  font-size: 12px;
+}
+.screens-brief .screens-brief-input::placeholder {
+  color: var(--matter-text-faint);
+}
+.screens-brief .screens-brief-input:hover {
+  border-color: var(--matter-border-subtle);
+}
+.screens-brief .screens-brief-input:focus {
+  border-color: var(--matter-border);
+  background: var(--matter-sunken);
+}
+/* An agent's line reads quieter than the person's, and says whose it is. */
+.screens-brief-line[data-by="agent"] .screens-brief-input:not(:focus) {
+  color: var(--matter-text-secondary);
+}
+.screens-brief-by {
+  flex: none;
+  color: var(--matter-text-faint);
+  font-size: 11px;
+}
+.screens-brief-remove {
+  flex: none;
+  opacity: 0;
+  transition: opacity var(--matter-motion-quick) var(--matter-ease-out);
+}
+.screens-brief-line:hover .screens-brief-remove,
+.screens-brief-line:focus-within .screens-brief-remove {
+  opacity: 1;
+}
+@media (pointer: coarse) {
+  .screens-brief-remove {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .screens-brief-head,
+  .screens-brief-remove {
+    transition: none;
+  }
+}
+.screens-brief-problem {
+  margin: 6px 0 0;
+  color: var(--matter-danger);
+  font-size: 12px;
+}

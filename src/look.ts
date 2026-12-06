@@ -1,0 +1,154 @@
+// What `look` draws: the cases (state × mode) of one screen, or of one component alone,
+// and the file subset the window needs to draw them. Pure, so it is tested without a window.
+import { componentSheet, sheetInner, sheetLayer } from "./model/component-look.js";
+import { allScreens, screenById } from "./model/edit.js";
+import { refPin } from "./model/states.js";
+import type { DesignFile, Screen } from "./model/types.js";
+import { screensBeneath } from "./model/under.js";
+import type { PictureCase, PictureReport } from "./pictures.js";
+
+/** Cases one picture holds at most. */
+export const maxCases = 24;
+
+export type LookInput = {
+  readonly screen?: string;
+  readonly component?: string;
+  readonly state?: string;
+  readonly mode?: string;
+  /** px, a breakpoint's name, or all of the screen's widths. */
+  readonly width?: number | string;
+  readonly layer?: string;
+  readonly against?: boolean;
+};
+
+export type LookPlan =
+  | { readonly gone: "screen"; readonly name: string }
+  | { readonly gone: "state"; readonly name: string }
+  | { readonly gone: "component"; readonly name: string }
+  | { readonly gone: "width"; readonly name: string }
+  | {
+      readonly gone?: undefined;
+      readonly file: DesignFile;
+      readonly cases: readonly PictureCase[];
+      /** Cases asked against a reference that have none. */
+      readonly unmatched: readonly string[];
+      readonly cut: boolean;
+      /** The layer the picture crops to. */
+      readonly layer?: string;
+      readonly component?: string;
+    };
+
+type Target =
+  | { readonly gone: "screen" | "component"; readonly name: string }
+  | { readonly gone?: undefined; readonly screen: Screen; readonly find: Finder };
+type Finder = (name: string) => string | undefined;
+
+function target(doc: DesignFile, input: LookInput): Target {
+  if (input.component !== undefined) {
+    const width = typeof input.width === "number" ? input.width : undefined;
+    const sheet = componentSheet(doc, input.component, width);
+    if (!sheet) return { gone: "component", name: input.component };
+    return { screen: sheet.screen, find: sheet.find };
+  }
+  const id = input.screen ?? doc.start?.screen ?? allScreens(doc)[0]?.id ?? "";
+  const screen = screenById(doc, id);
+  if (!screen) return { gone: "screen", name: id };
+  const find = (name: string) =>
+    name === "default" || screen.states?.some((item) => item.id === name) ? name : undefined;
+  return { screen, find };
+}
+
+export function lookPlan(doc: DesignFile, input: LookInput): LookPlan {
+  const found = target(doc, input);
+  if (found.gone !== undefined) return { gone: found.gone, name: found.name };
+  const screen: Screen = found.screen;
+  const asked = input.state ?? "default";
+  const one = asked === "all" ? undefined : found.find(asked);
+  if (asked !== "all" && one === undefined) return { gone: "state", name: asked };
+  const states =
+    asked === "all" ? ["default", ...(screen.states ?? []).map((item) => item.id)] : [one ?? ""];
+  const modes =
+    input.mode === "all"
+      ? screen.mode
+        ? [screen.mode]
+        : doc.tokens.modes
+      : [input.mode ?? screen.mode ?? doc.tokens.modes[0] ?? "light"];
+  // A component's sheet is already as wide as asked.
+  const widths = input.component === undefined ? lookWidths(doc, screen, input.width) : [undefined];
+  if (!widths) return { gone: "width", name: String(input.width) };
+  // A component alone has no reference pictures; against is a screen's, at its own width.
+  const against = input.against === true && input.component === undefined;
+  const all = states.flatMap((item) =>
+    modes.flatMap((mode) =>
+      widths.map((width): PictureCase => {
+        const state = item !== "default" ? item : undefined;
+        const own = width === undefined || width === screen.w;
+        const pin = against && own ? refPin(screen, state, mode) : undefined;
+        const ref = pin?.asset;
+        // What was declared about this picture: kept by the key it is pinned by.
+        const declared = pin && screen.refNotes?.[pin.key];
+        return {
+          screen: screen.id,
+          ...(state && { state }),
+          mode,
+          ...(width && { width }),
+          ...(ref && { ref }),
+          ...(declared && { declared }),
+        };
+      }),
+    ),
+  );
+  const cases = all.slice(0, maxCases);
+  return {
+    file: {
+      ...doc,
+      // With the screens drawn beneath it (`under`), so a sheet shows over its page.
+      pages: [{ id: "look", name: "look", screens: [screen, ...screensBeneath(doc, screen)] }],
+      links: (doc.links ?? []).filter((link) => link.from.screen === screen.id),
+    },
+    cases,
+    unmatched: against
+      ? cases
+          .filter((item) => !item.ref && (item.width === undefined || item.width === screen.w))
+          .map((item) => `${item.state ?? "default"}/${item.mode}`)
+      : [],
+    cut: cases.length < all.length,
+    ...(input.component !== undefined
+      ? {
+          component: input.component,
+          layer: input.layer === undefined ? sheetLayer : sheetInner(input.layer),
+        }
+      : input.layer !== undefined && { layer: input.layer }),
+  };
+}
+
+/** The widths a look draws: one width, a breakpoint, or all the screen's widths. */
+export function lookWidths(
+  file: DesignFile,
+  screen: { readonly w: number; readonly widths?: readonly number[] },
+  width: number | string | undefined,
+): readonly (number | undefined)[] | undefined {
+  if (width === undefined) return [undefined];
+  if (typeof width === "number") return [width];
+  if (width === "all") {
+    const named = Object.values(file.breakpoints ?? {}).filter((w) => w > screen.w);
+    const own = screen.widths?.length ? screen.widths : [screen.w, ...named];
+    return [...new Set([screen.w, ...own])].sort((a, b) => a - b);
+  }
+  const named = file.breakpoints?.[width];
+  return named === undefined ? undefined : [named];
+}
+
+type Case = NonNullable<PictureReport["cases"]>[number];
+type ComponentCase = Omit<Case, "screen" | "size"> & { readonly component: string };
+
+/** A component's cases name the component, not the stand-in screen that drew it, whose
+ * size isn't the component's. */
+export function lookCases(
+  report: PictureReport,
+  component?: string,
+): readonly (Case | ComponentCase)[] {
+  const cases = report.cases ?? [];
+  if (component === undefined) return cases;
+  return cases.map(({ screen: _screen, size: _size, ...rest }) => ({ component, ...rest }));
+}

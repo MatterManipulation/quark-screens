@@ -1,0 +1,1553 @@
+{
+  "format": 2,
+  "tokens": {
+    "modes": ["light", "dark"],
+    "set": {
+      "color.ground": { "type": "color", "modes": { "light": "#F3EDE2", "dark": "#16130F" } },
+      "color.surface": { "type": "color", "modes": { "light": "#FBF8F2", "dark": "#211D17" } },
+      "color.sunk": { "type": "color", "modes": { "light": "#EAE2D3", "dark": "#2B261E" } },
+      "color.line": { "type": "color", "modes": { "light": "#DDD2BF", "dark": "#3A3329" } },
+      "color.text": { "type": "color", "modes": { "light": "#221F19", "dark": "#F2EBDD" } },
+      "color.muted": { "type": "color", "modes": { "light": "#6B6253", "dark": "#ADA392" } },
+      "color.moss": { "type": "color", "modes": { "light": "#2E4A35", "dark": "#1F3324" } },
+      "color.on-moss": { "type": "color", "modes": { "light": "#F5EFE2", "dark": "#EEF2E4" } },
+      "color.on-moss-muted": {
+        "type": "color",
+        "modes": { "light": "#BFCDB5", "dark": "#A8BC9E" }
+      },
+      "color.sage": { "type": "color", "modes": { "light": "#DCE5D0", "dark": "#2C3F2E" } },
+      "color.leaf": { "type": "color", "modes": { "light": "#3F6B47", "dark": "#A9CC98" } },
+      "color.clay": { "type": "color", "modes": { "light": "#B4532F", "dark": "#EC9168" } },
+      "color.clay-soft": { "type": "color", "modes": { "light": "#F4DCCB", "dark": "#3E2519" } },
+      "color.action": { "type": "color", "modes": { "light": "#2E4A35", "dark": "#B9D8A6" } },
+      "color.on-action": { "type": "color", "modes": { "light": "#F5EFE2", "dark": "#132116" } },
+      "color.disabled": { "type": "color", "modes": { "light": "#E1D8C8", "dark": "#2E2921" } },
+      "color.on-disabled": { "type": "color", "modes": { "light": "#9C9282", "dark": "#6E6556" } },
+      "type.display": {
+        "type": "typography",
+        "value": {
+          "family": "Fraunces",
+          "size": 44,
+          "weight": 500,
+          "leading": 1.02,
+          "tracking": -0.02
+        }
+      },
+      "type.title": {
+        "type": "typography",
+        "value": {
+          "family": "Fraunces",
+          "size": 32,
+          "weight": 500,
+          "leading": 1.08,
+          "tracking": -0.01
+        }
+      },
+      "type.heading": {
+        "type": "typography",
+        "value": { "family": "Fraunces", "size": 20, "weight": 600, "leading": 1.2 }
+      },
+      "type.body": {
+        "type": "typography",
+        "value": { "family": "Instrument Sans", "size": 16, "weight": 400, "leading": 1.45 }
+      },
+      "type.label": {
+        "type": "typography",
+        "value": { "family": "Instrument Sans", "size": 16, "weight": 600, "leading": 1.2 }
+      },
+      "type.meta": {
+        "type": "typography",
+        "value": { "family": "Instrument Sans", "size": 14, "weight": 500, "leading": 1.35 }
+      },
+      "type.eyebrow": {
+        "type": "typography",
+        "value": {
+          "family": "Instrument Sans",
+          "size": 12,
+          "weight": 600,
+          "leading": 1.2,
+          "tracking": 0.08
+        }
+      },
+      "space.edge": { "type": "dimension", "value": 24 },
+      "radius.card": { "type": "dimension", "value": 20 },
+      "radius.pill": { "type": "dimension", "value": 999 },
+      "color.moss-raised": { "type": "color", "modes": { "light": "#3B5C42", "dark": "#2A4430" } },
+      "color.on-clay": { "type": "color", "modes": { "light": "#FBF1E8", "dark": "#2A140B" } }
+    }
+  },
+  "pages": [
+    {
+      "id": "sprout",
+      "name": "Sprout",
+      "screens": [
+        {
+          "id": "welcome",
+          "name": "Welcome",
+          "w": 390,
+          "h": 844,
+          "x": 0,
+          "y": 0,
+          "root": {
+            "id": "root",
+            "type": "frame",
+            "fill": "{color.moss}",
+            "pad": [64, 28, 36, 28],
+            "gap": 0,
+            "children": [
+              {
+                "id": "brand",
+                "type": "frame",
+                "dir": "row",
+                "align": "center",
+                "gap": 8,
+                "children": [
+                  {
+                    "id": "brand-icon",
+                    "type": "icon",
+                    "icon": "sprout",
+                    "size": 22,
+                    "color": "{color.on-moss}"
+                  },
+                  {
+                    "id": "brand-name",
+                    "type": "text",
+                    "text": "Sprout",
+                    "font": "{type.heading}",
+                    "color": "{color.on-moss}"
+                  }
+                ]
+              },
+              { "id": "top-space", "type": "frame", "grow": 1 },
+              {
+                "id": "art",
+                "type": "frame",
+                "dir": "row",
+                "align": "center",
+                "margin": [0, 0, 40, 0],
+                "children": [
+                  {
+                    "id": "art-leaf",
+                    "type": "frame",
+                    "w": 112,
+                    "h": 112,
+                    "radius": 999,
+                    "fill": "{color.sage}",
+                    "align": "center",
+                    "justify": "center",
+                    "children": [
+                      {
+                        "id": "art-leaf-icon",
+                        "type": "icon",
+                        "icon": "leaf",
+                        "size": 48,
+                        "strokeW": 1.5,
+                        "color": "{color.leaf}"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "art-drop",
+                    "type": "frame",
+                    "w": 112,
+                    "h": 112,
+                    "radius": 999,
+                    "fill": "{color.clay}",
+                    "margin": [0, 0, 0, -24],
+                    "align": "center",
+                    "justify": "center",
+                    "children": [
+                      {
+                        "id": "art-drop-icon",
+                        "type": "icon",
+                        "icon": "droplet",
+                        "size": 44,
+                        "strokeW": 1.5,
+                        "color": "{color.on-clay}"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "art-sun",
+                    "type": "frame",
+                    "w": 112,
+                    "h": 112,
+                    "radius": 999,
+                    "fill": "{color.moss-raised}",
+                    "margin": [0, 0, 0, -24],
+                    "align": "center",
+                    "justify": "center",
+                    "children": [
+                      {
+                        "id": "art-sun-icon",
+                        "type": "icon",
+                        "icon": "sun",
+                        "size": 44,
+                        "strokeW": 1.5,
+                        "color": "{color.on-moss}"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "id": "headline",
+                "type": "text",
+                "text": "Water each plant on the day it's thirsty.",
+                "font": "{type.display}",
+                "color": "{color.on-moss}",
+                "breaks": "balance"
+              },
+              {
+                "id": "lede",
+                "type": "text",
+                "text": "Sprout keeps a gentle schedule for every pot on your sill, so nothing dries out and nothing drowns.",
+                "font": "{type.body}",
+                "color": "{color.on-moss-muted}",
+                "margin": [16, 0, 0, 0],
+                "breaks": "pretty"
+              },
+              {
+                "id": "start",
+                "type": "frame",
+                "h": 56,
+                "radius": 999,
+                "fill": "{color.on-moss}",
+                "dir": "row",
+                "align": "center",
+                "justify": "center",
+                "gap": 8,
+                "margin": [40, 0, 0, 0],
+                "children": [
+                  {
+                    "id": "start-label",
+                    "type": "text",
+                    "text": "Get started",
+                    "font": "{type.label}",
+                    "color": "{color.moss}"
+                  },
+                  {
+                    "id": "start-icon",
+                    "type": "icon",
+                    "icon": "arrow-right",
+                    "size": 18,
+                    "color": "{color.moss}"
+                  }
+                ]
+              },
+              {
+                "id": "fine",
+                "type": "text",
+                "text": "No account needed. Your plants stay on this phone.",
+                "font": "{type.meta}",
+                "color": "{color.on-moss-muted}",
+                "textAlign": "center",
+                "margin": [16, 0, 0, 0]
+              }
+            ]
+          }
+        },
+        {
+          "id": "today",
+          "name": "Today",
+          "w": 390,
+          "h": 844,
+          "x": 470,
+          "y": 0,
+          "root": {
+            "id": "root",
+            "type": "frame",
+            "fill": "{color.ground}",
+            "pad": [64, 20, 32, 20],
+            "gap": 0,
+            "children": [
+              {
+                "id": "head",
+                "type": "frame",
+                "pad": [0, 4],
+                "gap": 6,
+                "children": [
+                  {
+                    "id": "date",
+                    "type": "text",
+                    "text": "Saturday 5 December",
+                    "font": "{type.eyebrow}",
+                    "transform": "upper",
+                    "color": "{color.clay}"
+                  },
+                  {
+                    "id": "title",
+                    "type": "text",
+                    "text": "Mira's plants",
+                    "font": "{type.title}",
+                    "color": "{color.text}"
+                  },
+                  {
+                    "id": "summary",
+                    "type": "text",
+                    "text": "Two are thirsty today. The rest are fine.",
+                    "font": "{type.body}",
+                    "color": "{color.muted}"
+                  }
+                ]
+              },
+              {
+                "id": "due-label",
+                "type": "text",
+                "text": "Water today",
+                "font": "{type.eyebrow}",
+                "transform": "upper",
+                "color": "{color.muted}",
+                "margin": [32, 4, 10, 4]
+              },
+              {
+                "id": "due-card",
+                "type": "frame",
+                "fill": "{color.surface}",
+                "radius": "{radius.card}",
+                "stroke": "{color.line}",
+                "strokeW": 1,
+                "children": [
+                  {
+                    "id": "row-fern",
+                    "type": "frame",
+                    "dir": "row",
+                    "align": "center",
+                    "gap": 14,
+                    "pad": [14, 14, 14, 16],
+                    "children": [
+                      {
+                        "id": "fern-badge",
+                        "type": "frame",
+                        "w": 48,
+                        "h": 48,
+                        "radius": 999,
+                        "fill": "{color.sage}",
+                        "align": "center",
+                        "justify": "center",
+                        "children": [
+                          {
+                            "id": "fern-badge-icon",
+                            "type": "icon",
+                            "icon": "leaf",
+                            "size": 22,
+                            "color": "{color.leaf}"
+                          }
+                        ]
+                      },
+                      {
+                        "id": "fern-text",
+                        "type": "frame",
+                        "grow": 1,
+                        "gap": 3,
+                        "children": [
+                          {
+                            "id": "fern-name",
+                            "type": "text",
+                            "text": "Fern by the window",
+                            "font": "{type.label}",
+                            "color": "{color.text}"
+                          },
+                          {
+                            "id": "fern-when",
+                            "type": "text",
+                            "text": "Thirsty since this morning",
+                            "font": "{type.meta}",
+                            "color": "{color.clay}"
+                          }
+                        ]
+                      },
+                      {
+                        "id": "water-fern",
+                        "type": "frame",
+                        "w": 44,
+                        "h": 44,
+                        "radius": 999,
+                        "fill": "{color.clay-soft}",
+                        "align": "center",
+                        "justify": "center",
+                        "label": "Water Fern by the window",
+                        "children": [
+                          {
+                            "id": "water-fern-icon",
+                            "type": "icon",
+                            "icon": "droplet",
+                            "size": 20,
+                            "color": "{color.clay}"
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "id": "row-pilea",
+                    "type": "frame",
+                    "dir": "row",
+                    "align": "center",
+                    "gap": 14,
+                    "pad": [14, 14, 14, 16],
+                    "stroke": "{color.line}",
+                    "strokeW": 1,
+                    "strokeSides": "top",
+                    "children": [
+                      {
+                        "id": "pilea-badge",
+                        "type": "frame",
+                        "w": 48,
+                        "h": 48,
+                        "radius": 999,
+                        "fill": "{color.sage}",
+                        "align": "center",
+                        "justify": "center",
+                        "children": [
+                          {
+                            "id": "pilea-badge-icon",
+                            "type": "icon",
+                            "icon": "plant-pot",
+                            "size": 22,
+                            "color": "{color.leaf}"
+                          }
+                        ]
+                      },
+                      {
+                        "id": "pilea-text",
+                        "type": "frame",
+                        "grow": 1,
+                        "gap": 3,
+                        "children": [
+                          {
+                            "id": "pilea-name",
+                            "type": "text",
+                            "text": "Pilea on the shelf",
+                            "font": "{type.label}",
+                            "color": "{color.text}"
+                          },
+                          {
+                            "id": "pilea-when",
+                            "type": "text",
+                            "text": "Due this evening",
+                            "font": "{type.meta}",
+                            "color": "{color.muted}"
+                          }
+                        ]
+                      },
+                      {
+                        "id": "water-pilea",
+                        "type": "frame",
+                        "w": 44,
+                        "h": 44,
+                        "radius": 999,
+                        "fill": "{color.clay-soft}",
+                        "align": "center",
+                        "justify": "center",
+                        "label": "Water Pilea on the shelf",
+                        "children": [
+                          {
+                            "id": "water-pilea-icon",
+                            "type": "icon",
+                            "icon": "droplet",
+                            "size": 20,
+                            "color": "{color.clay}"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "id": "empty-block",
+                "type": "frame",
+                "hidden": true,
+                "fill": "{color.surface}",
+                "radius": "{radius.card}",
+                "stroke": "{color.line}",
+                "strokeW": 1,
+                "pad": [28, 24],
+                "gap": 8,
+                "align": "center",
+                "children": [
+                  {
+                    "id": "empty-badge",
+                    "type": "frame",
+                    "w": 56,
+                    "h": 56,
+                    "radius": 999,
+                    "fill": "{color.sage}",
+                    "align": "center",
+                    "justify": "center",
+                    "margin": [0, 0, 6, 0],
+                    "children": [
+                      {
+                        "id": "empty-icon",
+                        "type": "icon",
+                        "icon": "sprout",
+                        "size": 26,
+                        "color": "{color.leaf}"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "empty-title",
+                    "type": "text",
+                    "text": "Nothing to water today",
+                    "font": "{type.heading}",
+                    "color": "{color.text}",
+                    "textAlign": "center"
+                  },
+                  {
+                    "id": "empty-body",
+                    "type": "text",
+                    "text": "Every plant has had a drink. We'll tell you when one gets thirsty.",
+                    "font": "{type.meta}",
+                    "color": "{color.muted}",
+                    "textAlign": "center",
+                    "breaks": "balance"
+                  }
+                ]
+              },
+              {
+                "id": "loading-block",
+                "type": "frame",
+                "hidden": true,
+                "fill": "{color.surface}",
+                "radius": "{radius.card}",
+                "stroke": "{color.line}",
+                "strokeW": 1,
+                "children": [
+                  {
+                    "id": "skel-1",
+                    "type": "frame",
+                    "dir": "row",
+                    "align": "center",
+                    "gap": 14,
+                    "pad": [14, 14, 14, 16],
+                    "children": [
+                      {
+                        "id": "skel-1-dot",
+                        "type": "frame",
+                        "w": 48,
+                        "h": 48,
+                        "radius": 999,
+                        "fill": "{color.sunk}"
+                      },
+                      {
+                        "id": "skel-1-lines",
+                        "type": "frame",
+                        "grow": 1,
+                        "gap": 8,
+                        "children": [
+                          {
+                            "id": "skel-1-a",
+                            "type": "frame",
+                            "w": 150,
+                            "h": 12,
+                            "radius": 6,
+                            "fill": "{color.sunk}"
+                          },
+                          {
+                            "id": "skel-1-b",
+                            "type": "frame",
+                            "w": 96,
+                            "h": 10,
+                            "radius": 5,
+                            "fill": "{color.sunk}"
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "id": "skel-2",
+                    "type": "frame",
+                    "dir": "row",
+                    "align": "center",
+                    "gap": 14,
+                    "pad": [14, 14, 14, 16],
+                    "stroke": "{color.line}",
+                    "strokeW": 1,
+                    "strokeSides": "top",
+                    "children": [
+                      {
+                        "id": "skel-2-dot",
+                        "type": "frame",
+                        "w": 48,
+                        "h": 48,
+                        "radius": 999,
+                        "fill": "{color.sunk}"
+                      },
+                      {
+                        "id": "skel-2-lines",
+                        "type": "frame",
+                        "grow": 1,
+                        "gap": 8,
+                        "children": [
+                          {
+                            "id": "skel-2-a",
+                            "type": "frame",
+                            "w": 120,
+                            "h": 12,
+                            "radius": 6,
+                            "fill": "{color.sunk}"
+                          },
+                          {
+                            "id": "skel-2-b",
+                            "type": "frame",
+                            "w": 80,
+                            "h": 10,
+                            "radius": 5,
+                            "fill": "{color.sunk}"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "id": "failed-block",
+                "type": "frame",
+                "hidden": true,
+                "fill": "{color.surface}",
+                "radius": "{radius.card}",
+                "stroke": "{color.line}",
+                "strokeW": 1,
+                "pad": [28, 24, 24, 24],
+                "gap": 8,
+                "align": "center",
+                "children": [
+                  {
+                    "id": "failed-badge",
+                    "type": "frame",
+                    "w": 56,
+                    "h": 56,
+                    "radius": 999,
+                    "fill": "{color.clay-soft}",
+                    "align": "center",
+                    "justify": "center",
+                    "margin": [0, 0, 6, 0],
+                    "children": [
+                      {
+                        "id": "failed-icon",
+                        "type": "icon",
+                        "icon": "wifi-off",
+                        "size": 24,
+                        "color": "{color.clay}"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "failed-title",
+                    "type": "text",
+                    "text": "Your plants didn't load",
+                    "font": "{type.heading}",
+                    "color": "{color.text}",
+                    "textAlign": "center"
+                  },
+                  {
+                    "id": "failed-body",
+                    "type": "text",
+                    "text": "Check your connection, then try again. Nothing you saved is lost.",
+                    "font": "{type.meta}",
+                    "color": "{color.muted}",
+                    "textAlign": "center",
+                    "breaks": "balance"
+                  },
+                  {
+                    "id": "retry",
+                    "type": "frame",
+                    "h": 48,
+                    "radius": 999,
+                    "stroke": "{color.text}",
+                    "strokeW": 1.5,
+                    "dir": "row",
+                    "align": "center",
+                    "justify": "center",
+                    "gap": 8,
+                    "pad": [0, 22],
+                    "self": "center",
+                    "margin": [12, 0, 0, 0],
+                    "children": [
+                      {
+                        "id": "retry-icon",
+                        "type": "icon",
+                        "icon": "refresh-cw",
+                        "size": 18,
+                        "color": "{color.text}"
+                      },
+                      {
+                        "id": "retry-label",
+                        "type": "text",
+                        "text": "Retry",
+                        "font": "{type.label}",
+                        "color": "{color.text}"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "id": "later-label",
+                "type": "text",
+                "text": "Coming up",
+                "font": "{type.eyebrow}",
+                "transform": "upper",
+                "color": "{color.muted}",
+                "margin": [28, 4, 10, 4]
+              },
+              {
+                "id": "later-card",
+                "type": "frame",
+                "fill": "{color.surface}",
+                "radius": "{radius.card}",
+                "stroke": "{color.line}",
+                "strokeW": 1,
+                "children": [
+                  {
+                    "id": "row-monstera",
+                    "type": "frame",
+                    "dir": "row",
+                    "align": "center",
+                    "gap": 14,
+                    "pad": [14, 16],
+                    "children": [
+                      {
+                        "id": "monstera-name",
+                        "type": "text",
+                        "text": "Monstera in the hall",
+                        "font": "{type.label}",
+                        "color": "{color.text}",
+                        "grow": 1
+                      },
+                      {
+                        "id": "monstera-when",
+                        "type": "text",
+                        "text": "Tuesday",
+                        "font": "{type.meta}",
+                        "color": "{color.muted}"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "row-basil",
+                    "type": "frame",
+                    "dir": "row",
+                    "align": "center",
+                    "gap": 14,
+                    "pad": [14, 16],
+                    "stroke": "{color.line}",
+                    "strokeW": 1,
+                    "strokeSides": "top",
+                    "children": [
+                      {
+                        "id": "basil-name",
+                        "type": "text",
+                        "text": "Basil on the sill",
+                        "font": "{type.label}",
+                        "color": "{color.text}",
+                        "grow": 1
+                      },
+                      {
+                        "id": "basil-when",
+                        "type": "text",
+                        "text": "Thursday",
+                        "font": "{type.meta}",
+                        "color": "{color.muted}"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "row-cactus",
+                    "type": "frame",
+                    "dir": "row",
+                    "align": "center",
+                    "gap": 14,
+                    "pad": [14, 16],
+                    "stroke": "{color.line}",
+                    "strokeW": 1,
+                    "strokeSides": "top",
+                    "children": [
+                      {
+                        "id": "cactus-name",
+                        "type": "text",
+                        "text": "Tomas's cactus",
+                        "font": "{type.label}",
+                        "color": "{color.text}",
+                        "grow": 1
+                      },
+                      {
+                        "id": "cactus-when",
+                        "type": "text",
+                        "text": "In 9 days",
+                        "font": "{type.meta}",
+                        "color": "{color.muted}"
+                      }
+                    ]
+                  }
+                ]
+              },
+              { "id": "spacer", "type": "frame", "grow": 1 },
+              {
+                "id": "add",
+                "type": "frame",
+                "h": 56,
+                "radius": 999,
+                "fill": "{color.action}",
+                "dir": "row",
+                "align": "center",
+                "justify": "center",
+                "gap": 8,
+                "children": [
+                  {
+                    "id": "add-icon",
+                    "type": "icon",
+                    "icon": "plus",
+                    "size": 20,
+                    "color": "{color.on-action}"
+                  },
+                  {
+                    "id": "add-label",
+                    "type": "text",
+                    "text": "Add a plant",
+                    "font": "{type.label}",
+                    "color": "{color.on-action}"
+                  }
+                ]
+              }
+            ]
+          },
+          "states": [
+            {
+              "id": "loading",
+              "name": "Loading",
+              "delta": {
+                "edit": [
+                  {
+                    "id": "head",
+                    "delta": {
+                      "edit": [
+                        {
+                          "id": "summary",
+                          "delta": { "set": { "text": "Checking who's thirsty…" } }
+                        }
+                      ]
+                    }
+                  },
+                  { "id": "due-card", "delta": { "set": { "hidden": true } } },
+                  { "id": "loading-block", "delta": { "set": { "hidden": false } } },
+                  { "id": "later-label", "delta": { "set": { "hidden": true } } },
+                  { "id": "later-card", "delta": { "set": { "hidden": true } } }
+                ]
+              }
+            },
+            {
+              "id": "empty",
+              "name": "Empty",
+              "delta": {
+                "edit": [
+                  {
+                    "id": "head",
+                    "delta": {
+                      "edit": [
+                        {
+                          "id": "summary",
+                          "delta": { "set": { "text": "All watered. Enjoy the green." } }
+                        }
+                      ]
+                    }
+                  },
+                  { "id": "due-card", "delta": { "set": { "hidden": true } } },
+                  { "id": "empty-block", "delta": { "set": { "hidden": false } } }
+                ]
+              }
+            },
+            {
+              "id": "failed",
+              "name": "Failed",
+              "delta": {
+                "edit": [
+                  {
+                    "id": "head",
+                    "delta": {
+                      "edit": [
+                        {
+                          "id": "summary",
+                          "delta": { "set": { "text": "We couldn't reach your plant list." } }
+                        }
+                      ]
+                    }
+                  },
+                  { "id": "due-label", "delta": { "set": { "hidden": true } } },
+                  { "id": "due-card", "delta": { "set": { "hidden": true } } },
+                  {
+                    "id": "failed-block",
+                    "delta": { "set": { "hidden": false, "margin": [32, 0, 0, 0] } }
+                  },
+                  { "id": "later-label", "delta": { "set": { "hidden": true } } },
+                  { "id": "later-card", "delta": { "set": { "hidden": true } } }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "plant",
+          "name": "Plant",
+          "w": 390,
+          "h": 844,
+          "x": 940,
+          "y": 0,
+          "root": {
+            "id": "root",
+            "type": "frame",
+            "fill": "{color.ground}",
+            "children": [
+              {
+                "id": "hero",
+                "type": "frame",
+                "fill": "{color.sage}",
+                "pad": [56, 20, 28, 24],
+                "gap": 0,
+                "radius": [0, 0, 32, 32],
+                "children": [
+                  {
+                    "id": "back",
+                    "type": "frame",
+                    "w": 44,
+                    "h": 44,
+                    "radius": 999,
+                    "fill": "{color.surface}",
+                    "align": "center",
+                    "justify": "center",
+                    "margin": [0, 0, 0, -4],
+                    "label": "Back to today",
+                    "children": [
+                      {
+                        "id": "back-icon",
+                        "type": "icon",
+                        "icon": "arrow-left",
+                        "size": 20,
+                        "color": "{color.text}"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "plant-badge",
+                    "type": "frame",
+                    "w": 88,
+                    "h": 88,
+                    "radius": 999,
+                    "fill": "{color.surface}",
+                    "align": "center",
+                    "justify": "center",
+                    "margin": [28, 0, 20, 0],
+                    "children": [
+                      {
+                        "id": "plant-badge-icon",
+                        "type": "icon",
+                        "icon": "leaf",
+                        "size": 40,
+                        "strokeW": 1.5,
+                        "color": "{color.leaf}"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "kind",
+                    "type": "text",
+                    "text": "Boston fern",
+                    "font": "{type.eyebrow}",
+                    "transform": "upper",
+                    "color": "{color.leaf}"
+                  },
+                  {
+                    "id": "plant-name",
+                    "type": "text",
+                    "text": "Fern by the window",
+                    "font": "{type.title}",
+                    "color": "{color.text}",
+                    "margin": [6, 0, 0, 0]
+                  },
+                  {
+                    "id": "plant-care",
+                    "type": "text",
+                    "text": "Every 4 days · soft, indirect light",
+                    "font": "{type.meta}",
+                    "color": "{color.muted}",
+                    "margin": [8, 0, 0, 0]
+                  }
+                ]
+              },
+              {
+                "id": "body",
+                "type": "frame",
+                "grow": 1,
+                "pad": [20, 20, 32, 20],
+                "gap": 12,
+                "children": [
+                  {
+                    "id": "stats",
+                    "type": "frame",
+                    "dir": "row",
+                    "gap": 12,
+                    "children": [
+                      {
+                        "id": "stat-last",
+                        "type": "frame",
+                        "grow": 1,
+                        "fill": "{color.surface}",
+                        "radius": 16,
+                        "stroke": "{color.line}",
+                        "strokeW": 1,
+                        "pad": [16, 16],
+                        "gap": 4,
+                        "children": [
+                          {
+                            "id": "last-label",
+                            "type": "text",
+                            "text": "Last watered",
+                            "font": "{type.eyebrow}",
+                            "transform": "upper",
+                            "color": "{color.muted}"
+                          },
+                          {
+                            "id": "last-value",
+                            "type": "text",
+                            "text": "Tuesday",
+                            "font": "{type.heading}",
+                            "color": "{color.text}",
+                            "margin": [4, 0, 0, 0]
+                          },
+                          {
+                            "id": "last-meta",
+                            "type": "text",
+                            "text": "4 days ago",
+                            "font": "{type.meta}",
+                            "color": "{color.muted}"
+                          }
+                        ],
+                        "w": "fill",
+                        "minW": 0
+                      },
+                      {
+                        "id": "stat-next",
+                        "type": "frame",
+                        "grow": 1,
+                        "fill": "{color.clay-soft}",
+                        "radius": 16,
+                        "pad": [16, 16],
+                        "gap": 4,
+                        "children": [
+                          {
+                            "id": "next-label",
+                            "type": "text",
+                            "text": "Next drink",
+                            "font": "{type.eyebrow}",
+                            "transform": "upper",
+                            "color": "{color.clay}"
+                          },
+                          {
+                            "id": "next-value",
+                            "type": "text",
+                            "text": "Today",
+                            "font": "{type.heading}",
+                            "color": "{color.text}",
+                            "margin": [4, 0, 0, 0]
+                          },
+                          {
+                            "id": "next-meta",
+                            "type": "text",
+                            "text": "About a glass",
+                            "font": "{type.meta}",
+                            "color": "{color.clay}"
+                          }
+                        ],
+                        "w": "fill",
+                        "minW": 0,
+                        "stroke": "{color.clay-soft}",
+                        "strokeW": 1
+                      }
+                    ]
+                  },
+                  {
+                    "id": "note",
+                    "type": "frame",
+                    "fill": "{color.surface}",
+                    "radius": 16,
+                    "stroke": "{color.line}",
+                    "strokeW": 1,
+                    "pad": [16, 16],
+                    "gap": 6,
+                    "children": [
+                      {
+                        "id": "note-label",
+                        "type": "text",
+                        "text": "Mira's note",
+                        "font": "{type.eyebrow}",
+                        "transform": "upper",
+                        "color": "{color.muted}"
+                      },
+                      {
+                        "id": "note-text",
+                        "type": "text",
+                        "text": "Likes damp soil and soft light. Mist the fronds when the heating is on.",
+                        "font": "{type.body}",
+                        "color": "{color.text}",
+                        "breaks": "pretty"
+                      }
+                    ]
+                  },
+                  { "id": "plant-spacer", "type": "frame", "grow": 1 },
+                  {
+                    "id": "water-now",
+                    "type": "frame",
+                    "h": 56,
+                    "radius": 999,
+                    "fill": "{color.action}",
+                    "dir": "row",
+                    "align": "center",
+                    "justify": "center",
+                    "gap": 8,
+                    "children": [
+                      {
+                        "id": "water-now-icon",
+                        "type": "icon",
+                        "icon": "droplet",
+                        "size": 20,
+                        "color": "{color.on-action}"
+                      },
+                      {
+                        "id": "water-now-label",
+                        "type": "text",
+                        "text": "Water now",
+                        "font": "{type.label}",
+                        "color": "{color.on-action}"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "id": "add",
+          "name": "Add a plant",
+          "w": 390,
+          "h": 844,
+          "x": 1410,
+          "y": 0,
+          "root": {
+            "id": "root",
+            "type": "frame",
+            "fill": "{color.ground}",
+            "pad": [56, 20, 32, 20],
+            "children": [
+              {
+                "id": "close",
+                "type": "frame",
+                "w": 44,
+                "h": 44,
+                "radius": 999,
+                "fill": "{color.surface}",
+                "stroke": "{color.line}",
+                "strokeW": 1,
+                "align": "center",
+                "justify": "center",
+                "label": "Close",
+                "children": [
+                  {
+                    "id": "close-icon",
+                    "type": "icon",
+                    "icon": "x",
+                    "size": 20,
+                    "color": "{color.text}"
+                  }
+                ]
+              },
+              {
+                "id": "add-eyebrow",
+                "type": "text",
+                "text": "New plant",
+                "font": "{type.eyebrow}",
+                "transform": "upper",
+                "color": "{color.clay}",
+                "margin": [28, 4, 0, 4]
+              },
+              {
+                "id": "add-title",
+                "type": "text",
+                "text": "Add a plant",
+                "font": "{type.title}",
+                "color": "{color.text}",
+                "margin": [6, 4, 0, 4]
+              },
+              {
+                "id": "add-lede",
+                "type": "text",
+                "text": "Call it what you'd call it out loud, so you know it from across the room.",
+                "font": "{type.body}",
+                "color": "{color.muted}",
+                "margin": [8, 4, 0, 4],
+                "breaks": "pretty"
+              },
+              {
+                "id": "name-label",
+                "type": "text",
+                "text": "Name",
+                "font": "{type.meta}",
+                "color": "{color.text}",
+                "weight": 600,
+                "margin": [32, 4, 8, 4]
+              },
+              {
+                "id": "name",
+                "type": "field",
+                "h": 56,
+                "radius": 16,
+                "fill": "{color.surface}",
+                "stroke": "{color.line}",
+                "strokeW": 1,
+                "pad": [0, 16],
+                "font": "{type.body}",
+                "color": "{color.text}",
+                "placeholder": "Say, Mint by the kettle"
+              },
+              {
+                "id": "often-label",
+                "type": "text",
+                "text": "Water every",
+                "font": "{type.meta}",
+                "color": "{color.text}",
+                "weight": 600,
+                "margin": [24, 4, 8, 4]
+              },
+              {
+                "id": "often",
+                "type": "frame",
+                "dir": "row",
+                "gap": 8,
+                "children": [
+                  {
+                    "id": "often-3",
+                    "type": "frame",
+                    "grow": 1,
+                    "h": 44,
+                    "radius": 999,
+                    "fill": "{color.surface}",
+                    "stroke": "{color.line}",
+                    "strokeW": 1,
+                    "align": "center",
+                    "justify": "center",
+                    "children": [
+                      {
+                        "id": "often-3-label",
+                        "type": "text",
+                        "text": "3 days",
+                        "font": "{type.meta}",
+                        "color": "{color.text}"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "often-7",
+                    "type": "frame",
+                    "grow": 1,
+                    "h": 44,
+                    "radius": 999,
+                    "fill": "{color.sage}",
+                    "stroke": "{color.leaf}",
+                    "strokeW": 1.5,
+                    "dir": "row",
+                    "gap": 6,
+                    "align": "center",
+                    "justify": "center",
+                    "children": [
+                      {
+                        "id": "often-7-icon",
+                        "type": "icon",
+                        "icon": "check",
+                        "size": 16,
+                        "color": "{color.leaf}"
+                      },
+                      {
+                        "id": "often-7-label",
+                        "type": "text",
+                        "text": "A week",
+                        "font": "{type.meta}",
+                        "weight": 600,
+                        "color": "{color.text}"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "often-14",
+                    "type": "frame",
+                    "grow": 1,
+                    "h": 44,
+                    "radius": 999,
+                    "fill": "{color.surface}",
+                    "stroke": "{color.line}",
+                    "strokeW": 1,
+                    "align": "center",
+                    "justify": "center",
+                    "children": [
+                      {
+                        "id": "often-14-label",
+                        "type": "text",
+                        "text": "2 weeks",
+                        "font": "{type.meta}",
+                        "color": "{color.text}"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "id": "often-hint",
+                "type": "text",
+                "text": "Most leafy plants are happy with once a week. You can change it later.",
+                "font": "{type.meta}",
+                "color": "{color.muted}",
+                "margin": [10, 4, 0, 4]
+              },
+              { "id": "add-spacer", "type": "frame", "grow": 1 },
+              {
+                "id": "save-hint",
+                "type": "text",
+                "text": "Give it a name to save it.",
+                "font": "{type.meta}",
+                "color": "{color.muted}",
+                "textAlign": "center",
+                "margin": [0, 0, 12, 0]
+              },
+              {
+                "id": "save",
+                "type": "frame",
+                "h": 56,
+                "radius": 999,
+                "fill": "{color.disabled}",
+                "align": "center",
+                "justify": "center",
+                "children": [
+                  {
+                    "id": "save-label",
+                    "type": "text",
+                    "text": "Save plant",
+                    "font": "{type.label}",
+                    "color": "{color.on-disabled}"
+                  }
+                ]
+              }
+            ]
+          },
+          "states": [
+            {
+              "id": "typed",
+              "name": "Name typed",
+              "delta": {
+                "edit": [
+                  {
+                    "id": "name",
+                    "delta": {
+                      "set": {
+                        "stroke": "{color.action}",
+                        "strokeW": 1.5,
+                        "value": "Basil on the sill"
+                      }
+                    }
+                  },
+                  { "id": "save-hint", "delta": { "set": { "hidden": true } } },
+                  {
+                    "id": "save",
+                    "delta": {
+                      "set": { "fill": "{color.action}" },
+                      "edit": [
+                        { "id": "save-label", "delta": { "set": { "color": "{color.on-action}" } } }
+                      ]
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "done",
+          "name": "Done",
+          "w": 390,
+          "h": 844,
+          "x": 1880,
+          "y": 0,
+          "root": {
+            "id": "root",
+            "type": "frame",
+            "fill": "{color.moss}",
+            "pad": [64, 32, 48, 32],
+            "align": "center",
+            "justify": "center",
+            "children": [
+              { "id": "done-top", "type": "frame", "grow": 1 },
+              {
+                "id": "done-badge",
+                "type": "frame",
+                "w": 120,
+                "h": 120,
+                "radius": 999,
+                "fill": "{color.clay}",
+                "align": "center",
+                "justify": "center",
+                "children": [
+                  {
+                    "id": "done-icon",
+                    "type": "icon",
+                    "icon": "droplets",
+                    "size": 52,
+                    "strokeW": 1.5,
+                    "color": "{color.on-clay}"
+                  }
+                ]
+              },
+              {
+                "id": "done-title",
+                "type": "text",
+                "text": "Fern is watered.",
+                "font": "{type.display}",
+                "color": "{color.on-moss}",
+                "textAlign": "center",
+                "margin": [36, 0, 0, 0],
+                "breaks": "balance"
+              },
+              {
+                "id": "done-body",
+                "type": "text",
+                "text": "Next drink on Wednesday. We'll remind you that morning.",
+                "font": "{type.body}",
+                "color": "{color.on-moss-muted}",
+                "textAlign": "center",
+                "margin": [14, 0, 0, 0],
+                "breaks": "balance"
+              },
+              { "id": "done-bottom", "type": "frame", "grow": 1 },
+              {
+                "id": "done-progress",
+                "type": "progress",
+                "w": 120,
+                "h": 3,
+                "radius": 2,
+                "fill": "{color.moss-raised}",
+                "color": "{color.on-moss}",
+                "value": "60"
+              },
+              {
+                "id": "done-next",
+                "type": "text",
+                "text": "Back to today in a moment",
+                "font": "{type.meta}",
+                "color": "{color.on-moss-muted}",
+                "margin": [12, 0, 0, 0]
+              }
+            ]
+          },
+          "states": [
+            {
+              "id": "added",
+              "name": "Plant added",
+              "delta": {
+                "edit": [
+                  {
+                    "id": "done-badge",
+                    "delta": {
+                      "set": { "fill": "{color.sage}" },
+                      "edit": [
+                        {
+                          "id": "done-icon",
+                          "delta": { "set": { "icon": "sprout", "color": "{color.leaf}" } }
+                        }
+                      ]
+                    }
+                  },
+                  { "id": "done-title", "delta": { "set": { "text": "Basil is in." } } },
+                  {
+                    "id": "done-body",
+                    "delta": {
+                      "set": {
+                        "text": "First drink on Saturday next week. We'll remind you that morning."
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "start": { "screen": "welcome" },
+  "links": [
+    {
+      "from": { "screen": "welcome", "layer": "start" },
+      "to": { "screen": "today", "state": "loading" }
+    },
+    {
+      "from": { "screen": "today", "state": "loading" },
+      "on": "event",
+      "event": "Nothing due",
+      "kind": "choice",
+      "to": { "screen": "today", "state": "empty" }
+    },
+    {
+      "from": { "screen": "today", "state": "loading" },
+      "on": "event",
+      "event": "No connection",
+      "kind": "failure",
+      "to": { "screen": "today", "state": "failed" }
+    },
+    {
+      "from": { "screen": "today", "state": "failed", "layer": "retry" },
+      "to": { "screen": "today", "state": "loading" }
+    },
+    { "from": { "screen": "today", "layer": "row-fern" }, "to": { "screen": "plant" } },
+    {
+      "from": { "screen": "today", "layer": "water-fern" },
+      "kind": "success",
+      "to": { "screen": "done" }
+    },
+    { "from": { "screen": "today", "layer": "add" }, "to": { "screen": "add" } },
+    { "from": { "screen": "plant", "layer": "back" }, "to": "back" },
+    {
+      "from": { "screen": "plant", "layer": "water-now" },
+      "kind": "success",
+      "to": { "screen": "done" }
+    },
+    { "from": { "screen": "add", "layer": "close" }, "to": { "screen": "today" } },
+    {
+      "from": { "screen": "add", "layer": "name" },
+      "label": "Type a name",
+      "to": { "screen": "add", "state": "typed" }
+    },
+    {
+      "from": { "screen": "add", "state": "typed", "layer": "save" },
+      "kind": "success",
+      "to": { "screen": "done", "state": "added" }
+    },
+    {
+      "from": { "screen": "add", "state": "typed", "layer": "close" },
+      "to": { "screen": "today" }
+    },
+    { "from": { "screen": "done" }, "on": "after", "after": 2400, "to": { "screen": "today" } },
+    {
+      "from": { "screen": "done", "state": "added" },
+      "on": "after",
+      "after": 2400,
+      "to": { "screen": "today" }
+    },
+    {
+      "from": { "screen": "today", "state": "loading" },
+      "on": "after",
+      "after": 2000,
+      "to": { "screen": "today" }
+    }
+  ]
+}

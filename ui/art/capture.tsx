@@ -1,0 +1,268 @@
+import { type QuarkViewProps, useCall, useLive } from "@matter/sdk/window";
+import { useLayoutEffect, useMemo, useRef } from "react";
+import { screenById } from "../../src/model/edit.js";
+import { assetUrlIn } from "../../src/model/files.js";
+import { pictureSheet } from "../../src/model/paint.js";
+import type { DesignFile } from "../../src/model/types.js";
+import { widthLabel } from "../../src/model/widths.js";
+import type { PictureCase, PictureJob, PictureReport } from "../../src/pictures.js";
+
+type CaseDiff = NonNullable<NonNullable<PictureReport["cases"]>[number]["diff"]>;
+
+import { Capture } from "../../src/service.js";
+import { Art } from "./Art.js";
+import { layerBoxes } from "./boxes.js";
+import { compare, setFileUrl } from "./compare.js";
+import { registerFonts } from "./fonts.js";
+import { measure } from "./measure.js";
+import { dataUrl, freeze, rasterize, settlePictures } from "./raster.js";
+import { applyScrolls } from "./scroll.js";
+import { boundsOf, cancelZoom, zoomOf } from "./unzoom.js";
+
+const maxPixels = 4_000_000;
+const label = 28;
+const gap = 24;
+
+type Job = PictureJob & { readonly id: string };
+
+/** Our drawing at exactly 1 design px per pixel, the whole screen: what `look` measures. */
+async function measuring(markup: string, width: number, height: number) {
+  const image = await rasterize(markup, width, height, 1);
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(width);
+  canvas.height = Math.round(height);
+  canvas.getContext("2d")?.drawImage(image, 0, 0);
+  return canvas;
+}
+
+function caseLabel(file: DesignFile, item: PictureCase) {
+  const screen = screenById(file, item.screen);
+  const state = item.state
+    ? (screen?.states?.find((s) => s.id === item.state)?.name ?? item.state)
+    : "Default";
+  const width = item.width && screen && item.width !== screen.w ? widthLabel(file, item.width) : "";
+  return [screen?.name ?? item.screen, state, item.mode, width].filter(Boolean).join(" · ");
+}
+
+async function draw(
+  job: Job,
+  surfaces: HTMLElement[],
+): Promise<{ png: string; report: PictureReport }> {
+  await registerFonts();
+  await document.fonts.ready;
+  await settlePictures(surfaces);
+  const file = job.file as DesignFile;
+  // Fonts and pictures are in: a frame shown scrolled to its end ends where they end it.
+  for (const surface of surfaces) applyScrolls(surface);
+  const frames = await Promise.all(
+    surfaces.map(async (surface, index) => {
+      const item = job.cases[index] as PictureCase;
+      // Read in 1× px: the holder cancels the page's zoom (see unzoom.ts).
+      const zoom = zoomOf(surface);
+      const rect = boundsOf(surface, zoom);
+      const problems = measure(surface, file, item.screen, item.state);
+      const target = job.layer
+        ? surface.querySelector<HTMLElement>(`[data-layer="${CSS.escape(job.layer)}"]`)
+        : null;
+      const crop = target
+        ? (() => {
+            const r = boundsOf(target, zoom);
+            return new DOMRect(r.x - rect.x, r.y - rect.y, r.width, r.height);
+          })()
+        : undefined;
+      // Our layers' boxes: each is looked for in the reference (the whole screen, even when
+      // the picture is cropped to one layer).
+      const boxes = item.ref ? layerBoxes(surface) : undefined;
+      const frozen = await freeze(surface);
+      return { item, rect, problems, crop, frozen, boxes };
+    }),
+  );
+  const single = frames.length === 1;
+  const cell = frames.map(
+    (frame) => frame.crop ?? new DOMRect(0, 0, frame.rect.width, frame.rect.height),
+  );
+  const columns = Math.min(frames.length, Math.max(1, Math.ceil(Math.sqrt(frames.length * 1.6))));
+  const rows = Math.ceil(frames.length / columns);
+  const cellW = Math.max(...cell.map((c) => c.width));
+  const cellH = Math.max(...cell.map((c) => c.height));
+  const fullW = single ? cellW : columns * cellW + (columns - 1) * gap;
+  const fullH = single ? cellH : rows * (cellH + label) + (rows - 1) * gap;
+  // A still asks for its own scale (1× or 2×); a look fits what it shows into the budget.
+  const scale = job.scale ?? Math.min(2, Math.sqrt(maxPixels / (fullW * fullH)));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.ceil(fullW * scale);
+  canvas.height = Math.ceil(fullH * scale);
+  const context = canvas.getContext("2d");
+  if (!context) throw new Error("No canvas");
+  if (!single) {
+    context.fillStyle = pictureSheet.ground;
+    context.fillRect(0, 0, canvas.width, canvas.height);
+  }
+  const diffs: (CaseDiff | undefined)[] = [];
+  let picture = canvas;
+  for (const [index, frame] of frames.entries()) {
+    const c = cell[index] as DOMRect;
+    const x = single ? 0 : (index % columns) * (cellW + gap);
+    const y = single ? 0 : Math.floor(index / columns) * (cellH + label + gap);
+    const image = await rasterize(
+      frame.frozen.markup,
+      frame.rect.width,
+      frame.rect.height,
+      scale,
+      frame.crop,
+    );
+    // Each case against its own reference; one case alone shows ours, the reference and
+    // the difference side by side.
+    const own = document.createElement("canvas");
+    own.width = Math.ceil(c.width * scale);
+    own.height = Math.ceil(c.height * scale);
+    own.getContext("2d")?.drawImage(image, 0, 0, own.width, own.height);
+    // Measured on its own raster: the whole screen at 1×, whatever the sheet's scale or crop.
+    const compared = frame.item.ref
+      ? await compare({
+          ours: await measuring(frame.frozen.markup, frame.rect.width, frame.rect.height),
+          shown: own,
+          assetsDir: job.assets,
+          asset: frame.item.ref,
+          file,
+          layers: frame.boxes ?? [],
+          tolerance: job.tolerance ?? 1,
+          ...(frame.item.declared && { declared: frame.item.declared }),
+          ...(frame.crop && {
+            view: {
+              x0: Math.round(frame.crop.x),
+              y0: Math.round(frame.crop.y),
+              x1: Math.round(frame.crop.x + frame.crop.width),
+              y1: Math.round(frame.crop.y + frame.crop.height),
+            },
+          }),
+          ...(job.boxes && { allBoxes: true }),
+        })
+      : undefined;
+    diffs.push(compared?.report);
+    if (single && compared) picture = compared.canvas;
+    if (!single) {
+      context.fillStyle = pictureSheet.ink;
+      context.font = `500 ${13 * scale}px "Instrument Sans", sans-serif`;
+      const words = caseLabel(file, frame.item);
+      context.fillText(
+        compared ? `${words} · ${compared.report.verdict} (${compared.report.mismatch}%)` : words,
+        x * scale,
+        (y + 18) * scale,
+      );
+    }
+    context.drawImage(
+      image,
+      x * scale,
+      (y + (single ? 0 : label)) * scale,
+      c.width * scale,
+      c.height * scale,
+    );
+  }
+  const encode = (canvas: HTMLCanvasElement, type: string, quality?: number) =>
+    new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, type, quality));
+  let blob = await encode(picture, job.format === "webp" ? "image/webp" : "image/png", 0.95);
+  // Look pictures must fit under Matter's 4 MB tool-result cap (~2.6 MB raw before base64).
+  if (blob && !job.format && blob.size > 2_600_000) {
+    for (const quality of [0.9, 0.78]) {
+      const next = await encode(picture, "image/webp", quality);
+      if (next && next.size < blob.size) blob = next;
+      if (blob.size <= 2_600_000) break;
+    }
+    let current = picture;
+    for (let step = 0; step < 3 && blob.size > 2_600_000; step++) {
+      const smaller = document.createElement("canvas");
+      smaller.width = Math.max(1, Math.round(current.width * 0.75));
+      smaller.height = Math.max(1, Math.round(current.height * 0.75));
+      smaller.getContext("2d")?.drawImage(current, 0, 0, smaller.width, smaller.height);
+      current = smaller;
+      const next = await encode(current, "image/webp", 0.78);
+      if (next && next.size < blob.size) blob = next;
+    }
+  }
+  if (!blob) throw new Error("No picture");
+  return {
+    png: (await dataUrl(blob)).split(",")[1] ?? "",
+    report: {
+      cases: frames.map((frame, index) => ({
+        screen: frame.item.screen,
+        ...(frame.item.state && { state: frame.item.state }),
+        mode: frame.item.mode,
+        size: `${Math.round(frame.rect.width)}×${Math.round(frame.rect.height)}`,
+        fonts: frame.frozen.fonts.filter(
+          (family) => !/system-ui|sans-serif|serif|monospace|ui-monospace/.test(family),
+        ),
+        ...(frame.problems.length && { problems: frame.problems }),
+        ...(diffs[index] && { diff: diffs[index] }),
+      })),
+    },
+  };
+}
+
+function Drawing({ job, fileUrl }: { job: Job; fileUrl: (path: string) => string }) {
+  const holder = useRef<HTMLDivElement>(null);
+  const { run } = useCall(Capture.done);
+  const file = job.file as DesignFile;
+  useLayoutEffect(() => {
+    let live = true;
+    const surfaces = [
+      ...(holder.current?.querySelectorAll<HTMLElement>(":scope > .screens-art") ?? []),
+    ];
+    draw(job, surfaces).then(
+      ({ png, report }) => live && void run({ id: job.id, png, report: report as never }),
+      (error: unknown) =>
+        live &&
+        void run({
+          id: job.id,
+          failed: (error instanceof Error ? error.message : "drawing stopped.").slice(0, 300),
+        }),
+    );
+    return () => {
+      live = false;
+    };
+  }, [job, run]);
+  const assetUrl = assetUrlIn(file, job.assets, fileUrl);
+  // Laid out at exactly 1×, whatever Matter's zoom, density or screen: the picture lays the
+  // frozen copy out again at 1×, so a layout made at another zoom wraps words differently.
+  const zoom = cancelZoom(window.devicePixelRatio);
+  return (
+    <div
+      ref={holder}
+      aria-hidden="true"
+      style={{
+        position: "fixed",
+        left: -100_000,
+        top: 0,
+        display: "flex",
+        alignItems: "flex-start",
+        gap: 40,
+        pointerEvents: "none",
+        ...(zoom !== 1 && { zoom }),
+      }}
+    >
+      {job.cases.map((item) => {
+        const screen = screenById(file, item.screen);
+        return screen ? (
+          <Art
+            key={`${item.screen}/${item.state}/${item.mode}/${item.width}`}
+            file={file}
+            screen={screen}
+            state={item.state}
+            mode={item.mode}
+            width={item.width}
+            assetUrl={assetUrl}
+            still
+            inert
+          />
+        ) : null;
+      })}
+    </div>
+  );
+}
+
+export function CaptureController({ client }: QuarkViewProps) {
+  const text = useLive(Capture.pending, (state) => state.job);
+  const job = useMemo(() => (text ? (JSON.parse(text) as Job) : undefined), [text]);
+  setFileUrl((path) => client.fileUrl(path));
+  return job ? <Drawing key={job.id} job={job} fileUrl={(path) => client.fileUrl(path)} /> : null;
+}

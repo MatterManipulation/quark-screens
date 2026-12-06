@@ -1,0 +1,118 @@
+/* A design draws the same in every Matter: nothing the frame around it sets (the person's
+   font, theme's colour scheme, a nowrap, a text size adjust) reaches it. Every property starts
+   from its initial value here; the drawing ones the art needs are set below or inline (font,
+   size, leading, colour). Only how a pointer acts on it still comes from its host. */
+.screens-art {
+  all: initial;
+  display: block;
+  direction: ltr;
+  box-sizing: border-box;
+  cursor: inherit;
+  user-select: inherit;
+  -webkit-user-select: inherit;
+  pointer-events: inherit;
+  visibility: inherit;
+  isolation: isolate;
+  flex-shrink: 0;
+  text-align: left;
+  font-style: normal;
+  letter-spacing: normal;
+  text-transform: none;
+  word-spacing: normal;
+  -webkit-font-smoothing: antialiased;
+}
+.screens-art * {
+  box-sizing: border-box;
+}
+.screens-art ::-webkit-scrollbar {
+  display: none;
+}
+.screens-art input {
+  margin: 0;
+  border-radius: 0;
+  appearance: none;
+  background-color: transparent;
+  background-clip: padding-box;
+  color: inherit;
+}
+.screens-art [data-pressable]:focus-visible {
+  outline: 2px solid var(--matter-accent);
+  outline-offset: 2px;
+}
+.screens-dots > span {
+  opacity: 0.3;
+}
+.screens-dots.playing > span {
+  animation: screens-dots 1s steps(1, end) infinite;
+}
+.screens-dots.playing > span:nth-child(2) {
+  animation-delay: 0.333s;
+}
+.screens-dots.playing > span:nth-child(3) {
+  animation-delay: 0.667s;
+}
+.screens-dots:not(.playing) > span:first-child {
+  opacity: 1;
+}
+@keyframes screens-dots {
+  0%,
+  66% {
+    opacity: 0.3;
+  }
+  33% {
+    opacity: 1;
+  }
+}
+.screens-art [data-motion="spin"] {
+  animation: screens-spin 12s linear infinite;
+}
+.screens-art [data-motion="pulse"] {
+  animation: screens-pulse 2.4s ease-in-out infinite;
+}
+.screens-art [data-motion="float"] {
+  animation: screens-float 3.6s ease-in-out infinite;
+}
+.screens-art [data-motion="shimmer"] {
+  animation: screens-shimmer 1.8s ease-in-out infinite;
+}
+@keyframes screens-spin {
+  to {
+    rotate: 360deg;
+  }
+}
+@keyframes screens-pulse {
+  0%,
+  100% {
+    scale: 1;
+  }
+  50% {
+    scale: 0.965;
+  }
+}
+@keyframes screens-float {
+  0%,
+  100% {
+    translate: 0 0;
+  }
+  50% {
+    translate: 0 -8px;
+  }
+}
+@keyframes screens-shimmer {
+  0%,
+  100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 0.9;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .screens-dots.playing > span {
+    animation: none;
+    opacity: 0.6;
+  }
+  .screens-art [data-motion] {
+    animation: none;
+  }
+}

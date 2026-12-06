@@ -1,0 +1,269 @@
+/* Try it: the player. Its bar and way-on line are never part of the design. */
+.screens-player {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  height: 100%;
+  min-height: 0;
+  background: var(--matter-sunken);
+}
+.screens-player[data-variant="window"] {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  padding: 0 16px 16px;
+  background: none;
+}
+/* Matter's surfaces are glass: the stage's board is hidden, not covered, while it plays
+   (kept mounted so its camera stays where the person left it). */
+.screens-stage:has(> .screens-player[data-variant="window"])
+  > :not(.screens-player):not(.screens-lead) {
+  visibility: hidden;
+}
+.screens-player[data-variant="card"] {
+  padding: 0 8px 8px;
+}
+
+/* The room the device fits in, at real size or scaled down. */
+.screens-player-room {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 1;
+  align-self: stretch;
+  min-height: 0;
+  padding: 56px 24px 16px;
+}
+/* Only a page that grows with its content can be taller than the room. */
+.screens-player-room[data-tall] {
+  overflow-y: auto;
+}
+.screens-player[data-variant="card"] .screens-player-room {
+  padding: 12px 8px;
+}
+.screens-player-device {
+  position: relative;
+  flex-shrink: 0;
+  margin: auto;
+  box-shadow:
+    0 0 0 1px var(--matter-glass-edge),
+    var(--matter-shadow-small);
+}
+.screens-player-art {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+  animation: screens-player-in var(--matter-motion-move) var(--matter-ease-move) both;
+}
+.screens-player-art:focus {
+  outline: none;
+}
+.screens-player-art[data-dir="back"] {
+  animation-name: screens-player-back;
+}
+@keyframes screens-player-in {
+  from {
+    opacity: 0;
+    translate: 12px 0;
+  }
+}
+@keyframes screens-player-back {
+  from {
+    opacity: 0;
+    translate: -12px 0;
+  }
+}
+
+/* What can be pressed: a hint under the pointer, and all of them after a missed press. */
+.screens-player-art [data-pressable] {
+  outline: 2px solid transparent;
+  outline-offset: 2px;
+  transition: outline-color var(--matter-motion-quick) var(--matter-ease-out);
+}
+.screens-player-room[data-moved] .screens-player-art [data-pressable]:hover {
+  outline-color: color-mix(in srgb, var(--matter-accent) 45%, transparent);
+}
+.screens-player-art [data-pressable]:focus-visible {
+  outline-color: var(--matter-accent);
+}
+.screens-player-room[data-hinting] [data-pressable] {
+  outline-color: var(--matter-accent);
+  transition-duration: 0ms;
+}
+
+/* The way on: always the same room, so the device never jumps. */
+.screens-player-ways {
+  max-width: 100%;
+  min-width: 0;
+}
+/* One row, a few chips and More ways: a long name is cut short, never wrapped, so the
+   device keeps its size from step to step. */
+.screens-player-wayon {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px 16px;
+  min-height: 40px;
+  max-width: 100%;
+  min-width: 0;
+  padding: 4px 0 8px;
+  font-size: 12.5px;
+  color: var(--matter-text-secondary);
+}
+.screens-player-group {
+  display: inline-flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.screens-player-wayon > *,
+.screens-player-group > * {
+  flex-shrink: 0;
+}
+.screens-player-wayon > .screens-player-group,
+.screens-player-wayon > .screens-player-way,
+.screens-player-group > .screens-player-way {
+  flex-shrink: 1;
+  min-width: 0;
+}
+.screens-player-way-words {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.screens-player-said {
+  white-space: nowrap;
+}
+.screens-player-wayon[data-tone="done"] .screens-player-said {
+  color: var(--matter-ok);
+  font-weight: 500;
+}
+.screens-player-wayon[data-tone="stuck"] .screens-player-said {
+  color: var(--matter-warn);
+}
+.screens-player-timer {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.screens-player-track {
+  position: relative;
+  width: 72px;
+  height: 3px;
+  overflow: hidden;
+  border-radius: var(--matter-radius-pill);
+  background: var(--matter-border-subtle);
+}
+.screens-player-left {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--matter-text-faint);
+  transform-origin: 0 50%;
+  animation: screens-player-left var(--screens-timer) linear both;
+}
+@keyframes screens-player-left {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .screens-player-track {
+    display: none;
+  }
+}
+
+/* The player's own bar. */
+.screens-player-bar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  max-width: 100%;
+  padding: 4px;
+  border-radius: var(--matter-radius-pill);
+  background: var(--matter-raised);
+  box-shadow:
+    0 0 0 1px var(--matter-glass-edge),
+    var(--matter-shadow-small);
+}
+.screens-player-title {
+  flex: 0 1 auto;
+  min-width: 48px;
+  max-width: 280px;
+  padding: 0 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12.5px;
+  color: var(--matter-text);
+}
+.screens-player-modes {
+  flex: none;
+  flex-wrap: nowrap;
+}
+.screens-player-bar > * {
+  flex-shrink: 0;
+}
+.screens-player-bar > .screens-player-title {
+  flex-shrink: 1;
+}
+.screens-player-rule {
+  flex-shrink: 0;
+  width: 1px;
+  height: 18px;
+  margin: 0 4px;
+  background: var(--matter-border-subtle);
+}
+.screens-player-auto {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 6px 0 4px;
+  font-size: 12.5px;
+  color: var(--matter-text-secondary);
+  white-space: nowrap;
+}
+.screens-player[data-variant="card"] .screens-player-title {
+  max-width: 160px;
+}
+.screens-player-timer[data-paused] .screens-player-left {
+  animation-play-state: paused;
+}
+
+/* A phone's width: the step's name on a line of its own above the controls. */
+@container (width < 480px) {
+  .screens-player-bar {
+    flex-wrap: wrap;
+    justify-content: center;
+    border-radius: var(--matter-radius);
+  }
+  .screens-player-rule {
+    display: none;
+  }
+  .screens-player[data-variant="window"] .screens-player-room {
+    padding: 16px 8px 8px;
+  }
+  .screens-player-bar > .screens-player-title {
+    order: -1;
+    flex: 1 0 100%;
+    max-width: none;
+    padding: 4px 8px 2px;
+    text-align: center;
+  }
+}
+
+/* A short window (a phone on its side): the device takes the height the bar leaves it. */
+@media (max-height: 500px) {
+  .screens-player[data-variant="window"] .screens-player-room {
+    padding: 8px 16px 4px;
+  }
+}

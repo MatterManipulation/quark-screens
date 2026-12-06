@@ -1,0 +1,264 @@
+// Components: one pure expansion turns every instance into a plain tree, so the board,
+// Try it, look, the card and `read` all draw the same thing. Inner layers get IDs
+// `${instance}/${inner}`: unique in the screen, pickable, and stable across edits.
+import { joinRuns } from "./runs.js";
+import { applyDelta, stateTree, updateNode } from "./states.js";
+import type {
+  Components,
+  DesignFile,
+  Node,
+  Override,
+  Prop,
+  PropValue,
+  RunValue,
+  Screen,
+} from "./types.js";
+
+export const componentLimits = {
+  /** Instances inside components inside components… */
+  nesting: 8,
+  /** Layers one screen may draw once every instance is expanded. */
+  drawn: 8000,
+} as const;
+
+/** Fields an instance keeps for itself; every other field is a box field that wins over the root. */
+const instanceOnly = new Set(["id", "type", "of", "props", "over", "children"]);
+
+type Walk = {
+  readonly components: Components;
+  readonly stack: string[];
+  left: number;
+  readonly problems: string[];
+};
+
+export const innerId = (instance: string, inner: string) => `${instance}/${inner}`;
+
+/** The value an instance gives a property: its own, else the property's default. */
+export function propValue(instance: Node, name: string, prop: Prop): PropValue | undefined {
+  if (prop.kind === "slot") return undefined;
+  const own = instance.props?.[name];
+  if (prop.kind === "toggle") return typeof own === "boolean" ? own : prop.default;
+  if (prop.kind === "variant")
+    return typeof own === "string" && prop.options.includes(own) ? own : prop.default;
+  return typeof own === "string" ? own : prop.default;
+}
+
+const isRunValue = (value: unknown): value is RunValue =>
+  typeof value === "string" ||
+  (typeof value === "object" &&
+    value !== null &&
+    !Array.isArray(value) &&
+    typeof (value as { text?: unknown }).text === "string");
+
+/** Field values laid over a layer; null takes a field away. */
+export function withFields(node: Node, fields: Override | Readonly<Record<string, unknown>>): Node {
+  const next: Record<string, unknown> = { ...node };
+  for (const [key, value] of Object.entries(fields)) {
+    if (key === "id" || key === "type" || key === "children") continue;
+    if (value === null || value === undefined) delete next[key];
+    else next[key] = value;
+  }
+  return next as Node;
+}
+
+/** Component-instance override: keeps styled runs and plain text in step without touching breakpoints. */
+function withOverride(node: Node, fields: Override): Node {
+  const next: Record<string, unknown> = { ...withFields(node, fields) };
+  if (
+    "runs" in fields &&
+    !("text" in fields) &&
+    Array.isArray(next.runs) &&
+    next.runs.length &&
+    next.runs.every(isRunValue)
+  )
+    next.text = joinRuns(next.runs);
+  else if ("text" in fields && !("runs" in fields) && typeof next.text === "string")
+    delete next.runs;
+  return next as Node;
+}
+
+/** The component's root with the instance's variants, texts and toggles applied (IDs unprefixed). */
+export function propsApplied(root: Node, instance: Node, props: Components[string]["props"]) {
+  let tree = root;
+  const entries = Object.entries(props ?? {});
+  for (const [name, prop] of entries) {
+    if (prop.kind !== "variant") continue;
+    const delta = prop.deltas?.[String(propValue(instance, name, prop))];
+    if (delta) tree = applyDelta(tree, delta);
+  }
+  for (const [name, prop] of entries) {
+    if (prop.kind === "text") {
+      const text = String(propValue(instance, name, prop));
+      tree = updateNode(tree, prop.layer, (layer) => ({ ...layer, text }));
+    } else if (prop.kind === "icon") {
+      const icon = String(propValue(instance, name, prop));
+      tree = updateNode(tree, prop.layer, (layer) => ({ ...layer, icon }));
+    } else if (prop.kind === "toggle") {
+      const shown = propValue(instance, name, prop) === true;
+      tree = updateNode(tree, prop.layer, (layer) =>
+        shown ? withFields(layer, { hidden: null }) : { ...layer, hidden: true },
+      );
+    }
+  }
+  return tree;
+}
+
+function prefixed(node: Node, prefix: string, isRoot: boolean): Node {
+  const id = isRoot ? prefix : innerId(prefix, node.id);
+  const children = node.children?.map((child) => prefixed(child, prefix, false));
+  return { ...node, id, ...(children && { children }) };
+}
+
+function ownFields(instance: Node): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(instance).filter(([key]) => !instanceOnly.has(key)));
+}
+
+/** What an instance draws when it can't be expanded: an empty box with its own fields. */
+function placeholder(instance: Node): Node {
+  return { ...ownFields(instance), id: instance.id, type: "frame" } as Node;
+}
+
+function walk(node: Node, ctx: Walk): Node {
+  if (node.type === "instance") return expandInstance(node, ctx);
+  ctx.left -= 1;
+  const kids = node.children;
+  if (!kids) return node;
+  let changed = false;
+  const children = kids.map((child) => {
+    const next = walk(child, ctx);
+    if (next !== child) changed = true;
+    return next;
+  });
+  return changed ? { ...node, children } : node;
+}
+
+function expandInstance(instance: Node, ctx: Walk): Node {
+  const of = String(instance.of ?? "");
+  const component = ctx.components[of];
+  const refuse = (problem: string) => {
+    if (!ctx.problems.includes(problem)) ctx.problems.push(problem);
+    return placeholder(instance);
+  };
+  if (!component) return refuse(`of: component ${of} isn't in the file.`);
+  if (ctx.stack.includes(of)) return refuse(`of: ${[...ctx.stack, of].join(" → ")} uses itself.`);
+  if (ctx.stack.length >= componentLimits.nesting)
+    return refuse(`of: components nest deeper than ${componentLimits.nesting} levels.`);
+  if (ctx.left <= 0)
+    return refuse(`Instances draw more than ${componentLimits.drawn} layers here.`);
+  ctx.stack.push(of);
+  let tree = walk(propsApplied(component.root, instance, component.props), ctx);
+  ctx.stack.pop();
+  for (const [key, fields] of Object.entries(instance.over ?? {}))
+    tree = updateNode(tree, key, (layer) => withOverride(layer, fields));
+  tree = prefixed(tree, instance.id, true);
+  const slot = Object.values(component.props ?? {}).find((prop) => prop.kind === "slot");
+  if (slot && instance.children !== undefined) {
+    // Slot content is the screen's own layers: it keeps its IDs.
+    const content = instance.children.map((child) => walk(child, ctx));
+    // A slot on the component's root fills the instance itself.
+    const target =
+      slot.layer === component.root.id ? instance.id : innerId(instance.id, slot.layer);
+    tree = updateNode(tree, target, (layer) => ({
+      ...layer,
+      children: content,
+    }));
+  }
+  return { ...tree, ...ownFields(instance), id: instance.id } as Node;
+}
+
+const cache = new WeakMap<Node, WeakMap<Components, Node>>();
+const none: Components = {};
+
+/** Every instance in `tree` drawn as plain layers, with what kept any from expanding. */
+export function expandChecked(
+  tree: Node,
+  components: Components | undefined,
+): { readonly tree: Node; readonly problems: readonly string[] } {
+  const ctx: Walk = {
+    components: components ?? none,
+    stack: [],
+    left: componentLimits.drawn,
+    problems: [],
+  };
+  return { tree: walk(tree, ctx), problems: ctx.problems };
+}
+
+/** Every instance in `tree` drawn as plain layers (memoised per tree and component set). */
+export function expandTree(tree: Node, components: Components | undefined): Node {
+  const set = components ?? none;
+  let byComponents = cache.get(tree);
+  if (!byComponents) {
+    byComponents = new WeakMap();
+    cache.set(tree, byComponents);
+  }
+  const hit = byComponents.get(set);
+  if (hit) return hit;
+  const drawn = expandChecked(tree, set).tree;
+  byComponents.set(set, drawn);
+  return drawn;
+}
+
+/** The tree a screen draws in a state: the one place every viewer gets it. */
+export function drawnTree(file: Pick<DesignFile, "components">, screen: Screen, state?: string) {
+  return expandTree(stateTree(screen, state), file.components);
+}
+
+/** The instance that owns an inner layer ID (`dock/label` → `dock`), or undefined for a plain ID. */
+export function ownerOf(
+  id: string,
+): { readonly instance: string; readonly inner: string } | undefined {
+  const cut = id.indexOf("/");
+  return cut > 0 ? { instance: id.slice(0, cut), inner: id.slice(cut + 1) } : undefined;
+}
+
+/** Every component an instance anywhere in `value` (a tree, a delta) points at. */
+export function usedComponents(value: unknown, into = new Set<string>()): Set<string> {
+  if (Array.isArray(value)) for (const item of value) usedComponents(item, into);
+  else if (typeof value === "object" && value !== null) {
+    const record = value as Record<string, unknown>;
+    if (record.type === "instance" && typeof record.of === "string") into.add(record.of);
+    for (const [key, item] of Object.entries(record))
+      if (key !== "over" && key !== "props") usedComponents(item, into);
+  }
+  return into;
+}
+
+/** Components whose definition differs between two files (added, removed or changed). */
+export function changedComponents(
+  before: Pick<DesignFile, "components"> | undefined,
+  after: Pick<DesignFile, "components">,
+): Set<string> {
+  const ids = new Set([
+    ...Object.keys(before?.components ?? {}),
+    ...Object.keys(after.components ?? {}),
+  ]);
+  return new Set(
+    [...ids].filter(
+      (id) => JSON.stringify(before?.components?.[id]) !== JSON.stringify(after.components?.[id]),
+    ),
+  );
+}
+
+/** Screens that draw any of `ids`, through other components too, in Default or any state. */
+export function screensUsing(file: DesignFile, ids: ReadonlySet<string>): Set<string> {
+  const reach = new Set(ids);
+  const components = Object.entries(file.components ?? {});
+  for (let grew = reach.size > 0; grew; ) {
+    grew = false;
+    for (const [id, component] of components)
+      if (
+        !reach.has(id) &&
+        [...usedComponents([component.root, component.props])].some((used) => reach.has(used))
+      ) {
+        reach.add(id);
+        grew = true;
+      }
+  }
+  const screens = new Set<string>();
+  if (!reach.size) return screens;
+  for (const page of file.pages)
+    for (const screen of page.screens)
+      if ([...usedComponents([screen.root, screen.states])].some((used) => reach.has(used)))
+        screens.add(screen.id);
+  return screens;
+}

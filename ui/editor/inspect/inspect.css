@@ -1,0 +1,179 @@
+/* Inspect: red measuring marks on the board (Matter's danger colour), drawn at the screen's
+   own pixels and kept one device pixel thin and one size at any zoom. */
+.screens-measure {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+}
+.screens-measure-box {
+  position: absolute;
+  box-sizing: border-box;
+  border: calc(1px / var(--screens-zoom)) solid var(--matter-danger);
+}
+/* A tag hangs from a zero-size anchor that undoes the zoom, so it reads one size. */
+.screens-measure-anchor {
+  position: absolute;
+  width: 0;
+  height: 0;
+  scale: calc(1 / var(--screens-zoom));
+  transform-origin: 0 0;
+}
+.screens-measure-anchor[data-size] {
+  left: 50%;
+  top: 100%;
+}
+.screens-measure-anchor[data-size="top"] {
+  top: 0;
+}
+.screens-measure-tag {
+  position: absolute;
+  left: 0;
+  top: 0;
+  padding: 1px 4px;
+  border-radius: 3px;
+  background: var(--matter-danger);
+  color: var(--matter-raised);
+  font: 600 11px / 1.3 var(--matter-font-mono);
+  white-space: nowrap;
+}
+.screens-measure-anchor[data-size] > .screens-measure-tag {
+  translate: -50% 4px;
+}
+.screens-measure-anchor[data-size="top"] > .screens-measure-tag {
+  translate: -50% calc(-100% - 4px);
+}
+.screens-measure-line {
+  position: absolute;
+  background: var(--matter-danger);
+}
+.screens-measure-line[data-axis="x"] {
+  height: calc(1px / var(--screens-zoom));
+}
+.screens-measure-line[data-axis="y"] {
+  width: calc(1px / var(--screens-zoom));
+}
+.screens-measure-line[data-axis="x"] > .screens-measure-anchor {
+  left: 50%;
+  top: 0;
+}
+.screens-measure-line[data-axis="x"] .screens-measure-tag {
+  translate: -50% calc(-100% - 3px);
+}
+.screens-measure-line[data-axis="y"] > .screens-measure-anchor {
+  left: 0;
+  top: 50%;
+}
+.screens-measure-line[data-axis="y"] .screens-measure-tag {
+  translate: 5px -50%;
+}
+
+/* ━━ The Inspect panel: rows that read, in the Design panel's frame ━━ */
+.screens-spec-faint {
+  color: var(--matter-text-faint);
+}
+.screens-spec-ready {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 14px 12px;
+  padding: 8px 10px 8px 12px;
+  border-radius: var(--matter-radius);
+  background: var(--matter-hover);
+}
+.screens-spec-ready-words {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  color: var(--matter-text-strong);
+  font-weight: 500;
+}
+.screens-spec-ready-words .screens-spec-faint {
+  overflow: hidden;
+  font-weight: 400;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.screens-spec-hint {
+  margin: 0;
+  padding: 12px 14px;
+  border-top: 1px solid var(--matter-border-subtle);
+  color: var(--matter-text-faint);
+}
+.screens-spec-list {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+}
+.screens-spec-row {
+  display: grid;
+  grid-template-columns: var(--insp-label) minmax(0, 1fr);
+  align-items: start;
+  gap: 8px;
+  padding: 4px 0;
+}
+.screens-spec-label {
+  padding-top: 1px;
+  color: var(--matter-text-secondary);
+}
+.screens-spec-value {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.screens-spec-chain {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  color: var(--matter-text-faint);
+}
+.screens-spec-step {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.screens-spec-token {
+  padding: 0 5px;
+  border-radius: var(--matter-radius-small);
+  background: color-mix(in srgb, var(--matter-accent) 10%, transparent);
+  color: var(--matter-text);
+  font: 11.5px / 18px var(--matter-font-mono);
+  overflow-wrap: anywhere;
+}
+.screens-spec-drawn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--matter-text);
+  overflow-wrap: anywhere;
+}
+.screens-spec-mono {
+  font: 11.5px / 18px var(--matter-font-mono);
+}
+.screens-spec-from {
+  color: var(--matter-accent);
+  font-size: 11.5px;
+}
+.screens-spec-note {
+  margin: 4px 0 0;
+  color: var(--matter-text-faint);
+}
+.screens-spec-code {
+  margin: 0;
+  padding: 10px 12px;
+  overflow: auto;
+  border-radius: var(--matter-radius);
+  background: var(--matter-sunken);
+  color: var(--matter-text);
+  font: 11.5px / 1.55 var(--matter-font-mono);
+  tab-size: 2;
+  user-select: text;
+  white-space: pre;
+}

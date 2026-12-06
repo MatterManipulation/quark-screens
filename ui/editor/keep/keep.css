@@ -1,0 +1,273 @@
+/* Partial Keep: Compare's checklist rows and the clash choice. Rows sit on Compare's sunken
+   ground in the same two columns as the screens above them: Now, then Proposed. */
+
+/* ━━ The checkbox: a native one, unseen, over a drawn box ━━ */
+.screens-check {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 1.5px var(--matter-border);
+  color: var(--matter-raised);
+  transition:
+    background-color var(--matter-motion-quick) var(--matter-ease-out),
+    box-shadow var(--matter-motion-quick) var(--matter-ease-out);
+}
+.screens-check > input {
+  position: absolute;
+  inset: -4px;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.screens-check > .screens-glyph {
+  pointer-events: none;
+}
+.screens-check:hover {
+  box-shadow: inset 0 0 0 1.5px var(--matter-text-secondary);
+}
+.screens-check:has(:focus-visible) {
+  box-shadow:
+    inset 0 0 0 1.5px var(--matter-accent),
+    var(--matter-focus-ring);
+}
+.screens-check[data-checked="true"] {
+  background: var(--matter-accent);
+  box-shadow: none;
+}
+/* Comes along with a chosen part: kept, but not chosen itself. */
+.screens-check[data-checked="mixed"] {
+  background: color-mix(in srgb, var(--matter-accent) 22%, transparent);
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--matter-accent) 55%, transparent);
+  color: var(--matter-accent);
+}
+@media (pointer: coarse) {
+  .screens-check {
+    width: 22px;
+    height: 22px;
+  }
+}
+
+/* ━━ Screens' heads in Compare ━━ */
+.screens-compare-name {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+}
+.screens-compare-name > .screens-check {
+  margin: 0 2px 0 8px;
+}
+.screens-keep-tag {
+  padding: 1px 6px;
+  border-radius: var(--matter-radius-pill);
+  background: var(--matter-hover);
+  color: var(--matter-text-secondary);
+  font-size: 11px;
+  font-weight: 500;
+}
+.screens-keep-brought {
+  color: var(--matter-text-faint);
+  font-size: 11.5px;
+  font-weight: 400;
+}
+
+/* ━━ One side of a part ━━ */
+.screens-side {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  color: var(--matter-text);
+  font-size: 12.5px;
+}
+.screens-side-words {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.screens-side-color .screens-side-words {
+  font-family: var(--matter-font-mono);
+  font-size: 12px;
+}
+.screens-side-via {
+  color: var(--matter-text-faint);
+  font-size: 11.5px;
+}
+.screens-side-none {
+  color: var(--matter-text-faint);
+}
+.screens-side-art {
+  justify-content: center;
+  height: 100%;
+  min-height: 0;
+}
+.screens-side-art img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  border-radius: var(--matter-radius-small);
+  box-shadow: 0 0 0 1px var(--matter-glass-edge);
+}
+
+/* ━━ Groups after the screens ━━ */
+.screens-keep-group {
+  display: flex;
+  flex-direction: column;
+  margin-top: 32px;
+}
+.screens-keep-group-title {
+  margin: 0 0 4px;
+  color: var(--matter-text-strong);
+  font-size: 13px;
+  font-weight: 600;
+}
+.screens-keep-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.screens-keep-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  column-gap: 24px;
+  row-gap: 6px;
+  padding: 10px 0;
+  border-top: 1px solid var(--matter-border-subtle);
+}
+.screens-keep-name {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.screens-keep-words {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+.screens-keep-title {
+  overflow: hidden;
+  color: var(--matter-text);
+  font-family: var(--matter-font-mono);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.screens-keep-row:not([data-kind="token"]) .screens-keep-title {
+  font-family: var(--matter-font);
+  font-size: 12.5px;
+}
+.screens-keep-row > .screens-side {
+  padding-left: 24px;
+}
+.screens-keep-row[data-kind="component"] > .screens-side,
+.screens-keep-row[data-kind="picture"] > .screens-side {
+  height: 140px;
+}
+
+/* ━━ The clash choice ━━ */
+.screens-clash-lead {
+  margin: -4px 0 0;
+  color: var(--matter-text-secondary);
+  font-size: 12.5px;
+}
+.screens-clash-list {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  max-height: min(60dvh, 560px);
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+}
+.screens-clash-name {
+  margin: 0 0 6px;
+  color: var(--matter-text-strong);
+  font-family: var(--matter-font);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+.screens-clash-item[data-kind="token"] .screens-clash-name {
+  font-family: var(--matter-font-mono);
+  font-size: 12px;
+  font-weight: 500;
+}
+.screens-clash-sides {
+  display: grid;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.screens-clash-side {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 10px 12px 12px;
+  border-radius: var(--matter-radius);
+  box-shadow: inset 0 0 0 1px var(--matter-border-subtle);
+  cursor: pointer;
+  transition:
+    background-color var(--matter-motion-quick) var(--matter-ease-out),
+    box-shadow var(--matter-motion-quick) var(--matter-ease-out);
+}
+.screens-clash-side:hover {
+  background: var(--matter-hover);
+}
+.screens-clash-side:has(:focus-visible) {
+  box-shadow:
+    inset 0 0 0 1px var(--matter-border-subtle),
+    var(--matter-focus-ring);
+}
+.screens-clash-side:has(:checked) {
+  background: color-mix(in srgb, var(--matter-accent) 8%, transparent);
+  box-shadow: inset 0 0 0 1.5px var(--matter-accent);
+}
+.screens-clash-side-label > input {
+  margin: 0;
+  accent-color: var(--matter-accent);
+}
+.screens-clash-side-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--matter-text-secondary);
+  font-size: 11.5px;
+  font-weight: 500;
+}
+.screens-clash-side:has(:checked) .screens-clash-side-label {
+  color: var(--matter-text);
+}
+.screens-clash-side .screens-side-words {
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
+  line-height: 1.4;
+}
+.screens-clash-side .screens-side-art {
+  height: 180px;
+}
+.screens-clash-side .screens-swatch {
+  width: 22px;
+  height: 22px;
+}
+@media (max-width: 520px) {
+  .screens-clash-sides {
+    grid-template-columns: 1fr;
+  }
+  .screens-clash-side {
+    min-height: 44px;
+    padding: 10px 12px;
+  }
+}

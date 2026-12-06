@@ -1,0 +1,38 @@
+/* A shared review: the player fills the page; the notes are the sidebar (a drawer on a phone). */
+.screens-review {
+  height: 100%;
+}
+.screens-review-stage {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--matter-sunken);
+}
+/* The player's own room under the line below; the player fills it. */
+.screens-review-play {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+/* A newer Version was kept: one quiet line above the player, never over the design. */
+.screens-review-newer {
+  display: flex;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  column-gap: 6px;
+  min-height: 40px;
+  padding: 4px 12px;
+  border-bottom: 1px solid var(--matter-border-subtle);
+  color: var(--matter-text-secondary);
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+.screens-review-newer-words {
+  overflow: hidden;
+  min-width: 0;
+  text-overflow: ellipsis;
+}

@@ -1,0 +1,736 @@
+// What agents read. Names and counts first, then one item; no echo, no empty fields.
+
+import fonts from "../assets/fonts/fonts.json" with { type: "json" };
+import { answerBudget, fitting, pageNote, sizeOf } from "./answer-budget.js";
+import { componentsKit, componentsOutline } from "./answers-components.js";
+import { drawnTree, ownerOf } from "./model/components.js";
+import { picksFor } from "./model/data.js";
+import { allScreens, screenById } from "./model/edit.js";
+import { type FieldSpec, fields, fieldsFor, nodeTypes } from "./model/fields.js";
+import { iconCount, searchIconGroups, searchIcons } from "./model/icons.js";
+import { linksAt } from "./model/routes.js";
+import { starterNames, starters } from "./model/starters.js";
+import { findNode, stateTree } from "./model/states.js";
+import { tokenUses, tokenValue } from "./model/tokens.js";
+import type { DesignFile, Destination, Link, Node, Screen } from "./model/types.js";
+import { limits } from "./model/types.js";
+import { underOf } from "./model/under.js";
+import { atWidth, shownAt } from "./model/widths.js";
+
+export const pageSize = 60;
+
+export { answerBudget };
+
+type OutlineRow = { readonly page: string; readonly screen: OutlineScreen };
+
+type OutlineScreen = {
+  readonly id: string;
+  readonly name: string;
+  readonly size: string;
+  readonly states?: readonly string[];
+  readonly links?: number;
+  readonly mode?: string;
+  readonly ends?: true;
+  readonly ref?: true;
+  readonly widths?: readonly number[];
+  readonly data?: Readonly<Record<string, string>>;
+};
+
+export function outline(file: DesignFile, rev: number, page?: string, cursor = 0) {
+  const links = file.links ?? [];
+  const count = (screen: string) => links.filter((link) => link.from.screen === screen).length;
+  const head = {
+    rev,
+    modes: file.tokens.modes,
+    tokens: Object.keys(file.tokens.set).length,
+    ...(file.breakpoints && { breakpoints: file.breakpoints }),
+    ...(file.data && {
+      data: Object.fromEntries(
+        Object.entries(file.data).map(([set, samples]) => [set, Object.keys(samples)]),
+      ),
+    }),
+    ...(file.checks?.length && { checks: file.checks.length }),
+    ...(file.start && {
+      start: file.start.state ? `${file.start.screen}:${file.start.state}` : file.start.screen,
+    }),
+  };
+  const signs = Object.entries(componentsOutline(file.components).components ?? {});
+  const pages = file.pages.filter(
+    (item) =>
+      page === undefined ||
+      item.id === page ||
+      item.name.toLowerCase() === page.trim().toLowerCase(),
+  );
+  const rows = pages.flatMap((item) =>
+    item.screens.map((screen) => ({
+      page: item.id,
+      screen: {
+        id: screen.id,
+        name: screen.name,
+        size: `${screen.w}×${screen.h}`,
+        ...(screen.states?.length && {
+          states: screen.states.map(
+            (state) =>
+              `${state.id}${state.ends ? " (ends)" : ""}${state.keyboard ? " (keyboard)" : ""}`,
+          ),
+        }),
+        ...(count(screen.id) && { links: count(screen.id) }),
+        ...(screen.mode && { mode: screen.mode }),
+        ...(screen.ends && { ends: true as const }),
+        ...(screen.ref && { ref: true as const }),
+        ...(screen.widths?.length && { widths: screen.widths }),
+        ...(screen.data && { data: screen.data }),
+      } satisfies OutlineScreen,
+    })),
+  );
+  // Components follow the screens on the same cursor, one signature each.
+  const items: readonly (OutlineRow | readonly [string, string])[] = [...rows, ...signs];
+  const frame = pages.map((item) => ({ id: item.id, name: item.name, screens: [] }));
+  const room = answerBudget - sizeOf({ ...head, pages: frame, components: {} }) - pageNote;
+  const { taken: both, next } = fitting(items, cursor, room, (item) =>
+    Array.isArray(item) ? sizeOf(item) : sizeOf((item as OutlineRow).screen),
+  );
+  const taken = both.filter((item): item is OutlineRow => !Array.isArray(item));
+  const components = both.filter((item): item is readonly [string, string] => Array.isArray(item));
+  const shown = new Set(taken.map((row) => row.screen.id));
+  return {
+    ...head,
+    ...(components.length && { components: Object.fromEntries(components) }),
+    pages: pages
+      .filter(
+        (item) =>
+          item.screens.some(({ id }) => shown.has(id)) || (!item.screens.length && cursor === 0),
+      )
+      .map((item) => ({
+        id: item.id,
+        name: item.name,
+        screens: taken.filter((row) => row.page === item.id).map((row) => row.screen),
+      })),
+    ...(page !== undefined &&
+      pages.length === 0 && {
+        note: `No page ${page}; the pages are ${file.pages.map((item) => item.name).join(", ")}.`,
+      }),
+    ...(next !== undefined && {
+      more: `More ${next < rows.length ? "screens" : "components"} follow; outline again with cursor ${next}.`,
+      cursor: next,
+    }),
+  };
+}
+
+type Shown = { readonly id: string; readonly children?: readonly Shown[] | number };
+
+function trim(node: Node, depth: number | undefined): Shown {
+  if (depth === undefined || !node.children) return node as Shown;
+  if (depth <= 1) return { ...node, children: node.children.length };
+  return { ...node, children: node.children.map((child) => trim(child, depth - 1)) };
+}
+
+function shownIds(node: Shown, into = new Set<string>()): Set<string> {
+  into.add(node.id);
+  if (Array.isArray(node.children)) for (const child of node.children) shownIds(child, into);
+  return into;
+}
+
+const linkText = (link: Link) => {
+  const { from, ...rest } = link;
+  return {
+    ...(from.layer && { layer: from.layer }),
+    ...(from.state && { state: from.state }),
+    ...rest,
+  };
+};
+
+export type ReadAnswer = {
+  readonly rev: number;
+  readonly screen: {
+    readonly id: string;
+    readonly name: string;
+    readonly w: number;
+    readonly h: number | "hug";
+    readonly mode?: string;
+    readonly ready?: true;
+    readonly widths?: readonly number[];
+    readonly insets?: readonly [number, number];
+  };
+  readonly state?: string;
+  /** The screen (and state) drawn beneath this step. */
+  readonly under?: Destination;
+  /** The width the tree is drawn at, when not the screen's own. */
+  readonly width?: number;
+  readonly tree: Shown | null;
+  readonly states?: readonly {
+    readonly id: string;
+    readonly name: string;
+    readonly ends?: true;
+    readonly keyboard?: true | string;
+  }[];
+  /** Links pressed from the layers returned, and the screen's own timers and events. */
+  readonly links: readonly ReturnType<typeof linkText>[];
+  readonly more?: string;
+  readonly cursor?: number;
+};
+
+/** One screen's tree or a subtree; a wide layer list is paged by `cursor` to stay in budget. */
+export function readScreen(
+  file: DesignFile,
+  rev: number,
+  screen: Screen,
+  state?: string,
+  layer?: string,
+  depth?: number,
+  cursor = 0,
+  expand = false,
+  width?: number,
+): ReadAnswer {
+  // Instances read compactly (of, props, over) unless asked, or a layer inside one is.
+  const drawn = expand || (layer !== undefined && ownerOf(layer) !== undefined);
+  // Expanded, a read shows what the board draws: instances as layers, repeats as their rows.
+  // At another width, each layer reads with that width's changes laid over it (before the
+  // rows are filled, as every viewer draws them).
+  const wide = width !== undefined && width !== screen.w;
+  const stored = expand
+    ? shownAt(file, screen, { state, ...(wide && { width }) })
+    : drawn
+      ? drawnTree(file, screen, state)
+      : stateTree(screen, state);
+  const tree = wide && !expand ? atWidth(stored, file, screen.w, width) : stored;
+  const root = layer === undefined ? tree : findNode(tree, layer);
+  // In a state, the links that apply there (its own replace Default's); else every link.
+  const own =
+    state && state !== "default"
+      ? linksAt(file, { screen: screen.id, state }, wide ? { width } : {})
+      : (file.links ?? []).filter((link) => link.from.screen === screen.id);
+  // Links from layers a shallow or compact read leaves out still count: match the drawn subtree.
+  const every = drawn ? tree : drawnTree(file, screen, state);
+  const linksOf = (part: Shown | null, whole: boolean) => {
+    const full = part ? findNode(every, part.id) : undefined;
+    const ids = full ? shownIds(full as Shown) : new Set<string>();
+    return own
+      .filter((link) => (link.from.layer === undefined ? whole : ids.has(link.from.layer)))
+      .map(linkText);
+  };
+  const whole = layer === undefined;
+  const head = {
+    rev,
+    screen: {
+      id: screen.id,
+      name: screen.name,
+      w: screen.w,
+      h: screen.h,
+      ...(screen.mode && { mode: screen.mode }),
+      ...(screen.ready && { ready: true as const }),
+      ...(screen.widths?.length && { widths: screen.widths }),
+      ...(screen.insets && { insets: screen.insets }),
+    },
+    ...(state && state !== "default" && { state }),
+    ...(underOf(screen, state) && { under: underOf(screen, state) }),
+    ...(wide && { width }),
+    ...(Object.keys(picksFor(screen, state)).length > 0 && { data: picksFor(screen, state) }),
+    ...(screen.states?.length && {
+      states: screen.states.map((item) => ({
+        id: item.id,
+        name: item.name,
+        ...(item.ends && { ends: true as const }),
+        ...(item.keyboard && { keyboard: item.keyboard }),
+      })),
+    }),
+  };
+  if (!root) return { ...head, tree: null, links: linksOf(null, whole) };
+  const shown = trim(root, depth);
+  const full = { ...head, tree: shown, links: linksOf(shown, whole) };
+  if (cursor === 0 && sizeOf(full) <= answerBudget) return full;
+  const kids = Array.isArray(shown.children) ? shown.children : [];
+  const frame: Shown = { ...shown, children: [] };
+  const room = answerBudget - sizeOf({ ...head, tree: frame, links: linksOf(frame, whole) });
+  const { taken, next } = fitting(
+    kids,
+    cursor,
+    room - pageNote,
+    (child) => sizeOf(child) + sizeOf(linksOf(child, false)),
+    (child) =>
+      Array.isArray(child.children) ? { ...child, children: child.children.length } : child,
+  );
+  const part: Shown = { ...shown, children: taken };
+  return {
+    ...head,
+    tree: part,
+    links: linksOf(part, whole),
+    ...(next !== undefined && {
+      more: `The layers of ${root.id} go on; read again with cursor ${next}.`,
+      cursor: next,
+    }),
+  };
+}
+
+export function tokensAnswer(file: DesignFile, query: string | undefined, cursor = 0) {
+  const uses = tokenUses(
+    allScreens(file).map((screen) => ({ screen: screen.id, root: screen.root })),
+  );
+  const names = Object.keys(file.tokens.set)
+    .filter((name) => !query || name.includes(query.toLowerCase()))
+    .sort();
+  const page = names.slice(cursor, cursor + 200);
+  return {
+    modes: file.tokens.modes,
+    tokens: Object.fromEntries(
+      page.map((name) => {
+        const token = file.tokens.set[name];
+        const values =
+          token?.modes && file.tokens.modes.length > 1
+            ? Object.fromEntries(
+                file.tokens.modes.map((mode) => [mode, tokenValue(file.tokens, name, mode)]),
+              )
+            : { value: tokenValue(file.tokens, name, file.tokens.modes[0] ?? "") };
+        return [
+          name,
+          {
+            type: token?.type,
+            ...values,
+            ...(uses.get(name)?.length && { uses: uses.get(name)?.length }),
+          },
+        ];
+      }),
+    ),
+    ...(names.length > cursor + 200 && { next: cursor + 200 }),
+  };
+}
+
+// ---- kit -----------------------------------------------------------------
+
+const kindNotes: Record<FieldSpec["kind"], string> = {
+  text: "text",
+  bool: "true|false",
+  number: "number",
+  dim: "px or {token}",
+  size: '"hug"|"fill"|px|{token}',
+  pad: "px | [v,h] | [t,h,b] | [t,r,b,l]",
+  margin: "like pad; negative pulls into the neighbours' room",
+  radius: "px | [tl,tr,br,bl]",
+  color: "#hex|rgb()|{color}",
+  paint: "colour | gradient | {color}",
+  shadow: '"x y blur spread colour, …" (colour may be {color.x}, per mode) | {shadow}',
+  font: "{typography token}",
+  family: "font name | {fontFamily}",
+  weight: "100–900 | {fontWeight}",
+  enum: "",
+  icon: "icon name (kit icons)",
+  asset: 'picture ID (op asset), or one per mode {"light":id,"dark":id}',
+  svg: "safe inline SVG shapes (<path>, <circle>, <rect>, <defs>, gradients; supports {color.x} tokens)",
+  viewBox: '"x y w h" (default "0 0 24 24")',
+  safe: 'true|"top"|"bottom": pads by the safe areas',
+  scroll:
+    'true|false|px|"end": the frame scrolls; px or "end" shows it scrolled that far (a state of a long page)',
+  at: '{"desk":{"dir":"row"}}: fields from a breakpoint up',
+  runs: 'words in more than one style: ["plain words",{"text":"bold","weight":600},{"text":".pptx","family":"JetBrains Mono","chip":"{color.raised}"}]; style keys weight, family, size, fill (the words\' colour), italic, chip (a ground with a radius); joined they are text, so give runs alone and text follows (up to 200)',
+};
+
+/** Fields whose effect their kind doesn't say. */
+const fieldNotes: Readonly<Record<string, string>> = {
+  blur: "px or {token}; backdrop blur (frosted glass behind a translucent fill)",
+  motion:
+    "none|spin|pulse|float|shimmer; gentle CSS keyframe loop (paused in look/stills and reduced motion)",
+  cols: "1–12 equal grid columns (sets CSS Grid with gap)",
+  minCol: "px or {token}; responsive auto-fill CSS Grid columns of at least this width",
+  dropShadow:
+    '"x y blur colour, …" (colour may be {color.x}); contour drop-shadow for transparent PNGs and vectors',
+  invalid: "true|false; true draws the field's edge in {color.danger}",
+  top: "px from the parent frame's top edge (not the screen's), negative outside it; any pin frees the layer",
+  opacity: "0–1 | {number} (differs by mode)",
+  rotate: "degrees about the centre; the layout keeps its unturned place",
+  remember: "a name; Try it keeps what was typed under it",
+  shows: "a remembered name; the text shows what was typed there",
+  repeat: "a data set's name; the frame draws its first layer once per row",
+};
+
+function fieldsAnswer() {
+  const describe = (name: string) => {
+    const spec = fields[name as keyof typeof fields] as FieldSpec;
+    return (
+      fieldNotes[name] ??
+      (spec.kind === "enum" ? (spec.values ?? []).join("|") : kindNotes[spec.kind])
+    );
+  };
+  const common = fieldsFor("frame").filter(
+    (name) => fieldsFor("text").includes(name) && fieldsFor("icon").includes(name),
+  );
+  return {
+    types: nodeTypes.filter((type) => type !== "instance"),
+    common: Object.fromEntries(common.map((name) => [name, describe(name)])),
+    byType: Object.fromEntries(
+      nodeTypes
+        .filter((type) => type !== "instance")
+        .map((type) => [
+          type,
+          Object.fromEntries(
+            fieldsFor(type)
+              .filter((name) => !common.includes(name))
+              .map((name) => [name, describe(name)]),
+          ),
+        ]),
+    ),
+    notes: [
+      "Only frames hold children. A screen's root is a frame of the device size.",
+      "Frames lay out by flex: dir column (default) or row; align is the cross axis, justify the main axis.",
+      "w/h fill grows along the parent's direction and stretches across it; hug fits content; px is fixed.",
+      "Any of top/right/bottom/left pins a layer free inside its parent. sticky pins a bar while the screen scrolls.",
+      "overlay center|top|bottom|full draws a frame over the whole screen on its scrim (dialogs, sheets, scanners); the screen's under draws the page it covers.",
+      "leading below 5 is a multiple of size, else px. tracking is in em. lines clamps with an ellipsis.",
+      "Layers without id get one from their text. Values may be {token} references; read tokens for names.",
+      "CSS names are accepted and renamed (padding→pad, background→fill, fontSize→size, borderRadius→radius).",
+      "Phones draw safe areas (status bar, home indicator); safe pads a frame by them. A state with keyboard shows the keyboard above its field.",
+      'Styled words: {"op":"set","screen":"s","layers":["intro"],"fields":{"runs":[{"text":"From a template","weight":600}," starts one from a ",{"text":".pptx","family":"{font.mono}","chip":"{color.raised}"}]}}. Setting text alone keeps each run where the change falls inside one; runs:null makes the words plain.',
+      'Sample data: a frame with repeat:"plants" draws its first layer per row; inside it text, placeholder, value and label bind fields with {data.name}. Rows come from op data; a screen picks a sample with data:{"plants":"many"}.',
+    ],
+  };
+}
+
+const opsAnswer = {
+  notes:
+    "Send one ops array; nothing is kept unless every op and the result are valid. Writing a layer whose id exists replaces it; untouched layers keep their IDs. Name (id) every layer a state or link will change. Add state to an op to change only that state. Component ops: kit components.",
+  ops: {
+    screen:
+      '{"op":"screen","id":"pair","name":"Pair","page"?:"p1","w"?:390,"h"?:844|"hug","x"?,"y"?,"root"?:{frame…},"mode"?,"ends"?,"ref"?:asset,"refs"?:{"default/light":asset,"default/dark":asset,"failed/dark":asset,"old":null},"refNotes"?:{"default/dark":{"ignore"?:[[x,y,w,h]],"changing"?:["clock"],"specks"?:true,"scale"?:2},"old":null},"widths"?:[390,768,1280],"insets"?:[47,34],"from"?:screenToCopy,"under"?:{"screen":"settings","state"?}|null} — add, replace root, rename, resize, move page; refs are reference pictures by state/mode for look against; refNotes say what about one never compares (ignore areas, changing layers, moving specks) and its scale; widths are drawn beside it; from copies states and links; under draws that screen (same width) beneath this one, for a sheet or menu over a page',
+    remove_screen: '{"op":"remove_screen","id":"pair"}',
+    page: '{"op":"page","id":"settings","name":"Settings","at"?:1}',
+    remove_page: '{"op":"remove_page","id":"settings"}',
+    layer:
+      '{"op":"layer","screen":"pair","state"?,"parent"?:"root","at"?:0,"node":{…}} — insert or replace a subtree',
+    set: '{"op":"set","screen":"pair","state"?,"at"?:"desk","layers":["title"],"fields":{"text":"Matter","size":null}} — null removes a field; at changes it from that breakpoint up; "component":"dock" in place of screen sets layers inside that component, every instance with it',
+    remove: '{"op":"remove","screen":"pair","state"?,"layers":["hint"]}',
+    move: '{"op":"move","screen":"pair","state"?,"layer":"hint","parent":"col","at"?:0}',
+    duplicate:
+      '{"op":"duplicate","screen":"pair","state"?,"layers":["card"],"after"?:"card"} — each copy follows its layer (or after); fresh IDs, named in the answer',
+    state:
+      '{"op":"state","screen":"pair","id":"failed","name":"Failed","from"?:"other-state","ends"?:true,"keyboard"?:true|"field-id","under"?:{"screen","state"?}|null}',
+    remove_state: '{"op":"remove_state","screen":"pair","id":"failed"}',
+    link: '{"op":"link","from":{"screen":"pair","state"?,"layer"?:"scan"},"on"?:"press"|"after"|"event","after"?:ms,"event"?:"Code read","label"?,"kind"?:"success"|"failure"|"choice","to":{"screen":"scanner","state"?}|"back"|null} — null finishes',
+    unlink: '{"op":"unlink","from":{"screen":"pair","layer"?:"scan"},"on"?,"event"?,"label"?}',
+    tokens:
+      '{"op":"tokens","modes"?:["light","dark"],"set":{"color.text":{"type":"color","modes":{"light":"#000","dark":"#c0caf5"}},"space.4":{"type":"dimension","value":16},"old.name":null}} — types: color, dimension, number, fontFamily, fontWeight, typography {family,size,weight,leading,tracking}, shadow "x y blur spread colour, …"',
+    rename_token:
+      '{"op":"rename_token","from":"color.ink","to":"color.text"} — renames it everywhere it is used; refused if to exists',
+    start: '{"op":"start","screen":"pair","state"?}',
+    breakpoints:
+      '{"op":"breakpoints","set":{"tablet":768,"desk":1280,"old":null}} — named widths; layers change from each one up (set with at)',
+    replace:
+      '{"op":"replace","find":"Sign in"|"{color.ink}","with":"Log in"|"{color.text}","page"?,"screen"?} — every use in scope (outline find lists them); all or nothing',
+    brief:
+      '{"op":"brief","goals"?:["Pair in one step"],"tone"?:"Quiet"|null,"decision"?:"Kept the dock: asked for"} — goals and tone replace; a decision line is added as yours',
+    data: '{"op":"data","id":"plants","samples":{"none":[],"one":[{"name":"Fern","due":"Today"}],"many":[…],"long":[…],"invalid":[…]}} — rows are flat (text, number, true/false); replaces the set. A screen or state op picks one: "data":{"plants":"long"} (null unpicks); unpicked shows the first',
+    remove_data: '{"op":"remove_data","id":"plants"}',
+    check:
+      '{"op":"check","id":"save-shown","says":"The Save button is never hidden","scope":{"screen":"add","state"?},"expect":{"layer":"save","visible"?:true,"text"?:"Save","pressable"?:true,"minW"?:44,"minH"?:44,"contrast"?:4.5,"reachable"?:true}} — try runs it over every state, mode and sample; never blocks',
+    remove_check: '{"op":"remove_check","id":"save-shown"}',
+    journey:
+      '{"op":"journey","id":"fail-retry-home","name":"Fail, retry, home","from":{"screen":"pair","state"?},"steps":[{"press":"paste"},{"expect":{"screen":"pair","state":"failed"}},{"type":"Mira","into":"name"},{"event":"Code read"},{"wait":2000},{"back":true},{"expect":{"screen":"home","layer"?:"hi","text"?:"Hi Mira","finished"?:true}}]} — a test replay runs; press and into name layers of the last expected step',
+    remove_journey: '{"op":"remove_journey","id":"fail-retry-home"}',
+    restore:
+      '{"op":"restore","version":5} — first in the batch: that saved Version (outline versions: true) comes back as a new revision; later ops change it; nothing in the history goes',
+    asset:
+      '{"op":"asset","id"?:"qr","name":"qr.png","data":"<base64>"} or {"op":"asset","id"?:"qr","path":"/full/path/qr.png"} (path for big or many pictures: the person approves the files once per batch; attachments need no yes) — answers the ID to use in src or ref: the id you chose, in this batch and later ones: [{"op":"asset","id":"qr",…},{"op":"screen","id":"pair","refs":{"default":"qr"}}]',
+  },
+  example: [
+    {
+      op: "screen",
+      id: "pair",
+      name: "Pair",
+      root: {
+        type: "frame",
+        fill: "{color.window}",
+        pad: [112, 24],
+        gap: 16,
+        children: [
+          { type: "text", text: "Matter", font: "{type.title}", color: "{color.text-strong}" },
+          {
+            id: "scan",
+            type: "frame",
+            h: 48,
+            pad: [0, 14],
+            justify: "center",
+            radius: 4,
+            fill: "{color.accent}",
+            children: [
+              {
+                type: "text",
+                text: "Scan the code",
+                font: "{type.button}",
+                color: "{color.on-accent}",
+              },
+            ],
+          },
+        ],
+      },
+    },
+    { op: "link", from: { screen: "pair", layer: "scan" }, to: { screen: "scanner" } },
+  ],
+};
+
+/** Ready layers to copy into a node, built from the Matter starter's tokens. */
+export const parts: Record<string, { note: string; node: Node }> = {
+  "matter/button-primary": {
+    note: "Matter primary button (48 tall).",
+    node: {
+      id: "button",
+      type: "frame",
+      h: 48,
+      minW: 48,
+      pad: [0, 14],
+      align: "center",
+      justify: "center",
+      radius: "{radius.sm}",
+      fill: "{color.accent}",
+      children: [
+        {
+          id: "button-label",
+          type: "text",
+          text: "Continue",
+          font: "{type.button}",
+          color: "{color.on-accent}",
+        },
+      ],
+    },
+  },
+  "matter/button-quiet": {
+    note: "Matter quiet button: no fill or border, secondary text.",
+    node: {
+      id: "quiet",
+      type: "frame",
+      h: 48,
+      pad: [0, 14],
+      align: "center",
+      justify: "center",
+      radius: "{radius.sm}",
+      w: "hug",
+      children: [
+        {
+          id: "quiet-label",
+          type: "text",
+          text: "Cancel",
+          font: "{type.button}",
+          color: "{color.text-secondary}",
+        },
+      ],
+    },
+  },
+  "matter/button-danger": {
+    note: "Matter danger button: outlined in danger.",
+    node: {
+      id: "danger",
+      type: "frame",
+      h: 48,
+      pad: [0, 14],
+      align: "center",
+      justify: "center",
+      radius: "{radius.sm}",
+      stroke: "{color.danger-line}",
+      w: "hug",
+      children: [
+        {
+          id: "danger-label",
+          type: "text",
+          text: "Remove",
+          font: "{type.button}",
+          color: "{color.danger}",
+        },
+      ],
+    },
+  },
+  "matter/field": {
+    note: "Matter text field; set invalid and stroke {color.danger} for an error state.",
+    node: {
+      id: "field",
+      type: "field",
+      h: 48,
+      w: "fill",
+      pad: [8, 10],
+      radius: "{radius.sm}",
+      stroke: "{color.border}",
+      fill: "{color.sunken}",
+      font: "{type.field}",
+      color: "{color.text}",
+      placeholder: "Pairing link",
+    },
+  },
+  "matter/dots": {
+    note: "Matter working dots (three 4 px dots).",
+    node: { id: "dots", type: "dots", size: 4, color: "{color.text-secondary}" },
+  },
+  "matter/progress": {
+    note: "Matter progress bar (3 px).",
+    node: {
+      id: "progress",
+      type: "progress",
+      w: "fill",
+      h: 3,
+      radius: 2,
+      fill: "{color.raised}",
+      color: "{color.accent}",
+      value: "40",
+    },
+  },
+  "matter/status-dot": {
+    note: "A 6 px status dot.",
+    node: { id: "status", type: "frame", w: 6, h: 6, radius: 999, fill: "{color.ok}" },
+  },
+  "matter/card": {
+    note: "Pressable two-line card (engine or permission choice).",
+    node: {
+      id: "card",
+      type: "frame",
+      dir: "row",
+      gap: 12,
+      pad: 14,
+      radius: 14,
+      stroke: "{color.border-subtle}",
+      fill: "{color.tint}",
+      children: [
+        { id: "card-icon", type: "icon", icon: "bot", size: 24, color: "{color.text-strong}" },
+        {
+          id: "card-text",
+          type: "frame",
+          gap: 4,
+          w: "fill",
+          children: [
+            {
+              id: "card-title",
+              type: "text",
+              text: "Title",
+              font: "{type.section}",
+              color: "{color.text-strong}",
+            },
+            {
+              id: "card-detail",
+              type: "text",
+              text: "Detail",
+              font: "{type.small}",
+              color: "{color.text-secondary}",
+            },
+          ],
+        },
+      ],
+    },
+  },
+};
+
+/** Logos other than Matter's are their owners' marks, so a design brings its own picture. */
+const iconBrands =
+  "Matter's glyphs are matter:* (matter:mark, matter:logo, matter:quarks, matter:gluon, matter:agent, matter:away, matter:waiting, matter:current, matter:theme, matter:linux, matter:mini-pc, matter:workstation). Others' logos (Claude, Codex…) aren't icons: add the SVG or PNG (op asset), draw it as an image layer.";
+
+export function kitAnswer(topic?: string, query?: string) {
+  switch (topic) {
+    case undefined:
+      return {
+        topics: {
+          fields: `layer types and fields (${Object.keys(fields).length})`,
+          ops: `edit op formats (${Object.keys(opsAnswer.ops).length}) with an example`,
+          icons: `search ${iconCount} icons with query`,
+          fonts: `${new Set(fonts.map((font) => font.family)).size} bundled font families`,
+          parts: `ready layers to copy (${Object.keys(parts).length})`,
+          components: "reusable frames: props, variants, slots, overrides; with an example",
+          starters: `token sets for new files (${starterNames.length})`,
+        },
+        limits,
+      };
+    case "fields": {
+      const full = fieldsAnswer();
+      if (!query?.trim()) return full;
+      const terms = query
+        .toLowerCase()
+        .split(/[\s,]+/)
+        .filter(Boolean);
+      const common = Object.fromEntries(
+        Object.entries(full.common).filter(([name, spec]) =>
+          terms.some(
+            (term) => name.toLowerCase().includes(term) || spec.toLowerCase().includes(term),
+          ),
+        ),
+      );
+      const byType = Object.fromEntries(
+        Object.entries(full.byType)
+          .map(([type, group]) => {
+            if (terms.some((term) => type.toLowerCase().includes(term))) return [type, group];
+            const filtered = Object.fromEntries(
+              Object.entries(group).filter(([name, spec]) =>
+                terms.some(
+                  (term) => name.toLowerCase().includes(term) || spec.toLowerCase().includes(term),
+                ),
+              ),
+            );
+            return [type, filtered];
+          })
+          .filter(([, group]) => Object.keys(group as Record<string, string>).length > 0),
+      );
+      return Object.keys(common).length || Object.keys(byType).length
+        ? { types: full.types, common, byType, notes: full.notes }
+        : full;
+    }
+    case "ops": {
+      if (!query?.trim()) return opsAnswer;
+      const terms = query
+        .toLowerCase()
+        .split(/[\s,]+/)
+        .filter(Boolean);
+      const matched = Object.fromEntries(
+        Object.entries(opsAnswer.ops).filter(([name]) =>
+          terms.some((term) => name.toLowerCase().includes(term)),
+        ),
+      );
+      return Object.keys(matched).length ? { notes: opsAnswer.notes, ops: matched } : opsAnswer;
+    }
+    case "components":
+      return componentsKit;
+    case "icons": {
+      if (!query)
+        return {
+          hint: "Give query, like arrow up, or comma-separated terms: search, settings, close.",
+          brands: iconBrands,
+        };
+      if (query.includes(",")) {
+        const { groups, omitted } = searchIconGroups(query, 8);
+        return {
+          icons: groups,
+          ...(omitted.length > 0 && {
+            omitted: `Only the first 16 terms ran; skipped: ${omitted.join(", ")}`,
+          }),
+          brands: iconBrands,
+        };
+      }
+      return { icons: searchIcons(query, 30), brands: iconBrands };
+    }
+    case "fonts":
+      return {
+        families: [
+          ...new Map(
+            fonts.map((font) => [
+              font.family,
+              `${font.category}, ${font.weight.join("–")}${fonts.some((f) => f.family === font.family && f.style === "italic") ? ", italic" : ""}`,
+            ]),
+          ).entries(),
+        ].map(([family, note]) => `${family} (${note})`),
+      };
+    case "parts":
+      return query && parts[query]
+        ? parts[query]
+        : {
+            parts: Object.fromEntries(
+              Object.entries(parts).map(([name, part]) => [name, part.note]),
+            ),
+            hint: "Give query with a part name to read its layers.",
+          };
+    case "starters":
+      return query && query in starters
+        ? starters[query as keyof typeof starters].tokens
+        : {
+            starters: Object.fromEntries(
+              starterNames.map((name) => [
+                name,
+                `${starters[name].label}: ${Object.keys(starters[name].tokens.set).length} tokens, light and dark`,
+              ]),
+            ),
+          };
+  }
+}
+
+export function screenOf(file: DesignFile, id: string) {
+  return screenById(file, id);
+}

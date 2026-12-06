@@ -1,0 +1,33 @@
+---
+name: screens
+description: Use when the person wants screens designed, mocked up or prototyped (an app, a website page, a flow, onboarding, empty, loading and error states, where each button leads), wants a design matched to a picture or a real app, wants to click through a flow, or attaches a Screens design. Use it instead of writing HTML mockups or drawing in another tool.
+---
+
+# Screens
+
+A design file holds pages of screens. Each screen is a tree of layers (`frame`, `text`, `icon`, `image`, `vector`, `field`, `progress`, `dots`, `instance`); states store only what differs. Tokens hold colours, type and sizes per mode (light, dark). Links move between screens and states on press, timer (`after`) or named `event`.
+
+## Order of calls
+
+1. `matter_screens_list`, or `matter_screens_create` (`title`, `start`: `neutral` | `matter` | `android` | `empty`). Starts with one blank `screen-1`.
+2. `matter_screens_kit` with no topic first; then fetch only the topic you need (`ops`, `fields`, `components`, `parts`, `icons`, `fonts`, `starters`), using `query` to filter.
+3. `matter_screens_outline`, then `matter_screens_read` for one screen or subtree before editing.
+4. `matter_screens_edit`: one checked batch per change (whole screens or subtrees at once; all or nothing).
+5. `matter_screens_look` before calling anything done: check `state: "all"` and `mode: "all"`, plus `against: true` when references are pinned (`boxes: true` shows offsets; `cursor` pages facts; `refNotes` marks moving areas). Fix measured and visual issues.
+6. `matter_screens_try` to check reachability, checks, contrast, touch targets and unlinked controls.
+7. `matter_screens_replay` to list or run recorded journeys.
+8. `matter_screens_feedback` for the person's notes (`picture` attaches a crop; use `resolve` after a direct edit, or `reply` with `fix: true` when you have a waiting proposal).
+9. `matter_screens_export` for a PNG/WebP still, a `.screens` file or a code packet from an accepted Version.
+10. `matter_screens_show` once to present the playable card (edit tools already show it).
+
+## Traps
+
+- Use tokens (`{color.text}`, `{type.title}`) over raw values so every mode stays right.
+- States store deltas: add a state with `state`, then send only the changes that name it.
+- Keep layer IDs stable; target existing IDs rather than rebuilding a screen for one tweak.
+- Project assets (`op asset`) take PNG, JPEG, WebP, GIF or safe SVG; reference pictures (`refs` by `state/mode`) take PNG, JPEG or WebP.
+- Multi-outcome presses use `label` (choices); external steps use `event` links.
+- Lists use `op data` samples + `repeat` frames + `{data.field}` placeholders; check `look` with `data: "long"`.
+- Repeated parts belong in components (`kit components`); responsive screens use `breakpoints` + `widths` + `set` with `at` (`look` with `width: "all"`).
+- Bulk changes: `outline` with `find`, then `op replace`. Version rollback: `outline` with `versions: true`, then `op restore` first in a batch.
+- Edits apply directly (Undo while open, Versions always); pass `option` or `boundary` to stage a proposal, or `base` to merge (conflicting edits wait as a proposal). Explain changes in plain words and never show raw IDs.

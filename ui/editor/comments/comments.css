@@ -1,0 +1,347 @@
+/* Notes: pins over a drawn screen, the Comments panel, and the words of a new note.
+   Pins keep their size at any zoom: --screens-zoom is the board's, 1 elsewhere. */
+.screens-pins {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+.screens-pins[data-commenting] {
+  pointer-events: auto;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+/* A pin's point sits on the spot it names; its number reads on the bubble. */
+.screens-pin {
+  all: unset;
+  box-sizing: border-box;
+  position: absolute;
+  display: grid;
+  place-items: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: 11px 11px 11px 2px;
+  transform-origin: 0 100%;
+  translate: 0 -100%;
+  scale: calc(1 / var(--screens-zoom, 1));
+  pointer-events: auto;
+  cursor: pointer;
+  font: 600 11px / 1 var(--matter-font);
+  font-variant-numeric: tabular-nums;
+  color: var(--matter-text-secondary);
+  background: var(--matter-raised);
+  box-shadow:
+    0 0 0 1px var(--matter-border),
+    var(--matter-shadow-small);
+  transition:
+    background-color var(--matter-motion-quick) var(--matter-ease-out),
+    box-shadow var(--matter-motion-quick) var(--matter-ease-out);
+}
+/* At a screen's right edge the pin leans back over the screen, its point on the corner. */
+.screens-pin[data-lean="in"] {
+  border-radius: 11px 11px 2px 11px;
+  transform-origin: 100% 100%;
+  translate: -100% -100%;
+}
+.screens-pin[data-open] {
+  color: var(--matter-on-accent);
+  background: var(--matter-accent);
+  box-shadow:
+    0 0 0 1.5px color-mix(in srgb, var(--matter-on-accent) 85%, transparent),
+    var(--matter-shadow-small);
+}
+.screens-pin[data-active] {
+  box-shadow:
+    0 0 0 1.5px var(--matter-window),
+    0 0 0 3.5px var(--matter-accent),
+    var(--matter-shadow-small);
+}
+.screens-pin:focus-visible {
+  box-shadow: 0 0 0 2px var(--matter-focus-ring);
+}
+
+/* What a note being written points at: a layer's edge, or a region's dashed box. */
+.screens-pin-target {
+  position: absolute;
+  pointer-events: none;
+  border-radius: 2px;
+  outline: calc(2px / var(--screens-zoom, 1)) solid var(--matter-accent);
+  background: color-mix(in srgb, var(--matter-accent) 10%, transparent);
+}
+.screens-pin-target[data-region] {
+  outline-style: dashed;
+}
+
+/* The Comments panel: on the window's ground, notes divided by one quiet line. */
+.screens-comments {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+.screens-comments-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 16px 8px;
+}
+.screens-comments-head > :first-child {
+  flex: 1;
+}
+.screens-comments-draft {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 4px 16px 12px;
+  padding: 12px;
+  border-radius: var(--matter-radius);
+  background: var(--matter-selection);
+  animation: screens-note-in var(--matter-motion-arrive) var(--matter-ease-out) both;
+}
+.screens-comments-draft-where {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--matter-text-secondary);
+  overflow-wrap: anywhere;
+}
+.screens-comments-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 0 16px;
+}
+.screens-note {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--matter-border-subtle);
+}
+.screens-note:first-child {
+  border-top: none;
+}
+.screens-note[data-active] {
+  background: var(--matter-selection);
+}
+.screens-note-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 24px;
+}
+.screens-note-dot {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: 10px 10px 10px 2px;
+  font: 600 10.5px / 1 var(--matter-font);
+  font-variant-numeric: tabular-nums;
+  color: var(--matter-on-accent);
+  background: var(--matter-accent);
+}
+.screens-note[data-resolved] .screens-note-dot {
+  color: var(--matter-text-secondary);
+  background: none;
+  box-shadow: 0 0 0 1px var(--matter-border);
+}
+.screens-note-where {
+  all: unset;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--matter-text-secondary);
+}
+button.screens-note-where {
+  cursor: pointer;
+}
+button.screens-note-where:hover {
+  color: var(--matter-text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+button.screens-note-where:focus-visible {
+  border-radius: 2px;
+  box-shadow: 0 0 0 2px var(--matter-focus-ring);
+}
+.screens-note-crop {
+  all: unset;
+  display: grid;
+  place-items: center;
+  max-height: 132px;
+  overflow: hidden;
+  border-radius: var(--matter-radius-small);
+  background: var(--matter-sunken);
+  box-shadow: inset 0 0 0 1px var(--matter-border-subtle);
+  cursor: pointer;
+}
+.screens-note-crop:disabled {
+  cursor: default;
+}
+.screens-note-crop:focus-visible {
+  box-shadow: 0 0 0 2px var(--matter-focus-ring);
+}
+.screens-note-crop img {
+  display: block;
+  max-width: 100%;
+  max-height: 132px;
+  object-fit: contain;
+}
+.screens-note[data-resolved] .screens-note-crop img {
+  opacity: 0.6;
+}
+.screens-note-words {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--matter-text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.screens-note[data-resolved] > .screens-note-words {
+  color: var(--matter-text-secondary);
+}
+.screens-note-by {
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--matter-text-faint);
+}
+.screens-note-replies {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 2px 0 0;
+  padding: 0 0 0 10px;
+  list-style: none;
+  border-left: 2px solid var(--matter-border-subtle);
+}
+.screens-note-replies li {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.screens-note-resolved {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: 12px;
+  color: var(--matter-text-secondary);
+}
+.screens-note-resolved svg {
+  color: var(--matter-ok);
+}
+.screens-note-acts {
+  display: flex;
+  gap: 4px;
+  margin: 0 -8px;
+}
+@keyframes screens-note-in {
+  from {
+    opacity: 0;
+    translate: 0 -4px;
+  }
+}
+
+/* The words of a note or a reply. */
+.screens-composer {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.screens-composer textarea {
+  min-height: 56px;
+  font-size: 13px;
+}
+.screens-composer-problem {
+  margin: 0;
+  font-size: 12px;
+  color: var(--matter-danger);
+}
+.screens-composer-acts {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+/* Comment on the board's dock: a quiet mark while notes wait. */
+.screens-dock-comment {
+  position: relative;
+}
+.screens-dock-comment[data-open-notes]::after {
+  content: "";
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--matter-accent);
+  box-shadow: 0 0 0 1.5px var(--matter-raised);
+}
+
+/* While playing: the note being written takes the way-on line's place. */
+.screens-player-note {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(440px, 100%);
+  padding: 4px 0 12px;
+  animation: screens-note-in var(--matter-motion-arrive) var(--matter-ease-out) both;
+}
+.screens-player-note-hint {
+  display: grid;
+  place-items: center;
+  /* The way-on line's room, so the device doesn't move as Comment turns on. */
+  min-height: 48px;
+  margin: 0;
+  padding: 0 0 8px;
+  font-size: 12.5px;
+  color: var(--matter-text-secondary);
+  text-align: center;
+}
+
+/* The card in chat: the note under the still, in the row's place. */
+.screens-card-note {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 2px 2px;
+  animation: screens-note-in var(--matter-motion-arrive) var(--matter-ease-out) both;
+}
+
+.screens-share-line {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--matter-text);
+}
+.screens-share-quiet {
+  color: var(--matter-text-secondary);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .screens-comments-draft,
+  .screens-player-note,
+  .screens-card-note {
+    animation: none;
+  }
+}
+
+/* Pointing at a spot never selects the design's words. */
+.screens-board:has(.screens-pins[data-commenting]),
+.screens-player:has(.screens-pins[data-commenting]),
+.screens-card-stage:has(.screens-pins[data-commenting]),
+.screens-review-stage,
+.screens-pins[data-commenting] {
+  -webkit-user-select: none;
+  user-select: none;
+}

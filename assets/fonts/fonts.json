@@ -1,0 +1,101 @@
+[
+  {
+    "family": "Instrument Sans",
+    "file": "instrument-sans.woff2",
+    "style": "normal",
+    "weight": [400, 700],
+    "category": "sans",
+    "source": "https://github.com/Instrument/instrument-sans",
+    "licence": "OFL-1.1"
+  },
+  {
+    "family": "Instrument Sans",
+    "file": "instrument-sans-italic.woff2",
+    "style": "italic",
+    "weight": [400, 700],
+    "category": "sans",
+    "source": "https://github.com/Instrument/instrument-sans",
+    "licence": "OFL-1.1"
+  },
+  {
+    "family": "Inter",
+    "file": "inter.woff2",
+    "style": "normal",
+    "weight": [100, 900],
+    "category": "sans",
+    "source": "https://github.com/rsms/inter",
+    "licence": "OFL-1.1"
+  },
+  {
+    "family": "Inter",
+    "file": "inter-italic.woff2",
+    "style": "italic",
+    "weight": [100, 900],
+    "category": "sans",
+    "source": "https://github.com/rsms/inter",
+    "licence": "OFL-1.1"
+  },
+  {
+    "family": "Roboto",
+    "file": "roboto.woff2",
+    "style": "normal",
+    "weight": [100, 900],
+    "category": "sans",
+    "source": "https://github.com/googlefonts/roboto-classic",
+    "licence": "OFL-1.1"
+  },
+  {
+    "family": "Roboto",
+    "file": "roboto-italic.woff2",
+    "style": "italic",
+    "weight": [100, 900],
+    "category": "sans",
+    "source": "https://github.com/googlefonts/roboto-classic",
+    "licence": "OFL-1.1"
+  },
+  {
+    "family": "JetBrains Mono",
+    "file": "jetbrains-mono.woff2",
+    "style": "normal",
+    "weight": [100, 800],
+    "category": "mono",
+    "source": "https://github.com/JetBrains/JetBrainsMono",
+    "licence": "OFL-1.1"
+  },
+  {
+    "family": "JetBrains Mono",
+    "file": "jetbrains-mono-italic.woff2",
+    "style": "italic",
+    "weight": [100, 800],
+    "category": "mono",
+    "source": "https://github.com/JetBrains/JetBrainsMono",
+    "licence": "OFL-1.1"
+  },
+  {
+    "family": "Fraunces",
+    "file": "fraunces.woff2",
+    "style": "normal",
+    "weight": [100, 900],
+    "category": "serif",
+    "source": "https://github.com/undercasetype/Fraunces",
+    "licence": "OFL-1.1"
+  },
+  {
+    "family": "Fraunces",
+    "file": "fraunces-italic.woff2",
+    "style": "italic",
+    "weight": [100, 900],
+    "category": "serif",
+    "source": "https://github.com/undercasetype/Fraunces",
+    "licence": "OFL-1.1"
+  },
+  {
+    "family": "Space Grotesk",
+    "file": "space-grotesk.woff2",
+    "style": "normal",
+    "weight": [300, 700],
+    "category": "sans",
+    "source": "https://github.com/floriankarsten/space-grotesk",
+    "licence": "OFL-1.1"
+  }
+]

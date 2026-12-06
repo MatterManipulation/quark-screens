@@ -1,0 +1,443 @@
+/* The file's tokens: quiet rows on the window ground, one hairline between groups, the
+   modes as columns that line up from the heads down through every group. */
+.screens-tok {
+  --tok-cell: 72px;
+  --tok-cols: minmax(0, 1fr) repeat(var(--tok-modes, 1), var(--tok-cell));
+}
+.screens-tok[data-dense] {
+  --tok-cell: 44px;
+}
+
+/* ━━ Head, search, modes ━━ */
+.screens-tok-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--insp-h);
+  padding: 12px 10px 6px 14px;
+}
+.screens-tok-title {
+  flex: 1;
+  margin: 0;
+  color: var(--matter-text-strong);
+  font: 600 13px / 1.4 var(--matter-font);
+}
+.screens-tok-search {
+  padding: 2px 14px 8px;
+}
+.screens-tok-modes {
+  display: grid;
+  grid-template-columns: var(--tok-cols);
+  align-items: center;
+  column-gap: 4px;
+  min-height: 24px;
+  padding: 0 14px 6px;
+}
+.screens-tok-modes-lead {
+  color: var(--matter-text-faint);
+  font-size: 11.5px;
+}
+.screens-tok-mode {
+  all: unset;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  height: 22px;
+  padding: 0 4px;
+  margin-left: -4px;
+  border-radius: var(--matter-radius-small);
+  color: var(--matter-text-secondary);
+  font-size: 11.5px;
+  cursor: pointer;
+  transition: background-color var(--matter-motion-quick) var(--matter-ease-out);
+}
+.screens-tok-mode:hover,
+.screens-tok-mode[aria-expanded="true"] {
+  background: var(--matter-hover);
+  color: var(--matter-text);
+}
+.screens-tok-mode:focus-visible {
+  box-shadow: var(--matter-focus-ring);
+}
+.screens-tok-mode-words {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* The mode the board shows: a small accent mark before its name. */
+.screens-tok-mode[data-shown] {
+  color: var(--matter-text-strong);
+  font-weight: 500;
+}
+.screens-tok-mode[data-shown]::before {
+  content: "";
+  flex: none;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--matter-accent);
+}
+
+/* ━━ Adding ━━ */
+.screens-tok-add {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0 14px 10px;
+  padding: 10px;
+  border: 1px solid var(--matter-border-subtle);
+  border-radius: var(--matter-radius);
+}
+.screens-tok-add-title {
+  color: var(--matter-text-strong);
+  font-weight: 600;
+}
+.screens-tok-add-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.screens-tok-add-row > * {
+  flex: 1;
+  min-width: 0;
+  height: var(--insp-h);
+  font-size: 12px;
+}
+.screens-tok-add-row > .screens-tok-add-value {
+  flex: 0.8;
+}
+.screens-tok-add-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 4px;
+}
+
+/* ━━ Groups ━━ */
+.screens-tok-group {
+  padding: 4px 14px 8px;
+  border-top: 1px solid var(--matter-border-subtle);
+}
+.screens-tok-group-head {
+  all: unset;
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: var(--tok-cols);
+  align-items: center;
+  column-gap: 4px;
+  width: calc(100% + 8px);
+  height: 28px;
+  margin-left: -4px;
+  padding: 0 4px;
+  border-radius: var(--matter-radius-small);
+  color: var(--matter-text-strong);
+  font: 600 12px / 1.4 var(--matter-font);
+  cursor: pointer;
+  transition: background-color var(--matter-motion-quick) var(--matter-ease-out);
+}
+.screens-tok-group-head:hover {
+  background: var(--matter-hover);
+}
+.screens-tok-group-head:focus-visible {
+  box-shadow: var(--matter-focus-ring);
+}
+.screens-tok-group-head > .screens-glyph {
+  flex: none;
+  color: var(--matter-text-faint);
+}
+.screens-tok-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* ━━ A token ━━ */
+.screens-tok-row {
+  display: grid;
+  grid-template-columns: var(--tok-cols);
+  align-items: center;
+  column-gap: 4px;
+  min-height: 28px;
+  border-radius: var(--matter-radius-small);
+}
+.screens-tok-name {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  height: 28px;
+}
+.screens-tok-name-words {
+  overflow: hidden;
+  min-width: 0;
+  color: var(--matter-text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* No layer uses it: quieter, said on hover and to assistive technology. */
+.screens-tok-name-words[data-unused] {
+  color: var(--matter-text-faint);
+}
+.screens-tok-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.screens-tok .screens-tok-more {
+  position: absolute;
+  top: 4px;
+  right: 0;
+  width: 20px;
+  height: 20px;
+  background: var(--matter-window);
+  opacity: 0;
+  transition: opacity var(--matter-motion-quick) var(--matter-ease-out);
+}
+.screens-tok-row:hover .screens-tok-more,
+.screens-tok-row:focus-within .screens-tok-more,
+.screens-tok .screens-tok-more[aria-expanded="true"] {
+  opacity: 1;
+}
+.screens-tok-rename.screens-tok-rename {
+  flex: 1;
+  min-width: 0;
+  height: 24px;
+  font-size: 12px;
+}
+.screens-tok-problem {
+  grid-column: 1 / -1;
+  margin: 2px 0 6px;
+  color: var(--matter-danger);
+  font-size: 12px;
+}
+.screens-tok-problem[data-wide] {
+  margin: 0 14px 8px;
+}
+.screens-tok-empty {
+  margin: 0;
+  padding: 12px 14px;
+  border-top: 1px solid var(--matter-border-subtle);
+  color: var(--matter-text-faint);
+}
+
+/* ━━ Values ━━ */
+.screens-tok-cell {
+  display: flex;
+  min-width: 0;
+}
+.screens-tok-row[data-shared] > .screens-tok-cell {
+  grid-column: 2 / -1;
+}
+.screens-tok-value {
+  all: unset;
+  /* The kit's menus hang from this anchor; `all` would drop it. */
+  anchor-name: --matter-menu;
+  box-sizing: border-box;
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 24px;
+  padding: 0 4px;
+  border-radius: var(--matter-radius-small);
+  color: var(--matter-text-secondary);
+  cursor: pointer;
+  transition: background-color var(--matter-motion-quick) var(--matter-ease-out);
+}
+.screens-tok-value:hover,
+.screens-tok-value[aria-expanded="true"] {
+  background: var(--matter-hover);
+  color: var(--matter-text);
+}
+.screens-tok-value:focus-visible {
+  box-shadow: var(--matter-focus-ring);
+}
+.screens-tok-words {
+  overflow: hidden;
+  min-width: 0;
+  font-size: 11.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.screens-tok-words[data-mono] {
+  font-family: var(--matter-font-mono);
+  font-size: 11px;
+}
+/* A value that points at another token: that token's name in a quiet chip, its colour
+   inside it. */
+.screens-tok-alias {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  overflow: hidden;
+  min-width: 0;
+  max-width: 100%;
+  padding: 1px 5px 1px 3px;
+  border: 1px solid var(--matter-border-subtle);
+  border-radius: var(--matter-radius-small);
+  color: var(--matter-text);
+  font: 11px / 1.3 var(--matter-font);
+  white-space: nowrap;
+}
+.screens-tok-alias-words {
+  overflow: hidden;
+  min-width: 0;
+  text-overflow: ellipsis;
+}
+.screens-tok-alias > .screens-swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+}
+.screens-tok-pop-note .screens-tok-alias {
+  vertical-align: middle;
+}
+/* Three modes or more: swatches alone, unless one value spans them all. */
+.screens-tok[data-dense] .screens-tok-row:not([data-shared]) .screens-tok-words,
+.screens-tok[data-dense] .screens-tok-row:not([data-shared]) .screens-tok-alias-words {
+  display: none;
+}
+.screens-tok .screens-tok-input {
+  width: 100%;
+  min-width: 0;
+  height: 24px;
+  padding: 0 6px;
+  border-color: transparent;
+  background: transparent;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+.screens-tok .screens-tok-input:hover {
+  border-color: var(--matter-border-subtle);
+}
+.screens-tok .screens-tok-input:focus {
+  border-color: var(--matter-border);
+  background: var(--matter-sunken);
+}
+.screens-tok .screens-tok-input[data-alias] {
+  color: var(--matter-accent);
+}
+.screens-tok .screens-tok-menu {
+  flex: 1;
+  min-width: 0;
+}
+
+/* ━━ Popover and picker ━━ */
+.screens-tok-pop.screens-tok-pop {
+  width: 248px;
+}
+/* The menu caps its height: every part keeps its own, and the list of colours gives way. */
+.screens-tok-pop > * {
+  flex: none;
+}
+.screens-tok-pop > .screens-color-list {
+  flex: 0 1 auto;
+  min-height: 0;
+  max-height: none;
+}
+.screens-tok-pop-views {
+  align-self: stretch;
+}
+.screens-tok-pop.screens-inspector {
+  --insp-label: 52px;
+  width: 272px;
+  padding-bottom: 8px;
+}
+.screens-tok-pop-title {
+  overflow: hidden;
+  margin: 0;
+  color: var(--matter-text-strong);
+  font: 600 12px / 1.4 var(--matter-font);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.screens-tok-pop-note {
+  margin: 0;
+  color: var(--matter-text-secondary);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.screens-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.screens-picker-field {
+  position: relative;
+  height: 128px;
+  border-radius: var(--matter-radius-small);
+  box-shadow: inset 0 0 0 1px var(--matter-glass-edge);
+  cursor: crosshair;
+  touch-action: none;
+}
+.screens-picker-strip {
+  position: relative;
+  height: 10px;
+  margin: 0 5px;
+  border-radius: var(--matter-radius-pill);
+  cursor: pointer;
+  touch-action: none;
+}
+.screens-picker-strip::before {
+  content: "";
+  position: absolute;
+  inset: 0 -5px;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px var(--matter-glass-edge);
+}
+.screens-picker-strip[data-alpha] {
+  background:
+    repeating-conic-gradient(var(--matter-border-subtle) 0% 25%, var(--matter-window) 0% 50%) 0 0 /
+    8px 8px;
+}
+.screens-picker-paint {
+  position: absolute;
+  inset: 0 -5px;
+  border-radius: inherit;
+}
+.screens-picker-field:focus-visible,
+.screens-picker-strip:focus-visible {
+  outline: none;
+  box-shadow: var(--matter-focus-ring);
+}
+.screens-picker-knob {
+  position: absolute;
+  top: 50%;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  box-shadow:
+    0 0 0 2px var(--matter-window),
+    0 0 0 3px var(--matter-glass-edge),
+    var(--matter-shadow-small);
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .screens-tok-mode,
+  .screens-tok-group-head,
+  .screens-tok-value,
+  .screens-tok .screens-tok-more {
+    transition: none;
+  }
+}
+
+.screens-tok-group-title {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.screens-tok-group-mode {
+  color: var(--matter-text-faint);
+  font-weight: 400;
+  font-size: 11.5px;
+}

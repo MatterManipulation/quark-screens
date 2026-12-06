@@ -1,0 +1,204 @@
+/* Journeys in Try it: an end panel on the window ground, one quiet line at its side. */
+.screens-player[data-journeys] {
+  padding-right: calc(var(--screens-journeys-w) + 16px);
+}
+.screens-player {
+  --screens-journeys-w: 288px;
+}
+.screens-journeys {
+  position: absolute;
+  /* Below the window's lead act (Stop), which stays at the stage's top right. */
+  top: 48px;
+  right: 0;
+  bottom: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  width: var(--screens-journeys-w);
+  border-left: 1px solid var(--matter-border-subtle);
+  animation: screens-journeys-in var(--matter-motion-arrive) var(--matter-ease-out) both;
+}
+@keyframes screens-journeys-in {
+  from {
+    opacity: 0;
+    translate: 8px 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .screens-journeys {
+    animation: none;
+  }
+}
+.screens-journeys-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 44px;
+  padding: 8px 8px 4px 12px;
+}
+.screens-journeys-title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--matter-text-strong);
+}
+.screens-journeys-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 1;
+  min-height: 0;
+  padding: 0 8px 12px;
+  overflow-y: auto;
+}
+.screens-journeys-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.screens-journeys-pick {
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 1px;
+  min-height: 40px;
+}
+.screens-journeys-pick .screens-row-title {
+  max-width: 100%;
+  font-weight: 500;
+  color: var(--matter-text);
+}
+.screens-row-meta[data-tone="fail"],
+.screens-journeys-status[data-tone="fail"] {
+  color: var(--matter-danger);
+}
+.screens-journeys-status[data-tone="ok"] {
+  color: var(--matter-ok);
+}
+.screens-journeys-foot {
+  display: flex;
+  justify-content: flex-start;
+  padding: 4px 4px 0;
+}
+
+/* Recording: a still red mark, never a pulse. */
+.screens-journeys-dot {
+  display: inline-block;
+  flex-shrink: 0;
+  width: 8px;
+  height: 8px;
+  border-radius: var(--matter-radius-pill);
+  background: var(--matter-danger);
+}
+.screens-journeys-recording {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 8px 10px;
+  border-bottom: 1px solid var(--matter-border-subtle);
+}
+.screens-journeys-said,
+.screens-journeys-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 0 4px;
+  font-size: 12.5px;
+  color: var(--matter-text-secondary);
+}
+.screens-player-record[data-recording] {
+  color: var(--matter-text);
+}
+
+/* A journey's steps: a mark, the words, and under a failed one what it met instead. */
+.screens-journeys-steps {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.screens-journeys-step {
+  display: grid;
+  grid-template-columns: 16px 1fr;
+  align-items: baseline;
+  column-gap: 6px;
+  padding: 4px 4px;
+  border-radius: var(--matter-radius-small);
+  font-size: 12.5px;
+  color: var(--matter-text-secondary);
+}
+.screens-journeys-recording .screens-journeys-step {
+  grid-template-columns: 1fr;
+  /* In line with the words after the red mark. */
+  padding: 2px 4px 2px 20px;
+  color: var(--matter-text-faint);
+}
+.screens-journeys-recording .screens-journeys-step:last-child {
+  color: var(--matter-text-secondary);
+}
+.screens-journeys-mark {
+  align-self: center;
+  color: var(--matter-text-faint);
+}
+.screens-journeys-words {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.screens-journeys-step[data-mark="done"] .screens-journeys-mark {
+  color: var(--matter-ok);
+}
+.screens-journeys-step[data-mark="next"] {
+  color: var(--matter-text-faint);
+}
+.screens-journeys-step[data-mark="now"] {
+  background: var(--matter-selection);
+  color: var(--matter-text);
+}
+.screens-journeys-step[data-mark="now"] .screens-journeys-mark {
+  color: var(--matter-accent);
+}
+.screens-journeys-step[data-mark="fail"] {
+  background: color-mix(in srgb, var(--matter-danger) 10%, transparent);
+  color: var(--matter-text);
+}
+.screens-journeys-step[data-mark="fail"] .screens-journeys-mark {
+  color: var(--matter-danger);
+}
+.screens-journeys-why {
+  grid-column: 2;
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: var(--matter-text-secondary);
+}
+
+/* The layer a playing journey presses next, and the one it couldn't. */
+.screens-player-art [data-pointing] {
+  outline: 2px solid var(--matter-accent);
+  outline-offset: 2px;
+}
+.screens-player-art [data-pointing="fail"] {
+  outline-color: var(--matter-danger);
+}
+
+/* Narrow: the panel lies over the player as a sheet. */
+@container (width < 720px) {
+  .screens-player[data-journeys] {
+    padding-right: 16px;
+  }
+  .screens-journeys {
+    left: 0;
+    width: auto;
+    border-left: 0;
+    background: var(--matter-window);
+  }
+}

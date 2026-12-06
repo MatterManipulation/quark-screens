@@ -1,0 +1,106 @@
+// Contrast from the model alone: each text layer's colour against the fills behind it, per
+// mode, through the same token resolver the renderer uses. A gradient or picture behind the
+// words makes the ground unknown, and that text is left to `look`.
+import { contrast, neededContrast, over, parseColour, type Rgb } from "./colour.js";
+import { artDefaults } from "./style.js";
+import { makeResolver, type Resolver, tokenPath } from "./tokens.js";
+import type { Node, Tokens } from "./types.js";
+
+export type ContrastIssue = {
+  readonly layer: string;
+  readonly ratio: number;
+  readonly needs: number;
+};
+
+const white: Rgb = [255, 255, 255];
+
+/** A layer drawn as switched off: faded, or painted with a token named for it. */
+export const isDisabled = (node: Node): boolean =>
+  (typeof node.opacity === "number" && node.opacity <= 0.5) ||
+  [node.fill, node.stroke, node.color].some(
+    (value) => typeof value === "string" && /disabled/i.test(tokenPath(value) ?? ""),
+  );
+
+/** The ground a layer's own fill makes over what is behind it; undefined when unknown. */
+function groundOf(node: Node, behind: Rgb | undefined, resolve: Resolver): Rgb | undefined {
+  const fill = resolve.value(node.fill);
+  if (fill === undefined) return behind;
+  if (typeof fill !== "string") return undefined;
+  const rgba = parseColour(fill);
+  if (!rgba) return undefined;
+  if (rgba[3] >= 1) return [rgba[0], rgba[1], rgba[2]];
+  return behind && over(rgba, behind);
+}
+
+function textContrast(node: Node, ground: Rgb, resolve: Resolver): ContrastIssue | undefined {
+  const color = resolve.value(node.color) ?? artDefaults.color;
+  const rgba = typeof color === "string" ? parseColour(color) : undefined;
+  if (!rgba || rgba[3] <= 0.5) return undefined;
+  const type = resolve.typography(node.font);
+  const size = Number(resolve.value(node.size) ?? type?.size ?? artDefaults.size);
+  const weight = Number(resolve.value(node.weight) ?? type?.weight ?? 400);
+  const ratio = contrast(over(rgba, ground), ground);
+  const needs = neededContrast(size, weight);
+  return ratio < needs ? { layer: node.id, ratio: Math.round(ratio * 10) / 10, needs } : undefined;
+}
+
+/** Every visible text layer whose words fall below WCAG AA against their ground. */
+export function contrastIssues(tree: Node, tokens: Tokens, mode: string): ContrastIssue[] {
+  const resolve = makeResolver(tokens, mode);
+  const issues: ContrastIssue[] = [];
+  const screenGround = groundOf(tree, white, resolve);
+  // A disabled control's words are exempt from the contrast rule (WCAG 1.4.3).
+  const walk = (node: Node, behind: Rgb | undefined, off = false) => {
+    if (node.hidden === true) return;
+    if (node.type === "image") return;
+    const disabled = off || isDisabled(node);
+    let ground: Rgb | undefined;
+    if (typeof node.overlay === "string") {
+      // An overlay lies on its scrim over the whole screen, not on its parent.
+      const scrim = resolve.value(node.scrim);
+      const rgba = typeof scrim === "string" ? parseColour(scrim) : undefined;
+      ground =
+        scrim === undefined ? screenGround : rgba && screenGround && over(rgba, screenGround);
+    } else ground = groundOf(node, behind, resolve);
+    if (
+      !disabled &&
+      node.type === "text" &&
+      ground &&
+      typeof node.text === "string" &&
+      node.text.trim()
+    ) {
+      const issue = textContrast(node, ground, resolve);
+      if (issue) issues.push(issue);
+    }
+    for (const child of node.children ?? []) walk(child, ground, disabled);
+  };
+  walk(tree, white);
+  return issues;
+}
+
+/** The lowest contrast of the words in a layer (itself or inside it); undefined if none can be told. */
+export function layerContrast(
+  tree: Node,
+  layer: string,
+  tokens: Tokens,
+  mode: string,
+): number | undefined {
+  const resolve = makeResolver(tokens, mode);
+  let lowest: number | undefined;
+  const walk = (node: Node, behind: Rgb | undefined, inside: boolean) => {
+    if (node.hidden === true || node.type === "image") return;
+    const ground = groundOf(node, behind, resolve);
+    const within = inside || node.id === layer;
+    if (within && node.type === "text" && ground && typeof node.text === "string") {
+      const color = resolve.value(node.color) ?? artDefaults.color;
+      const rgba = typeof color === "string" ? parseColour(color) : undefined;
+      if (rgba) {
+        const ratio = contrast(over(rgba, ground), ground);
+        lowest = lowest === undefined ? ratio : Math.min(lowest, ratio);
+      }
+    }
+    for (const child of node.children ?? []) walk(child, ground, within);
+  };
+  walk(tree, white, false);
+  return lowest === undefined ? undefined : Math.round(lowest * 10) / 10;
+}

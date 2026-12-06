@@ -1,0 +1,192 @@
+// The reference index: which layers use a token, a component, a picture or some words,
+// across screens, their states and the components themselves. A state counts only where
+// it differs from Default, so one headline shared by twelve states is one use.
+import { assetNames } from "./asset-names.js";
+import { pictureIds } from "./picture-modes.js";
+import { applyDelta, findNode, stateTree } from "./states.js";
+import type { Component, DesignFile, Node } from "./types.js";
+
+export type FindKind = "token" | "component" | "picture" | "text";
+export type Query = { readonly kind: FindKind; readonly key: string };
+
+export type Use = {
+  readonly screen?: string;
+  readonly state?: string;
+  readonly component?: string;
+  readonly variant?: string;
+  readonly layer: string;
+  /** Where in the layer: "fill", "text", "at.desk.pad", "over.label.color", "props.title". */
+  readonly field: string;
+  readonly text?: string;
+};
+
+/** Fields whose words a text search reads and a replace may change. */
+export const wordFields: ReadonlySet<string> = new Set(["text", "placeholder", "label"]);
+const tokenRef = /^\{([^{}]+)\}$/;
+
+/** What a search string means: `{token}`, a component or picture ID, else words. */
+export function classify(file: DesignFile, query: string): Query {
+  const token = tokenRef.exec(query.trim())?.[1];
+  if (token) return { kind: "token", key: token };
+  if (file.components && Object.hasOwn(file.components, query))
+    return { kind: "component", key: query };
+  if (file.assets && Object.hasOwn(file.assets, query)) return { kind: "picture", key: query };
+  // A picture's chosen ID stands for its stored one, as it does in `edit`.
+  const stored = assetNames(file, []).get(query);
+  if (stored !== undefined) return { kind: "picture", key: stored };
+  return { kind: "text", key: query };
+}
+
+const record = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+/** Text props of an instance's component: the props whose values are words. */
+function textProps(file: DesignFile, node: Node): ReadonlySet<string> {
+  const component = node.type === "instance" ? file.components?.[String(node.of)] : undefined;
+  return new Set(
+    Object.entries(component?.props ?? {})
+      .filter(([, prop]) => prop.kind === "text")
+      .map(([name]) => name),
+  );
+}
+
+type Hit = { readonly field: string; readonly value: string };
+
+/** Each place a layer's own fields match: its fields, its width changes and its overrides. */
+export function layerHits(file: DesignFile, node: Node, query: Query): readonly Hit[] {
+  const hits: Hit[] = [];
+  const needle = query.key.toLowerCase();
+  const scan = (fields: Record<string, unknown>, path: string) => {
+    for (const [key, value] of Object.entries(fields)) {
+      if (key === "id" || key === "type" || key === "children") continue;
+      const field = `${path}${key}`;
+      if ((key === "at" || key === "over") && record(value)) {
+        for (const [name, inner] of Object.entries(value))
+          if (record(inner)) scan(inner, `${field}.${name}.`);
+        continue;
+      }
+      if (key === "props" && record(value)) {
+        if (query.kind !== "text") continue;
+        const props = textProps(file, node);
+        for (const [name, prop] of Object.entries(value))
+          if (typeof prop === "string" && props.has(name) && prop.toLowerCase().includes(needle))
+            hits.push({ field: `props.${name}`, value: prop });
+        continue;
+      }
+      if (query.kind === "text") {
+        if (
+          wordFields.has(key) &&
+          typeof value === "string" &&
+          value.toLowerCase().includes(needle)
+        )
+          hits.push({ field, value });
+      } else if (query.kind === "token") {
+        const text =
+          typeof value === "string"
+            ? value
+            : Array.isArray(value)
+              ? value
+                  .map((item) => (typeof item === "object" ? JSON.stringify(item) : item))
+                  .join(" ")
+              : "";
+        if (text.includes(`{${query.key}}`)) hits.push({ field, value: text });
+      } else if (query.kind === "picture") {
+        if (key === "src" && pictureIds(value).includes(query.key))
+          hits.push({ field, value: query.key });
+      } else if (key === "of" && value === query.key && node.type === "instance")
+        hits.push({ field, value: query.key });
+    }
+  };
+  scan(node as Record<string, unknown>, "");
+  return hits;
+}
+
+type Place = Omit<Use, "layer" | "field" | "text">;
+
+/** Uses in `tree`; with `base`, only where the layer's matched field differs from it there. */
+function treeUses(
+  file: DesignFile,
+  tree: Node,
+  query: Query,
+  place: Place,
+  into: Use[],
+  base?: Node,
+) {
+  const visit = (node: Node) => {
+    const before = base ? findNode(base, node.id) : undefined;
+    const old = before
+      ? new Map(layerHits(file, before, query).map((h) => [h.field, h.value]))
+      : undefined;
+    for (const hit of layerHits(file, node, query)) {
+      if (old?.get(hit.field) === hit.value) continue;
+      into.push({
+        ...place,
+        layer: node.id,
+        field: hit.field,
+        ...(query.kind === "text" && { text: hit.value.slice(0, 80) }),
+      });
+    }
+    for (const child of node.children ?? []) visit(child);
+  };
+  visit(tree);
+}
+
+function componentUses(
+  file: DesignFile,
+  id: string,
+  component: Component,
+  query: Query,
+  into: Use[],
+) {
+  treeUses(file, component.root, query, { component: id }, into);
+  for (const [name, prop] of Object.entries(component.props ?? {})) {
+    if (
+      prop.kind === "text" &&
+      query.kind === "text" &&
+      prop.default.toLowerCase().includes(query.key.toLowerCase())
+    )
+      into.push({
+        component: id,
+        layer: prop.layer,
+        field: `props.${name}`,
+        text: prop.default.slice(0, 80),
+      });
+    if (prop.kind !== "variant") continue;
+    for (const [option, delta] of Object.entries(prop.deltas ?? {}))
+      treeUses(
+        file,
+        applyDelta(component.root, delta),
+        query,
+        { component: id, variant: option },
+        into,
+        component.root,
+      );
+  }
+}
+
+export type Scope = { readonly page?: string; readonly screen?: string };
+
+/** Every use of `query` in scope; the whole file also searches its components. */
+export function findUses(file: DesignFile, query: Query, scope: Scope = {}): readonly Use[] {
+  const uses: Use[] = [];
+  const pages = file.pages.filter((page) => scope.page === undefined || page.id === scope.page);
+  const screens = pages
+    .flatMap((page) => page.screens)
+    .filter((screen) => scope.screen === undefined || screen.id === scope.screen);
+  for (const screen of screens) {
+    treeUses(file, screen.root, query, { screen: screen.id }, uses);
+    for (const state of screen.states ?? [])
+      treeUses(
+        file,
+        stateTree(screen, state.id),
+        query,
+        { screen: screen.id, state: state.id },
+        uses,
+        screen.root,
+      );
+  }
+  if (scope.page === undefined && scope.screen === undefined)
+    for (const [id, component] of Object.entries(file.components ?? {}))
+      componentUses(file, id, component, query, uses);
+  return uses;
+}

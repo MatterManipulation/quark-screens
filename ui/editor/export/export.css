@@ -1,0 +1,145 @@
+/* Export…: the still beside its choices, or the packet's Version and what it holds. */
+.screens-export {
+  gap: 16px;
+  overflow: hidden;
+}
+.screens-export-head,
+.screens-export-from,
+.screens-export .screens-dialog-actions {
+  flex: none;
+}
+.screens-export-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.screens-export-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.screens-export-still {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 15rem);
+  gap: 20px;
+  align-items: start;
+}
+.screens-export-preview {
+  display: flex;
+  height: 22rem;
+  padding: 12px;
+  border-radius: var(--matter-radius);
+  background: var(--matter-sunken);
+  box-shadow: inset 0 0 0 1px var(--matter-border-subtle);
+}
+.screens-export-preview > * {
+  flex: 1;
+  min-width: 0;
+}
+
+.screens-export-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.screens-export-row {
+  display: grid;
+  grid-template-columns: 4rem minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+}
+.screens-export-label {
+  color: var(--matter-text-secondary);
+  font-size: 12px;
+}
+.screens-export-size {
+  margin: 2px 0 0 calc(4rem + 10px);
+  color: var(--matter-text-secondary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.screens-export-packet {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.screens-export-from {
+  grid-template-columns: 4rem minmax(0, 22rem);
+}
+.screens-export-inside {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 8px 16px;
+  margin: 0;
+  padding: 14px 16px;
+  list-style: none;
+  border-radius: var(--matter-radius);
+  background: var(--matter-sunken);
+  box-shadow: inset 0 0 0 1px var(--matter-border-subtle);
+}
+.screens-export-inside li {
+  display: contents;
+}
+.screens-export-name {
+  font-family: var(--matter-font-mono);
+  font-size: 12px;
+}
+.screens-export-holds {
+  color: var(--matter-text-secondary);
+  font-size: 12.5px;
+}
+
+.screens-export-saved {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12.5px;
+}
+.screens-export-path {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* A phone upright: the preview small above the form, so every field and the acts show. */
+@media (max-width: 640px) {
+  .screens-export-still {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+  .screens-export-preview {
+    height: 9rem;
+    padding: 8px;
+  }
+}
+/* A phone on its side: the preview small beside the form, the fields in two columns. */
+@media (max-height: 480px) {
+  .screens-export.screens-export {
+    gap: 8px;
+    max-width: min(720px, calc(100% - 32px));
+  }
+  .screens-export-still {
+    grid-template-columns: 6rem minmax(0, 1fr);
+    gap: 12px;
+  }
+  .screens-export-preview {
+    height: 8rem;
+    padding: 6px;
+  }
+  .screens-export-fields {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px 14px;
+  }
+  .screens-export-size {
+    align-self: center;
+    margin: 0;
+  }
+}

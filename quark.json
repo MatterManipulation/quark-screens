@@ -1,0 +1,54 @@
+{
+  "id": "screens",
+  "title": "Screens",
+  "version": "0.2.0",
+  "kit": "2026.11.30.14",
+  "description": "Design any app's screens with your agent: real layout, tokens, states and flows you can play.",
+  "guides": [
+    {
+      "title": "Design a flow with your agent",
+      "body": "Ask Matter in chat to design a screen or flow in any visual style, or attach a reference picture to match. Edits land right on the board with Undo while open and automatic Versions always; ask for two directions to compare options side by side."
+    },
+    {
+      "title": "Edit directly on the board",
+      "body": "Click any layer to drag, resize, rotate, nudge or double-click text to edit in place. With nothing selected, the right panel shows the file's Brief, project Assets (PNG, JPEG, WebP, GIF and SVG), and light/dark Tokens."
+    },
+    {
+      "title": "Play flows and leave notes",
+      "body": "Press **Try it** to click through buttons, timed steps and events at real device size. Pin notes on a layer, a region or a played step — on the board, in chat, or from a shared phone review — and ask your agent to fix them."
+    },
+    {
+      "title": "Export stills, archives or code",
+      "body": "Open **Versions** to preview or restore any saved point, or export a PNG/WebP still, a portable `.screens` archive, or a React + CSS + Android/iOS token code packet with Playwright journey tests."
+    }
+  ],
+  "window": {
+    "width": 1080,
+    "height": 760
+  },
+  "files": [
+    "assets/fonts/instrument-sans.woff2",
+    "assets/fonts/instrument-sans-italic.woff2",
+    "assets/fonts/inter.woff2",
+    "assets/fonts/inter-italic.woff2",
+    "assets/fonts/roboto.woff2",
+    "assets/fonts/roboto-italic.woff2",
+    "assets/fonts/jetbrains-mono.woff2",
+    "assets/fonts/jetbrains-mono-italic.woff2",
+    "assets/fonts/fraunces.woff2",
+    "assets/fonts/fraunces-italic.woff2",
+    "assets/fonts/space-grotesk.woff2",
+    "assets/fonts/fraunces-OFL.txt",
+    "assets/fonts/instrument-sans-OFL.txt",
+    "assets/fonts/inter-OFL.txt",
+    "assets/fonts/jetbrains-mono-OFL.txt",
+    "assets/fonts/roboto-OFL.txt",
+    "assets/fonts/space-grotesk-OFL.txt"
+  ],
+  "permissions": [
+    {
+      "id": "export",
+      "title": "Export design files"
+    }
+  ]
+}

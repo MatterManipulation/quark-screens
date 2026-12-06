@@ -1,0 +1,767 @@
+import { defineCommands, defineService } from "@matter/sdk";
+import * as Schema from "effect/Schema";
+import { views } from "../ui/views.js";
+import {
+  AssetRefused,
+  ComponentGone,
+  CopyGone,
+  EditRejected,
+  ExportFailed,
+  ExportRefused,
+  FileChanged,
+  FileGone,
+  ImportRefused,
+  JourneyGone,
+  LayerGone,
+  NoteGone,
+  NoteNotYours,
+  OptionGone,
+  PictureFailed,
+  ProposalChanged,
+  ProposalClashes,
+  ProposalGone,
+  ScreenGone,
+  StateGone,
+  StoreFailed,
+  VersionGone,
+  WidthGone,
+} from "./service-errors.js";
+
+export {
+  AssetRefused,
+  ComponentGone,
+  CopyGone,
+  EditRejected,
+  ExportFailed,
+  ExportRefused,
+  FileChanged,
+  FileGone,
+  ImportRefused,
+  JourneyGone,
+  LayerGone,
+  NoteGone,
+  NoteNotYours,
+  OptionGone,
+  PictureFailed,
+  ProposalChanged,
+  ProposalClashes,
+  ProposalGone,
+  ScreenGone,
+  StateGone,
+  StoreFailed,
+  VersionGone,
+  WidthGone,
+};
+
+const id = Schema.String.check(Schema.isMinCodePoints(1), Schema.isMaxCodePoints(64));
+const title = Schema.String.check(Schema.isMinCodePoints(1), Schema.isMaxCodePoints(120));
+const note = Schema.String.check(Schema.isMinCodePoints(1), Schema.isMaxCodePoints(200));
+const rev = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1));
+const cursor = Schema.optionalKey(
+  Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)).annotate({
+    description: "Next page from the last answer.",
+  }),
+);
+const fileRef = id.annotate({ description: "File ID or exact title." });
+const optional = Schema.optionalKey;
+const exportPath = Schema.String.check(Schema.isMinCodePoints(1), Schema.isMaxCodePoints(4096));
+const stillScale = Schema.Literals([1, 2]);
+const stillFormat = Schema.Literals(["png", "webp"]);
+
+export const starterChoice = Schema.Literals(["neutral", "matter", "android", "empty"]);
+
+const FileSummary = Schema.Struct({
+  id,
+  title,
+  updated: Schema.Finite,
+  screens: Schema.Int,
+  pages: Schema.Int,
+  rev,
+  archived: optional(Schema.Literal(true)),
+  proposal: optional(Schema.Literal(true)),
+  /** Where its first screen's picture would come from, for the library. */
+  cover: optional(Schema.String),
+});
+export type FileSummary = typeof FileSummary.Type;
+
+/** A file in Deleted: kept until restored or deleted for good. */
+const DeletedSummary = Schema.Struct({ id, title, deleted: Schema.Finite, screens: Schema.Int });
+export type DeletedSummary = typeof DeletedSummary.Type;
+
+const SafetyCopy = Schema.Struct({
+  name: Schema.String,
+  at: Schema.Finite,
+  reason: Schema.Literals(["timer", "update", "delete", "import", "cleanup"]),
+  /** The file the act was about. */
+  about: optional(Schema.String),
+  files: Schema.Array(
+    Schema.Struct({ id: Schema.String, title: Schema.String, deleted: optional(Schema.Finite) }),
+  ),
+});
+export type SafetyCopy = typeof SafetyCopy.Type;
+
+const Author = Schema.Struct({
+  kind: Schema.Literals(["person", "matter", "quark", "outside"]),
+  id: optional(Schema.String),
+  name: Schema.String,
+});
+
+/** One keepable piece of a proposal (src/model/partial.ts), for Compare's checklist. */
+const PartWire = Schema.Struct({
+  id: Schema.String,
+  kind: Schema.Literals(["screen", "token", "component", "link", "picture", "page", "other"]),
+  name: Schema.String,
+  change: Schema.Literals(["added", "changed", "removed"]),
+  needs: Schema.Array(Schema.String),
+});
+export type PartWire = typeof PartWire.Type;
+const partIds = Schema.Array(Schema.String.check(Schema.isMaxCodePoints(2000))).check(
+  Schema.isMaxLength(4000),
+);
+
+export const ProposalWire = Schema.Struct({
+  id,
+  base: rev,
+  /** The proposal's own revision: Keep names it, so later agent edits aren't kept unseen. */
+  rev,
+  by: Author,
+  note: Schema.String,
+  at: Schema.Finite,
+  /** One unnamed change, or the agent's named options on the same base. */
+  options: Schema.Array(
+    Schema.Struct({
+      /** Empty for a change without options. */
+      name: Schema.String,
+      /** The proposed design as JSON text (states carry plain values). */
+      doc: Schema.String,
+      /**
+       * What Keep would make of it: the proposal merged over the file as it is now, when the
+       * person changed the file since the agent's base. Compare draws this side.
+       */
+      merged: optional(Schema.String),
+      /** Screens it changes, by ID, for Compare. */
+      screens: Schema.Array(Schema.String),
+      tokens: Schema.Int,
+      /** Layers, screens, components or tokens it promised to leave as they are. */
+      boundary: optional(Schema.Array(Schema.String)),
+      /** What it changes, part by part, for a partial Keep. */
+      parts: optional(Schema.Array(PartWire)),
+    }),
+  ),
+});
+export type ProposalWire = typeof ProposalWire.Type;
+export type OptionWire = ProposalWire["options"][number];
+
+export const OpenFile = Schema.Struct({
+  id,
+  title,
+  rev,
+  /** The design as JSON text (states carry plain values). */
+  doc: Schema.String,
+  touched: Schema.Boolean,
+  proposals: Schema.Array(ProposalWire),
+  /** What made this revision, when it was a Keep, restore or agent edit: Undo names it. */
+  last: optional(
+    Schema.Struct({
+      rev,
+      kind: Schema.Literals(["keep", "restore", "agent"]),
+      /** Whose change was kept, or who restored. */
+      by: Schema.String,
+      /** The kept proposal, whose notes Undo reopens. */
+      proposal: optional(Schema.String),
+      /** The Version restored. */
+      version: optional(rev),
+    }),
+  ),
+});
+export type OpenFile = typeof OpenFile.Type;
+
+export const VersionWire = Schema.Struct({
+  rev,
+  at: Schema.Finite,
+  note: Schema.String,
+  kind: Schema.Literals(["create", "person", "agent", "keep", "restore"]),
+  by: Schema.NullOr(Author),
+});
+
+export const Library = defineService("library", {
+  files: Schema.Struct({
+    files: Schema.Array(FileSummary),
+    assets: Schema.String,
+    trash: Schema.Array(DeletedSummary),
+  }),
+  file: { input: { file: id }, state: Schema.NullOr(OpenFile) },
+  open: { input: { file: id }, output: OpenFile, errors: [FileGone] },
+  save: {
+    input: { file: id, base: rev, doc: Schema.Json, note: optional(note) },
+    output: Schema.Struct({ rev }),
+    errors: [FileGone, FileChanged, EditRejected, StoreFailed],
+  },
+  rename: { input: { file: id, title }, errors: [FileGone, StoreFailed] },
+  copy: { input: { file: id }, output: Schema.Struct({ id }), errors: [FileGone, StoreFailed] },
+  archive: { input: { file: id, archived: Schema.Boolean }, errors: [FileGone, StoreFailed] },
+  /** Moves a file to Deleted; `restoreFile` brings it back. */
+  remove: { input: { file: id }, errors: [FileGone, StoreFailed] },
+  restoreFile: { input: { file: id }, errors: [FileGone, StoreFailed] },
+  /** Deletes a file in Deleted for good, after a safety copy; the window asks first. */
+  purge: { input: { file: id }, errors: [FileGone, StoreFailed], timeout: "1 minute" },
+  /** Save a copy…: the file whole as a .screens archive, where the person chose. */
+  exportFile: {
+    input: { file: id, path: exportPath },
+    output: Schema.Struct({ path: Schema.String, bytes: Schema.Int }),
+    errors: [FileGone, ExportRefused, ExportFailed, StoreFailed],
+    timeout: "2 minutes",
+  },
+  /** Open a copy…: a .screens archive the person picked, as a new file. */
+  importFile: {
+    input: { path: exportPath },
+    output: Schema.Struct({ id, title }),
+    errors: [ImportRefused, StoreFailed],
+    timeout: "2 minutes",
+  },
+  safetyCopies: {
+    output: Schema.Struct({ copies: Schema.Array(SafetyCopy) }),
+    errors: [StoreFailed],
+  },
+  /** Brings one file back out of a safety copy, as a new file. */
+  restoreCopy: {
+    input: { copy: Schema.String.check(Schema.isMaxCodePoints(120)), file: id },
+    output: Schema.Struct({ id, title }),
+    errors: [CopyGone, ImportRefused, StoreFailed],
+    timeout: "2 minutes",
+  },
+  versions: {
+    input: { file: id, offset: Schema.Int },
+    output: Schema.Struct({ versions: Schema.Array(VersionWire), more: Schema.Boolean }),
+    errors: [FileGone],
+  },
+  version: { input: { file: id, rev }, output: Schema.Json, errors: [FileGone, VersionGone] },
+  restore: {
+    input: { file: id, rev, base: rev },
+    output: Schema.Struct({ rev }),
+    errors: [FileGone, VersionGone, FileChanged, StoreFailed],
+  },
+  keep: {
+    input: {
+      file: id,
+      proposal: id,
+      base: rev,
+      proposalRev: rev,
+      /** Keep even where the person changed the same screens or tokens since. */
+      replace: optional(Schema.Boolean),
+      /** The picked option's name, when the proposal has options. */
+      option: optional(Schema.String.check(Schema.isMaxCodePoints(40))),
+      /** Keep only these parts (and what they need); the rest stays waiting. All when absent. */
+      parts: optional(partIds),
+      /** Clashing parts the person keeps their own version of; they leave the proposal. */
+      mine: optional(partIds),
+    },
+    output: Schema.Struct({ rev }),
+    errors: [
+      FileGone,
+      ProposalGone,
+      ProposalChanged,
+      ProposalClashes,
+      OptionGone,
+      FileChanged,
+      EditRejected,
+      StoreFailed,
+    ],
+  },
+  discard: { input: { file: id, proposal: id }, errors: [FileGone, ProposalGone, StoreFailed] },
+  /** A picture the person pinned, stored by its content; the window adds it to the file. */
+  addAsset: {
+    input: {
+      name: Schema.String.check(Schema.isMaxCodePoints(120)),
+      data: Schema.String.check(Schema.isMaxCodePoints(12_000_000)),
+    },
+    output: Schema.Struct({
+      id,
+      type: Schema.Literals([
+        "image/png",
+        "image/jpeg",
+        "image/webp",
+        "image/gif",
+        "image/svg+xml",
+      ]),
+      w: Schema.Int,
+      h: Schema.Int,
+      bytes: Schema.Int,
+    }),
+    errors: [AssetRefused, StoreFailed],
+  },
+  /** The person names the file as it stands as a Version, as `save_version` does for an agent. */
+  saveVersion: {
+    input: { file: id, note: optional(note) },
+    output: Schema.Struct({ rev }),
+    errors: [FileGone, StoreFailed],
+  },
+  // Export: the person picked the place with Matter's save, so nothing more is asked.
+  exportPacket: {
+    input: { file: id, rev: optional(rev), path: exportPath },
+    output: Schema.Struct({ path: Schema.String, bytes: Schema.Int }),
+    errors: [FileGone, VersionGone, ExportRefused, ExportFailed],
+    timeout: "2 minutes",
+  },
+  exportStill: {
+    input: {
+      file: id,
+      /** A saved Version; the accepted file otherwise. */
+      rev: optional(rev),
+      screen: id,
+      state: optional(id),
+      mode: optional(id),
+      scale: stillScale,
+      format: stillFormat,
+      path: exportPath,
+    },
+    output: Schema.Struct({ path: Schema.String, size: Schema.String, bytes: Schema.Int }),
+    errors: [
+      FileGone,
+      VersionGone,
+      ScreenGone,
+      StateGone,
+      ExportRefused,
+      PictureFailed,
+      ExportFailed,
+    ],
+    timeout: "1 minute",
+  },
+});
+
+const Op = Schema.Json.annotate({ description: "One op object; formats: kit ops." });
+const option = optional(
+  Schema.String.check(Schema.isMinCodePoints(1), Schema.isMaxCodePoints(40)).annotate({
+    description: "Your proposal's option by name.",
+  }),
+);
+const Look = {
+  file: fileRef,
+  screen: optional(id),
+  component: optional(
+    id.annotate({ description: "Look at this component alone; state all draws each variant." }),
+  ),
+  state: optional(id.annotate({ description: "State ID, or all for every state." })),
+  mode: optional(id.annotate({ description: "Mode name, or all." })),
+  width: optional(
+    Schema.Union([
+      Schema.Int.check(Schema.isBetween({ minimum: 120, maximum: 4000 })),
+      id,
+    ]).annotate({ description: "Width in px, a breakpoint name, or all of the screen's widths." }),
+  ),
+  layer: optional(id.annotate({ description: "Crop to this layer." })),
+  against: optional(
+    Schema.Boolean.annotate({
+      description:
+        "Compare each case with its reference picture (refs by state/mode): a verdict that follows from each layer's facts (where it is found, how alike, its colour) and what no layer explains. cursor pages every fact.",
+    }),
+  ),
+  boxes: optional(
+    Schema.Boolean.annotate({
+      description:
+        "With against: every layer's box over the reference, not only the boxes of what differs.",
+    }),
+  ),
+  tolerance: optional(
+    Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 8 })).annotate({
+      description: "With against: px a layer may be off and still be in place (default 1).",
+    }),
+  ),
+  cursor,
+  data: optional(
+    id.annotate({ description: "Fill every repeat with this sample (none, one, many, long…)." }),
+  ),
+  option,
+};
+
+export const Design = defineService("design", {
+  list: {
+    input: { query: optional(Schema.String.check(Schema.isMaxCodePoints(120))), cursor },
+    output: Schema.Json,
+    tool: {
+      title: "List design files",
+      description: "Design files, newest first. Then outline one.",
+      read: true,
+    },
+  },
+  create: {
+    input: {
+      title,
+      start: optional(
+        starterChoice.annotate({ description: "Token set to start from (neutral default)." }),
+      ),
+      w: optional(Schema.Int.check(Schema.isBetween({ minimum: 120, maximum: 4000 }))),
+      h: optional(Schema.Int.check(Schema.isBetween({ minimum: 120, maximum: 10000 }))),
+      from: optional(
+        exportPath.annotate({
+          description: "Absolute path of a .screens file: open a copy of it, named title.",
+        }),
+      ),
+    },
+    output: Schema.Json,
+    errors: [StoreFailed, ImportRefused],
+    timeout: "2 minutes",
+    tool: {
+      title: "Create a design file",
+      description: "Start a design file with one blank screen and a token set; then edit it.",
+      describes: true,
+    },
+  },
+  outline: {
+    input: {
+      file: fileRef,
+      page: optional(id),
+      find: optional(
+        Schema.String.check(Schema.isMinCodePoints(1), Schema.isMaxCodePoints(120)).annotate({
+          description: "Words, a {token}, a component or a picture ID: every layer that uses it.",
+        }),
+      ),
+      versions: optional(
+        Schema.Boolean.annotate({
+          description: "List the saved Versions instead, newest first; restore op brings one back.",
+        }),
+      ),
+      cursor,
+    },
+    output: Schema.Json,
+    errors: [FileGone],
+    tool: {
+      title: "Outline a design file",
+      description:
+        "Pages, screens, states, links, modes and breakpoints by ID; or find every use of words, a token, a component or a picture. Read before editing.",
+      read: true,
+    },
+  },
+  read: {
+    input: {
+      file: fileRef,
+      screen: optional(id),
+      component: optional(id.annotate({ description: "Read this component instead of a screen." })),
+      state: optional(id),
+      layer: optional(Schema.String.check(Schema.isMinCodePoints(1), Schema.isMaxCodePoints(200))),
+      depth: optional(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 40 }))),
+      expand: optional(Schema.Boolean.annotate({ description: "Draw instances as layers." })),
+      width: optional(
+        Schema.Int.check(Schema.isBetween({ minimum: 120, maximum: 4000 })).annotate({
+          description: "Read the tree as drawn this wide (breakpoint changes applied).",
+        }),
+      ),
+      brief: optional(Schema.Boolean.annotate({ description: "Read the goals, tone, decisions." })),
+      spec: optional(
+        Schema.Boolean.annotate({
+          description:
+            "For one layer (root if none): each value's token chain per mode, its source, CSS.",
+        }),
+      ),
+      option,
+      cursor,
+    },
+    output: Schema.Json,
+    errors: [FileGone, ScreenGone, StateGone, ComponentGone, OptionGone, LayerGone],
+    tool: {
+      title: "Read a screen",
+      description:
+        "One screen's layer tree (or a subtree), its states and links, and the revision; a component; or the brief.",
+      read: true,
+    },
+  },
+  kit: {
+    input: {
+      topic: optional(
+        Schema.Literals(["fields", "ops", "components", "icons", "fonts", "parts", "starters"]),
+      ),
+      query: optional(Schema.String.check(Schema.isMaxCodePoints(240))),
+    },
+    output: Schema.Json,
+    tool: {
+      title: "Read the design kit",
+      description:
+        "Topics first; then layer fields, edit ops, icon search, fonts, ready parts or starter token sets.",
+      read: true,
+    },
+  },
+  tokens: {
+    input: {
+      file: fileRef,
+      query: optional(Schema.String.check(Schema.isMaxCodePoints(80))),
+      cursor,
+    },
+    output: Schema.Json,
+    errors: [FileGone],
+    tool: {
+      title: "Read design tokens",
+      description: "The file's tokens with their value in each mode and how often each is used.",
+      read: true,
+    },
+  },
+  edit: {
+    input: {
+      file: fileRef,
+      ops: Schema.Array(Op).check(Schema.isMinLength(1), Schema.isMaxLength(400)),
+      note: optional(note.annotate({ description: "What changed, in a few words." })),
+      base: optional(
+        rev.annotate({
+          description:
+            "Revision you read; if it moved, clean changes merge and conflicts wait as a proposal.",
+        }),
+      ),
+      option: optional(
+        Schema.String.check(Schema.isMinCodePoints(1), Schema.isMaxCodePoints(40)).annotate({
+          description:
+            'Write into this named option ("B · Bold"); a new name starts from the accepted design. 2–3 options to offer directions.',
+        }),
+      ),
+      boundary: optional(
+        Schema.Array(id).check(Schema.isMaxLength(40)).annotate({
+          description: "Layer, screen or token names this option leaves as they are; checked.",
+        }),
+      ),
+    },
+    output: Schema.Json,
+    errors: [FileGone, EditRejected, FileChanged, StoreFailed],
+    timeout: "1 minute",
+    tool: {
+      title: "Edit a design",
+      description:
+        "Apply a checked batch of ops (screens, layers, states, links, tokens, pictures). All or nothing.",
+      describes: true,
+    },
+  },
+  look: {
+    input: Look,
+    output: Schema.Json,
+    errors: [FileGone, ScreenGone, StateGone, ComponentGone, OptionGone, WidthGone, PictureFailed],
+    timeout: "1 minute",
+    tool: {
+      title: "Look at a design",
+      description:
+        "A picture of a screen or a component, or a grid of its states, modes and widths, with measured problems. Look before calling work done.",
+      read: true,
+    },
+  },
+  try: {
+    input: {
+      file: fileRef,
+      from: optional(id.annotate({ description: "Screen to start from." })),
+      cursor,
+      option,
+    },
+    output: Schema.Json,
+    errors: [FileGone, ScreenGone, OptionGone],
+    tool: {
+      title: "Try a design",
+      description:
+        "Walk every route, run the person's checks and find contrast, touch, raw colour and unlinked-button problems over every state and mode. Counts first, then items.",
+      read: true,
+    },
+  },
+
+  // Journeys replayed as tests.
+  replay: {
+    input: {
+      file: fileRef,
+      journey: optional(id.annotate({ description: "Journey ID or name; none lists them." })),
+      picture: optional(Schema.Boolean.annotate({ description: "Attach the failing step." })),
+      option,
+    },
+    output: Schema.Json,
+    errors: [FileGone, JourneyGone, OptionGone, PictureFailed],
+    timeout: "1 minute",
+    tool: {
+      title: "Replay a journey",
+      description:
+        "Journeys recorded in Try it, by name; replay one to see it pass or the first failing step, expected vs seen.",
+      read: true,
+    },
+  },
+
+  show: {
+    input: { file: fileRef, screen: optional(id), state: optional(id) },
+    output: Schema.Json,
+    errors: [FileGone, ScreenGone, StateGone],
+    tool: {
+      title: "Show a design",
+      description:
+        "Attach a playable card of the file at a screen and state. Look shows you the picture.",
+      read: true,
+    },
+  },
+
+  saveVersion: {
+    input: { file: fileRef, note },
+    output: Schema.Json,
+    errors: [FileGone, StoreFailed],
+    tool: {
+      title: "Save a version",
+      description: "Name the current state of your work as a Version the person can return to.",
+      describes: true,
+    },
+  },
+
+  export: {
+    input: {
+      file: fileRef,
+      kind: Schema.Literals(["packet", "still", "file"]).annotate({
+        description:
+          "packet: a folder with the app, tokens, assets and spec. still: one picture. file: the whole design file (.screens) for another Matter.",
+      }),
+      version: optional(
+        rev.annotate({ description: "A saved Version; the accepted file otherwise." }),
+      ),
+      screen: optional(id.annotate({ description: "Still: the screen (start screen otherwise)." })),
+      state: optional(id),
+      mode: optional(id),
+      scale: optional(stillScale.annotate({ description: "Still: 1 or 2 (default)." })),
+      format: optional(stillFormat.annotate({ description: "Still: png (default) or webp." })),
+      to: optional(
+        exportPath.annotate({
+          description: "Absolute path of the new folder or file; Downloads otherwise.",
+        }),
+      ),
+    },
+    output: Schema.Json,
+    errors: [
+      FileGone,
+      ScreenGone,
+      StateGone,
+      VersionGone,
+      ExportRefused,
+      PictureFailed,
+      ExportFailed,
+      StoreFailed,
+    ],
+    timeout: "3 minutes",
+    // Allowed once in Settings; each export still shows its place, format and size first.
+    permission: "export",
+    tool: {
+      title: "Export a design",
+      description:
+        "Save a code packet (React and CSS app, web, Android and iOS tokens, assets, spec) or a PNG or WebP still, once the person confirms.",
+      asks: true,
+      outside: true,
+    },
+  },
+});
+
+// ── Notes: comments pinned on a design, a shared review, and the agent's feedback tool ──
+const noteNumber = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1));
+const noteWords = Schema.String.check(Schema.isMinCodePoints(1), Schema.isMaxCodePoints(2000));
+const px = Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 20_000 }));
+
+export const NotesLive = Schema.Struct({
+  /** The file's notes as JSON text (Note[], src/model/comments.ts). */
+  notes: Schema.String,
+  /** The Version shared for review, while one is. */
+  review: Schema.NullOr(Schema.Struct({ rev, at: Schema.Finite })),
+});
+export type NotesLive = typeof NotesLive.Type;
+
+export const Notes = defineService("notes", {
+  file: { input: { file: id }, state: NotesLive },
+  pin: {
+    input: {
+      file: id,
+      words: noteWords,
+      screen: id,
+      state: optional(id),
+      mode: id,
+      width: optional(Schema.Int.check(Schema.isBetween({ minimum: 120, maximum: 4000 }))),
+      step: optional(
+        Schema.Array(Schema.Struct({ screen: id, state: optional(id) })).check(
+          Schema.isMaxLength(200),
+        ),
+      ),
+      version: rev,
+      from: Schema.Literals(["board", "play", "card", "review"]),
+      layer: optional(Schema.String.check(Schema.isMinCodePoints(1), Schema.isMaxCodePoints(200))),
+      box: Schema.Struct({ x: px, y: px, w: px, h: px }),
+    },
+    output: Schema.Struct({ n: Schema.Int }),
+    errors: [FileGone, ScreenGone, StoreFailed],
+  },
+  reply: {
+    input: { file: id, note: noteNumber, words: noteWords },
+    errors: [FileGone, NoteGone, StoreFailed],
+  },
+  resolve: {
+    input: { file: id, note: noteNumber, resolved: Schema.Boolean },
+    errors: [FileGone, NoteGone, StoreFailed],
+  },
+  remove: {
+    input: { file: id, note: noteNumber },
+    errors: [FileGone, NoteGone, NoteNotYours, StoreFailed],
+  },
+  /** Pin the file as it stands as a Version others review: Try it and notes, no editing. */
+  share: {
+    input: {
+      file: id,
+      /** Pin this saved Version (the newest kept one); the file as it stands otherwise. */
+      rev: optional(rev),
+    },
+    output: Schema.Struct({ rev }),
+    errors: [FileGone, VersionGone, StoreFailed],
+  },
+  /** Undo or Redo of a Keep: reopen, or resolve again, the notes the kept proposal fixed. */
+  kept: {
+    input: { file: id, proposal: id, kept: Schema.Boolean },
+    errors: [FileGone, StoreFailed],
+  },
+  unshare: { input: { file: id }, errors: [FileGone, StoreFailed] },
+});
+
+export const Feedback = defineService("feedback", {
+  feedback: {
+    input: {
+      file: fileRef,
+      show: optional(
+        Schema.Literals(["open", "resolved", "all"]).annotate({ description: "open by default." }),
+      ),
+      note: optional(noteNumber.annotate({ description: "Read one note in full." })),
+      picture: optional(noteNumber.annotate({ description: "Attach this note's crop." })),
+      reply: optional(
+        Schema.Struct({
+          note: noteNumber,
+          text: noteWords,
+          fix: optional(
+            Schema.Boolean.annotate({
+              description:
+                "When you have a waiting proposal, links it as the fix (Keep resolves the note); after a direct edit, use resolve instead.",
+            }),
+          ),
+        }),
+      ),
+      resolve: optional(noteNumber),
+      reopen: optional(noteNumber),
+      cursor,
+    },
+    output: Schema.Json,
+    errors: [FileGone, NoteGone, StoreFailed],
+    tool: {
+      title: "Read and answer feedback",
+      description:
+        "The person's notes on a file, open first: words, where, layer or region, replies. Reply (fix: your proposal fixes it), resolve or reopen one.",
+      describes: true,
+    },
+  },
+});
+
+export const Capture = defineService("capture", {
+  pending: Schema.Struct({ job: optional(Schema.String) }),
+  done: {
+    input: {
+      id: Schema.String,
+      png: optional(Schema.String.check(Schema.isMaxCodePoints(8_000_000))),
+      report: optional(Schema.Json),
+      failed: optional(Schema.String.check(Schema.isMaxCodePoints(300))),
+    },
+    output: Schema.Void,
+  },
+});
+
+export { views };
+
+/** Window commands, bound to keys through Matter's Shortcuts. */
+export const commands = defineCommands({
+  // Matter's own Mod+F (find in a conversation) wins a clash today, so Mod+Shift+F leads.
+  find: { title: "Find and replace", keys: ["Mod+Shift+F", "Mod+F"], inFields: true },
+});

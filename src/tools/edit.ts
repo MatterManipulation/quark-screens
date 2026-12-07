@@ -15,6 +15,7 @@ import { type Design, EditRejected, FileChanged } from "../service.js";
 import { fallbackFontFamily } from "../woff2.js";
 import { type PathFiles, pictureOf, readPaths } from "./asset-paths.js";
 import type { Core } from "./core.js";
+import { finishPins, type Pinned, pinLibrary } from "./libraries.js";
 import {
   authorOf,
   decodeDoc,
@@ -52,6 +53,37 @@ const prepareAssets = (ops: readonly unknown[], offset: number, files: PathFiles
       new EditRejected({ step: offset + index + 1, problems: `asset: ${problems}` });
     for (const [index, raw] of ops.entries()) {
       const op = raw as Record<string, unknown>;
+      if (op?.op === "motion" && op.path !== undefined) {
+        const file = files.get(offset + index);
+        if (!file) {
+          return yield* new EditRejected({
+            step: offset + index + 1,
+            problems: "motion: path wasn't read; give a full path to a motion file.",
+          });
+        }
+        if (file.bytes.includes(0)) {
+          return yield* new EditRejected({
+            step: offset + index + 1,
+            problems: `motion: ${file.name} looks binary; give UTF-8 ES module source.`,
+          });
+        }
+        let code: string;
+        if (file.text !== undefined) {
+          code = file.text;
+        } else {
+          try {
+            code = new TextDecoder("utf-8", { fatal: true }).decode(file.bytes);
+          } catch {
+            return yield* new EditRejected({
+              step: offset + index + 1,
+              problems: `motion: ${file.name} isn't valid UTF-8.`,
+            });
+          }
+        }
+        const { path: _path, ...rest } = op;
+        out.push({ ...rest, code });
+        continue;
+      }
       if (op?.op !== "asset") {
         out.push(raw);
         continue;
@@ -155,10 +187,16 @@ function makeEditLocked(core: Core) {
       );
     const skip = restoring === undefined ? 0 : 1;
     const prepared = yield* prepareAssets(split.kind === "restore" ? split.rest : ops, skip, files);
+    // Each library a batch links is read here (file and Version); the model stays pure.
+    const pins = new Map<number, Pinned>();
+    for (const [index, op] of (prepared.ops as Op[]).entries())
+      if (op?.op === "link_library" && typeof op.from === "string" && typeof op.id === "string")
+        pins.set(index, pinLibrary(core, entry, op));
     const result = applyOps(restored ?? before.doc, prepared.ops as Op[], {
       icon: isIcon,
       by: "agent",
       now: Date.now(),
+      libraries: new Map([...pins].map(([index, pin]) => [index, pin.source])),
     });
     if (!result.ok)
       return yield* new EditRejected({
@@ -219,6 +257,8 @@ function makeEditLocked(core: Core) {
         }
       }
     }
+    // Only an edit that goes ahead saves the libraries it linked at their heads.
+    yield* finishPins(core, [...pins.values()], author);
     const propose = author !== null && (own !== undefined || staged || conflict);
     let rev = entry.row.rev;
     const options = target.options.map((item, index) =>
@@ -285,6 +325,7 @@ function makeEditLocked(core: Core) {
       ...(counted.links && { links: counted.links }),
       ...(counted.data && { data: counted.data }),
       ...(counted.checks && { checks: counted.checks }),
+      ...(counted.motions && { motions: counted.motions }),
       // The ID to use in src, ref and refs: the one chosen, else the stored one.
       ...(prepared.pending.length && {
         pictures: prepared.pending.map((item) => item.alias ?? item.id),

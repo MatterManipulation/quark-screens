@@ -169,7 +169,53 @@
   display: flex;
   align-items: center;
   min-width: 0;
-  height: 28px;
+  min-height: 28px;
+  padding: 2px 0;
+}
+.screens-tok-name-stack {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 0;
+  flex: 1;
+}
+.screens-tok-provenance {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  line-height: 1.25;
+}
+.screens-tok-source {
+  overflow: hidden;
+  min-width: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--matter-text-faint);
+  font-size: 10.5px;
+}
+.screens-tok-source[data-override] {
+  color: var(--matter-accent);
+}
+.screens-tok-reset {
+  all: unset;
+  flex: none;
+  padding: 0 4px;
+  border-radius: var(--matter-radius-small);
+  color: var(--matter-text-secondary);
+  font-size: 10.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background-color var(--matter-motion-quick) var(--matter-ease-out),
+    color var(--matter-motion-quick) var(--matter-ease-out);
+}
+.screens-tok-reset:hover {
+  background: var(--matter-hover);
+  color: var(--matter-text-strong);
+}
+.screens-tok-reset:focus-visible {
+  box-shadow: var(--matter-focus-ring);
 }
 .screens-tok-name-words {
   overflow: hidden;

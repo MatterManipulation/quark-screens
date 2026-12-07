@@ -72,7 +72,7 @@ export function atFields(
     if (!fieldAllowed(node.type as NodeType, key as never))
       fail(where, `${key} doesn't apply to a ${node.type}.`);
     if (value !== null) {
-      const problem = checkField(key as never, value);
+      const problem = checkField(key as never, value, node.type as NodeType);
       if (problem) fail(where, `${key} ${problem}.`);
     }
     change[key] = value;

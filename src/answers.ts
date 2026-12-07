@@ -8,11 +8,25 @@ import { picksFor } from "./model/data.js";
 import { allScreens, screenById } from "./model/edit.js";
 import { type FieldSpec, fields, fieldsFor, nodeTypes } from "./model/fields.js";
 import { iconCount, searchIconGroups, searchIcons } from "./model/icons.js";
+import {
+  effectiveComponents,
+  effectiveMotions,
+  effectiveTokens,
+  tokenProvenance,
+} from "./model/library-view.js";
 import { linksAt } from "./model/routes.js";
 import { starterNames, starters } from "./model/starters.js";
 import { findNode, stateTree } from "./model/states.js";
 import { tokenUses, tokenValue } from "./model/tokens.js";
-import type { DesignFile, Destination, Link, Node, Screen } from "./model/types.js";
+import type {
+  DesignFile,
+  Destination,
+  Link,
+  Motion,
+  MotionParam,
+  Node,
+  Screen,
+} from "./model/types.js";
 import { limits } from "./model/types.js";
 import { underOf } from "./model/under.js";
 import { atWidth, shownAt } from "./model/widths.js";
@@ -36,13 +50,96 @@ type OutlineScreen = {
   readonly data?: Readonly<Record<string, string>>;
 };
 
-export function outline(file: DesignFile, rev: number, page?: string, cursor = 0) {
+/**
+ * Each linked library in short: where from, the Version pinned and the newest saved one, and
+ * how many components, tokens and motions it brings.
+ */
+function librariesOutline(file: DesignFile, latest: ReadonlyMap<string, number>) {
+  const entries = Object.entries(file.libraries ?? {});
+  if (!entries.length) return undefined;
+  return Object.fromEntries(
+    entries.map(([kit, library]) => [
+      kit,
+      {
+        file: library.file,
+        title: library.title,
+        rev: library.rev,
+        ...(latest.has(library.file) && { latestRev: latest.get(library.file) }),
+        components: Object.keys(library.components ?? {}).length,
+        tokens: Object.keys(library.tokens ?? {}).length,
+        ...(library.motions && { motions: Object.keys(library.motions).length }),
+      },
+    ]),
+  );
+}
+
+function motionParamSig(name: string, param: MotionParam): string {
+  if (param.kind === "choice") return `${name} ${param.options.join("|")}`;
+  if (param.kind === "number") return `${name} ${param.min}..${param.max}`;
+  return `${name} toggle`;
+}
+
+function motionsOutline(motions: Readonly<Record<string, Motion>> | undefined) {
+  const entries = Object.entries(motions ?? {});
+  if (!entries.length) return {};
+  return {
+    motions: Object.fromEntries(
+      entries.map(([id, m]) => {
+        const params = Object.entries(m.params ?? {}).map(([k, p]) => motionParamSig(k, p));
+        return [id, params.length ? `${m.name}: ${params.join(", ")}` : m.name];
+      }),
+    ),
+  };
+}
+
+export type MotionAnswer = {
+  readonly rev: number;
+  readonly motion: {
+    readonly id: string;
+    readonly name: string;
+    readonly code: string;
+    readonly fps?: number;
+    readonly stillAt?: number;
+    readonly tokens?: readonly string[];
+    readonly params?: Readonly<Record<string, MotionParam>>;
+  };
+};
+
+export function readMotion(file: DesignFile, rev: number, id: string): MotionAnswer | undefined {
+  // A linked motion reads as `<kit>.<id>`, as canvas layers name it.
+  const motions = effectiveMotions(file);
+  const motion = motions && Object.hasOwn(motions, id) ? motions[id] : undefined;
+  if (!motion) return undefined;
+  return {
+    rev,
+    motion: {
+      id,
+      name: motion.name,
+      code: motion.code,
+      ...(motion.fps !== undefined && { fps: motion.fps }),
+      ...(motion.stillAt !== undefined && { stillAt: motion.stillAt }),
+      ...(motion.tokens?.length && { tokens: motion.tokens }),
+      ...(motion.params && Object.keys(motion.params).length > 0 && { params: motion.params }),
+    },
+  };
+}
+
+export function outline(
+  file: DesignFile,
+  rev: number,
+  page?: string,
+  cursor = 0,
+  /** The newest saved Version of each file, for its links' `latestRev`. */
+  latest: ReadonlyMap<string, number> = new Map(),
+) {
   const links = file.links ?? [];
   const count = (screen: string) => links.filter((link) => link.from.screen === screen).length;
+  const libraries = librariesOutline(file, latest);
   const head = {
     rev,
     modes: file.tokens.modes,
-    tokens: Object.keys(file.tokens.set).length,
+    tokens: Object.keys(effectiveTokens(file).set).length,
+    ...(libraries && { libraries }),
     ...(file.breakpoints && { breakpoints: file.breakpoints }),
     ...(file.data && {
       data: Object.fromEntries(
@@ -50,11 +147,14 @@ export function outline(file: DesignFile, rev: number, page?: string, cursor = 0
       ),
     }),
     ...(file.checks?.length && { checks: file.checks.length }),
+    // Linked libraries' motions too, as `<kit>.<id>`.
+    ...motionsOutline(effectiveMotions(file)),
     ...(file.start && {
       start: file.start.state ? `${file.start.screen}:${file.start.state}` : file.start.screen,
     }),
   };
-  const signs = Object.entries(componentsOutline(file.components).components ?? {});
+  // Linked components follow the file's own, as `<kit>.<id>`.
+  const signs = Object.entries(componentsOutline(effectiveComponents(file)).components ?? {});
   const pages = file.pages.filter(
     (item) =>
       page === undefined ||
@@ -266,26 +366,29 @@ export function tokensAnswer(file: DesignFile, query: string | undefined, cursor
   const uses = tokenUses(
     allScreens(file).map((screen) => ({ screen: screen.id, root: screen.root })),
   );
-  const names = Object.keys(file.tokens.set)
+  // Linked libraries' tokens too: `from` the kit, or `overrides` where the file's own wins.
+  const tokens = effectiveTokens(file);
+  const names = Object.keys(tokens.set)
     .filter((name) => !query || name.includes(query.toLowerCase()))
     .sort();
   const page = names.slice(cursor, cursor + 200);
   return {
-    modes: file.tokens.modes,
+    modes: tokens.modes,
     tokens: Object.fromEntries(
       page.map((name) => {
-        const token = file.tokens.set[name];
+        const token = tokens.set[name];
         const values =
-          token?.modes && file.tokens.modes.length > 1
-            ? Object.fromEntries(
-                file.tokens.modes.map((mode) => [mode, tokenValue(file.tokens, name, mode)]),
-              )
-            : { value: tokenValue(file.tokens, name, file.tokens.modes[0] ?? "") };
+          token?.modes && tokens.modes.length > 1
+            ? Object.fromEntries(tokens.modes.map((mode) => [mode, tokenValue(tokens, name, mode)]))
+            : { value: tokenValue(tokens, name, tokens.modes[0] ?? "") };
+        const from = tokenProvenance(file, name);
         return [
           name,
           {
             type: token?.type,
             ...values,
+            ...(from?.kind === "library" && { from: from.kit }),
+            ...(from?.kind === "overrides" && { overrides: from.kit }),
             ...(uses.get(name)?.length && { uses: uses.get(name)?.length }),
           },
         ];
@@ -325,6 +428,10 @@ const kindNotes: Record<FieldSpec["kind"], string> = {
   series:
     '1–60 numbers [12,24,18] or 1–6 named series [{"name":"In","values":[12,24],"color":"{color.accent}"}]',
   labels: 'short text labels ["Mon","Tue","Wed"] (up to 60)',
+  motion:
+    "CSS keyframe loop (none|spin|pulse|float|shimmer) on normal layers, or a motion ID from doc.motions on canvas layers",
+  params:
+    '{ "shape": "galaxy", "voice": 0.4, "pointing": false }: parameters passed to a canvas motion',
 };
 
 /** Fields whose effect their kind doesn't say. */
@@ -333,12 +440,15 @@ const fieldNotes: Readonly<Record<string, string>> = {
   saturate: "0–3; backdrop saturation multiplier (e.g. 1.8 for vibrant glass, composes with blur)",
   bright: "0–2; backdrop brightness multiplier (composes with blur)",
   grain: "0–1; subtle procedural film-grain overlay (0.04–0.12 for tactile cards)",
-  blend: "normal|multiply|screen|overlay|soft-light|darken|lighten; CSS mix-blend-mode",
+  blend:
+    "normal|multiply|screen|overlay|soft-light|darken|lighten|plus-lighter; CSS mix-blend-mode",
   scrim:
     "colour | gradient | {color}; backdrop behind an overlay frame or readability scrim over an image",
   prompt: "short image brief for an unfilled picture slot (shown until src is supplied)",
   motion:
-    "none|spin|pulse|float|shimmer; gentle CSS keyframe loop (paused in look/stills and reduced motion)",
+    "none|spin|pulse|float|shimmer on normal layers; motion ID from doc.motions on canvas layers",
+  stillAt:
+    "seconds; deterministic timestamp for stills and look captures on canvas layers (default 0)",
   cols: "1–12 equal grid columns (sets CSS Grid with gap)",
   minCol: "px or {token}; responsive auto-fill CSS Grid columns of at least this width",
   dropShadow:
@@ -415,6 +525,10 @@ const opsAnswer = {
     remove_state: '{"op":"remove_state","screen":"pair","id":"failed"}',
     link: '{"op":"link","from":{"screen":"pair","state"?,"layer"?:"scan"},"on"?:"press"|"after"|"event","after"?:ms,"event"?:"Code read","label"?,"kind"?:"success"|"failure"|"choice","transition"?:"instant"|"fade"|"push"|"sheet"|"modal"|"pop","to":{"screen":"scanner","state"?}|"back"|null} — null finishes',
     unlink: '{"op":"unlink","from":{"screen":"pair","layer"?:"scan"},"on"?,"event"?,"label"?}',
+    link_library:
+      '{"op":"link_library","id":"matter","from":"Matter Design System","version"?:12} — another file (ID or title) as a library at a Version saved on purpose (its newest saved one when absent; a file never saved links its current state, which becomes its first saved Version); its components draw as matter.button (instance "of":"matter.button"), its motions play as matter.nucleus (canvas "motion":"matter.nucleus"), its tokens join yours (a token of yours with the same name wins); again with a newer version updates it',
+    unlink_library:
+      '{"op":"unlink_library","id":"matter","keep"?:"used"|"none"} — used (default) copies the components, motions and tokens this file uses into it first; none refuses while anything uses them',
     tokens:
       '{"op":"tokens","modes"?:["light","dark"],"set":{"color.text":{"type":"color","modes":{"light":"#000","dark":"#c0caf5"}},"space.4":{"type":"dimension","value":16},"old.name":null}} — types: color, dimension, number, fontFamily, fontWeight, typography {family,size,weight,leading,tracking}, shadow "x y blur spread colour, …"',
     rename_token:
@@ -438,6 +552,10 @@ const opsAnswer = {
       '{"op":"restore","version":5} — first in the batch: that saved Version (outline versions: true) comes back as a new revision; later ops change it; nothing in the history goes',
     asset:
       '{"op":"asset","id"?:"qr","name":"qr.png","data":"<base64>"} or {"op":"asset","id"?:"qr","path":"/full/path/qr.png"} (path for big or many pictures: the person approves the files once per batch; attachments need no yes) — answers the ID to use in src or ref: the id you chose, in this batch and later ones: [{"op":"asset","id":"qr",…},{"op":"screen","id":"pair","refs":{"default":"qr"}}]',
+    motion:
+      '{"op":"motion","id":"nucleus","name":"Nucleus","code":"export default function mount(canvas, initial, kit) { … }","fps"?:30,"stillAt"?:0,"tokens"?:["color.accent"],"params"?:{"shape":{"kind":"choice","options":["galaxy","blackHole"],"default":"galaxy"}}} or with "path":"/full/path/motion.js" (up to 64 KB UTF-8; max 64 motions/file)',
+    remove_motion:
+      '{"op":"remove_motion","id":"nucleus"} — refuses while referenced by a canvas layer',
   },
   example: [
     {
@@ -637,6 +755,8 @@ export function kitAnswer(topic?: string, query?: string) {
           fonts: `${new Set(fonts.map((font) => font.family)).size} bundled font families`,
           parts: `ready layers to copy (${Object.keys(parts).length})`,
           components: "reusable frames: props, variants, slots, overrides; with an example",
+          motions:
+            "live WebGL2 / Canvas motion modules: ES module contract, MotionKit, canvas layers and ops",
           starters: `token sets for new files (${starterNames.length})`,
         },
         limits,
@@ -689,6 +809,40 @@ export function kitAnswer(topic?: string, query?: string) {
     }
     case "components":
       return componentsKit;
+    case "motions":
+      return {
+        notes: [
+          "A motion is a self-contained ES module (up to 64 KB UTF-8, max 64 per file) running in a zero-network null-origin WebGL2 / Canvas sandbox.",
+          "Contract: export default function mount(canvas, initial, kit) { return { frame(state) {}, dispose() {} }; }",
+          "state = { t, dt, still, width, height, dpr, mode, light, tokens, params }. When still is true, draw the deterministic frame at state.t.",
+          "kit provides zero-dep primitives matching Matter: seeded(seed), rgb(css), mix(a, b, k), fromOklch(l, c, h), hueOf(css).",
+          'Draw a motion with a canvas layer: { "id": "mark", "type": "canvas", "motion": "nucleus", "w": 112, "h": 64, "params": { "shape": "galaxy" }, "stillAt": 0 }.',
+          "Component props (variant with layer, toggle, number) targeting a canvas layer merge directly into its params.",
+          "read with motion: id returns its source, params and bound tokens.",
+        ],
+        ops: {
+          motion: opsAnswer.ops.motion,
+          remove_motion: opsAnswer.ops.remove_motion,
+        },
+        limits: {
+          maxMotions: limits.motions,
+          maxCodeBytes: limits.motionCodeBytes,
+          fps: "1..60 (default 30)",
+          stillAt: "0..3600s (default 0)",
+        },
+        example: {
+          op: "motion",
+          id: "pulse-dot",
+          name: "Pulse Dot",
+          fps: 30,
+          stillAt: 0,
+          tokens: ["color.accent"],
+          params: {
+            radius: { kind: "number", min: 4, max: 32, step: 1, default: 12 },
+          },
+          code: 'export default function mount(canvas, initial, kit) {\n  const ctx = canvas.getContext("2d");\n  return {\n    frame(state) {\n      if (!ctx) return;\n      const [r, g, b] = kit.rgb(state.tokens["color.accent"] || "#6366f1");\n      ctx.setTransform(state.dpr, 0, 0, state.dpr, 0, 0);\n      ctx.clearRect(0, 0, state.width, state.height);\n      const rad = Number(state.params.radius || 12) * (state.still ? 1 : 0.85 + 0.15 * Math.sin(state.t * 3));\n      ctx.fillStyle = "rgb(" + r + "," + g + "," + b + ")";\n      ctx.beginPath();\n      ctx.arc(state.width / 2, state.height / 2, rad, 0, Math.PI * 2);\n      ctx.fill();\n    },\n    dispose() {},\n  };\n}',
+        },
+      };
     case "icons": {
       if (!query)
         return {

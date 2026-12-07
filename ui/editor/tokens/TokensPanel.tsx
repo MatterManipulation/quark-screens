@@ -5,8 +5,10 @@ import "./tokens.css";
 import { ActionMenu, Button, ConfirmModal, SearchField, Tooltip, useActionMenu } from "@matter/ui";
 import { type CSSProperties, useMemo, useState } from "react";
 import type { Op } from "../../../src/model/edit.js";
+import { effectiveTokens, tokenProvenance } from "../../../src/model/library-view.js";
 import { starterPaint } from "../../../src/model/paint.js";
 import type { DesignFile } from "../../../src/model/types.js";
+import { libraryLabel } from "../components/model.js";
 import { Glyph } from "../glyph.js";
 import { AddForm, type Adding } from "./AddForm.js";
 import { ModeHeads } from "./Modes.js";
@@ -23,11 +25,12 @@ import {
   loopsOf,
   newKinds,
   renameToken,
+  resetTokenOverride,
   setValue,
   splitByMode,
   starterToken,
 } from "./model.js";
-import { TokenRow } from "./TokenRow.js";
+import { type RowProvenance, TokenRow } from "./TokenRow.js";
 import { typedToken } from "./typed.js";
 
 type Props = {
@@ -46,7 +49,7 @@ type Problem = { readonly at: string; readonly text: string };
 const SEARCH_FROM = 12;
 
 export function TokensPanel({ doc, mode, onApply }: Props) {
-  const tokens = doc.tokens;
+  const tokens = useMemo(() => effectiveTokens(doc), [doc]);
   const [query, setQuery] = useState("");
   const [closed, setClosed] = useState<ReadonlySet<string>>(new Set());
   const [adding, setAdding] = useState<Adding | undefined>();
@@ -188,6 +191,13 @@ export function TokensPanel({ doc, mode, onApply }: Props) {
                 {group.names.map((name) => {
                   const token = tokens.set[name];
                   if (!token) return null;
+                  const from = tokenProvenance(doc, name);
+                  const provenance: RowProvenance =
+                    from?.kind === "library"
+                      ? { kind: "library", label: libraryLabel(doc, from.kit) }
+                      : from?.kind === "overrides"
+                        ? { kind: "overrides", label: libraryLabel(doc, from.kit) }
+                        : { kind: "local" };
                   return (
                     <TokenRow
                       key={name}
@@ -203,6 +213,7 @@ export function TokensPanel({ doc, mode, onApply }: Props) {
                       loops={token.type === "color" ? loopsOf(tokens, name) : new Set([name])}
                       renaming={renaming === name}
                       problem={problem?.at === name ? problem.text : undefined}
+                      provenance={provenance}
                       acts={{
                         setValue: (at, value) => run(name, setValue(tokens, name, at, value)),
                         startRename: () => setRenaming(name),
@@ -214,6 +225,7 @@ export function TokensPanel({ doc, mode, onApply }: Props) {
                         split: () => run(name, splitByMode(tokens, name)),
                         join: () => run(name, joinModes(tokens, name)),
                         remove: () => remove(name),
+                        reset: () => run(name, resetTokenOverride(doc, name)),
                       }}
                     />
                   );

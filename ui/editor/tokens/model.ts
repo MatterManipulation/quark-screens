@@ -4,8 +4,13 @@
 
 import { drawnTree } from "../../../src/model/components.js";
 import type { Op } from "../../../src/model/edit.js";
+import {
+  effectiveComponents,
+  tokenProvenance,
+  withLibraries,
+} from "../../../src/model/library-view.js";
 import { applyDelta } from "../../../src/model/states.js";
-import { tokenPath, tokenUses } from "../../../src/model/tokens.js";
+import { ownValue, tokenPath, tokenUses } from "../../../src/model/tokens.js";
 import {
   type DesignFile,
   limits,
@@ -25,9 +30,12 @@ export const no = (problem: string): ProblemText => ({ ok: false, problem });
 
 // ─── Reading ────────────────────────────────────────────────────────────────
 
-/** A token's own value in a mode, as drawing reads it: that mode's, its one value, the first's. */
+/**
+ * A token's own value in a mode, as drawing reads it (`ownValue`): that mode's, its one value,
+ * the file's first mode's, else its own first mode's (a library token's modes may differ).
+ */
 export function ownIn(tokens: Tokens, token: Token, mode: string): TokenValue | undefined {
-  return token.modes?.[mode] ?? token.value ?? token.modes?.[tokens.modes[0] ?? ""];
+  return ownValue(tokens, token, mode);
 }
 
 /** One value for every mode (drawn once across the columns), or a value per mode. */
@@ -84,14 +92,15 @@ const byNatural = (a: string, b: string) => a.localeCompare(b, undefined, { nume
 /** How many layers use each token: the layers each screen and state draws (instances
  * expanded, so overrides count), and each component's root and variants. */
 export function layerUses(doc: DesignFile): ReadonlyMap<string, number> {
+  const view = withLibraries(doc);
   const roots: { screen: string; root: unknown }[] = [];
-  for (const page of doc.pages)
+  for (const page of view.pages)
     for (const screen of page.screens) {
-      roots.push({ screen: screen.id, root: drawnTree(doc, screen) });
+      roots.push({ screen: screen.id, root: drawnTree(view, screen) });
       for (const state of screen.states ?? [])
-        roots.push({ screen: screen.id, root: drawnTree(doc, screen, state.id) });
+        roots.push({ screen: screen.id, root: drawnTree(view, screen, state.id) });
     }
-  for (const [id, component] of Object.entries(doc.components ?? {})) {
+  for (const [id, component] of Object.entries(effectiveComponents(doc) ?? {})) {
     roots.push({ screen: `component:${id}`, root: component.root });
     for (const prop of Object.values(component.props ?? {}))
       if (prop.kind === "variant")
@@ -273,6 +282,16 @@ export function deleteToken(
   return {
     ok: true,
     change: { ops: [{ op: "tokens", set: { [name]: null, ...kept } }], label: `Delete ${name}` },
+  };
+}
+
+/** Drop a local override so the token falls back to its linked library's value. */
+export function resetTokenOverride(doc: DesignFile, name: string): Change | undefined {
+  const from = tokenProvenance(doc, name);
+  if (from?.kind !== "overrides") return undefined;
+  return {
+    ops: [{ op: "tokens", set: { [name]: null } }],
+    label: `Reset ${name}`,
   };
 }
 

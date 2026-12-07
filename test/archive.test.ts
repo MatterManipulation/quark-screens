@@ -160,7 +160,7 @@ describe("a .screens archive", () => {
     const entries = unzipSync(packed());
     expect(Object.keys(entries)[0]).toBe("manifest.json");
     const manifest = JSON.parse(strFromU8(entries["manifest.json"] as Uint8Array));
-    expect(manifest).toMatchObject({ format: 1, kind: "screens-file", screens: "0.1.0" });
+    expect(manifest).toMatchObject({ format: 2, kind: "screens-file", screens: "0.1.0" });
     expect(manifest.assets.map((a: { id: string }) => a.id).sort()).toEqual(
       [oldId, pictureId].sort(),
     );

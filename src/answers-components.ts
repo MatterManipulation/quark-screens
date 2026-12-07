@@ -1,6 +1,8 @@
 // What agents read about components: a one-line signature each in outline, one
 // component's tree in read, and the kit topic. Short on purpose.
+
 import { answerBudget, fitting, pageNote, sizeOf } from "./answer-budget.js";
+import { withLibraries } from "./model/library-view.js";
 import type { Components, DesignFile, Node, Prop } from "./model/types.js";
 
 const signature = (name: string, prop: Prop) =>
@@ -42,13 +44,14 @@ export type ComponentAnswer = {
 
 /** One component's root (or a layer of it) and its properties; a wide layer list is paged by `cursor`. */
 export function readComponent(
-  file: DesignFile,
+  input: DesignFile,
   rev: number,
   id: string,
   layer?: string,
   depth?: number,
   cursor = 0,
 ): ComponentAnswer | undefined {
+  const file = withLibraries(input);
   const component = file.components?.[id];
   if (!component) return undefined;
   const find = (node: Node): Node | undefined =>
@@ -80,9 +83,10 @@ export function readComponent(
 export const componentsKit = {
   notes: [
     "A component is a reusable frame. An instance draws it: {type:instance,of,props?,over?}; its own box fields (w,h,grow,margin,pins) and layout (dir,gap,pad,align,justify,wrap) win over the root's; set one to null to take the component's again.",
-    "props: text {layer,default} sets a text; icon {layer,default} sets an icon; toggle {layer,default} shows or hides a layer; variant {options,default,deltas:{option:delta}}, a delta as in states; slot {layer}: the instance's children fill that frame. Control states are a variant named state.",
+    "props: text {layer,default} sets a text; icon {layer,default} sets an icon; toggle {layer,default} shows or hides a layer (or sets a boolean canvas param); number {layer,min,max,step?,default} sets a numeric canvas param; variant {options,default,layer?,deltas?:{option:delta}} applies deltas or sets a canvas param when layer targets a canvas; slot {layer}: the instance's children fill that frame. Control states are a variant named state.",
     "Inner layers are instanceId/innerId. set on one writes the instance's override, or its prop when the field is bound; null restores the component's value.",
     "read component:id shows its tree; read expand:true draws instances. make_component turns a frame into a component in place; detach turns an instance back into layers.",
+    'A linked library\'s components are <kit>.<id> (of:"studio.button"): use them like your own; they change in their library, not here (kit ops link_library).',
   ],
   ops: {
     component:

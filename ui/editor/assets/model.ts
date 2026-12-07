@@ -1,4 +1,5 @@
 // Project asset metadata and usage counts across layers, states, components, tokens, and refs.
+import { effectiveComponents, effectiveTokens } from "../../../src/model/library-view.js";
 import type { Asset, DesignFile, Node, Typography } from "../../../src/model/types.js";
 import { findUses } from "../../../src/model/uses.js";
 import { customFontFamily } from "../../art/fonts.js";
@@ -31,7 +32,7 @@ export function assetKindLabel(mime: string): string {
 
 function countFontUses(doc: DesignFile, family: string): number {
   let count = 0;
-  for (const token of Object.values(doc.tokens.set)) {
+  for (const token of Object.values(effectiveTokens(doc).set)) {
     const vals = token.modes ? Object.values(token.modes) : [token.value];
     if (token.type === "fontFamily" && vals.some((v) => v === family)) count += 1;
     if (
@@ -45,7 +46,7 @@ function countFontUses(doc: DesignFile, family: string): number {
     for (const child of node.children ?? []) visit(child);
   };
   for (const page of doc.pages) for (const screen of page.screens) visit(screen.root);
-  for (const comp of Object.values(doc.components ?? {})) visit(comp.root);
+  for (const comp of Object.values(effectiveComponents(doc) ?? {})) visit(comp.root);
   return count;
 }
 

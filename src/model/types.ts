@@ -25,6 +25,8 @@ export type ChartSeries = {
 };
 /** A picture per mode name ({ light: id, dark: id }): a picture layer's `src` that follows the mode. */
 export type PictureByMode = Readonly<Record<string, string>>;
+export type MotionParamValue = string | number | boolean;
+export type MotionParams = Readonly<Record<string, MotionParamValue>>;
 export type FieldValue =
   | string
   | number
@@ -34,7 +36,8 @@ export type FieldValue =
   | readonly ChartSeries[]
   | readonly RunValue[]
   | AtValue
-  | PictureByMode;
+  | PictureByMode
+  | MotionParams;
 
 /** A layer: a primitive with flat style fields, or an instance of a component. */
 export type Node = {
@@ -259,25 +262,61 @@ export type Asset = {
   readonly style?: "normal" | "italic";
   /** Font weight descriptor, e.g. "400" or "100 900" (for `font/woff2` assets). */
   readonly weight?: string;
+  /** The linked library (its kit ID) this picture or font came in with. */
+  readonly kit?: string;
 };
 
-export type PropValue = string | boolean;
+export type MotionParam =
+  | { readonly kind: "choice"; readonly options: readonly string[]; readonly default: string }
+  | {
+      readonly kind: "number";
+      readonly min: number;
+      readonly max: number;
+      readonly step?: number;
+      readonly default: number;
+    }
+  | { readonly kind: "toggle"; readonly default: boolean };
+
+export type Motion = {
+  readonly name: string;
+  readonly code: string;
+  /** Target frames per second (1–60, default 30). */
+  readonly fps?: number;
+  /** Deterministic timestamp in seconds for stills and resting frames (default 0). */
+  readonly stillAt?: number;
+  /** Token names resolved for the active mode and passed into state.tokens. */
+  readonly tokens?: readonly string[];
+  /** Declared parameters passed into state.params with defaults and bounds. */
+  readonly params?: Readonly<Record<string, MotionParam>>;
+};
+export type Motions = Readonly<Record<string, Motion>>;
+
+export type PropValue = string | number | boolean;
 /** An instance's own values for one inner layer's fields. */
 export type Override = Readonly<Partial<Record<FieldName, FieldValue>>>;
 
-/** A component property: text, icon and toggle bind one inner layer, variant options are deltas over the root, a slot takes the instance's children. */
+/** A component property: text, icon, toggle and number bind one inner layer, variant options are deltas over the root (or a canvas layer's param), a slot takes the instance's children. */
 export type Prop =
   | { readonly kind: "text"; readonly layer: string; readonly default: string }
   | { readonly kind: "icon"; readonly layer: string; readonly default: string }
   | { readonly kind: "toggle"; readonly layer: string; readonly default: boolean }
   | {
+      readonly kind: "number";
+      readonly layer: string;
+      readonly min: number;
+      readonly max: number;
+      readonly step?: number;
+      readonly default: number;
+    }
+  | {
       readonly kind: "variant";
+      readonly layer?: string;
       readonly options: readonly string[];
       readonly default: string;
       readonly deltas?: Readonly<Record<string, NodeDelta>>;
     }
   | { readonly kind: "slot"; readonly layer: string };
-export const propKinds = ["text", "icon", "toggle", "variant", "slot"] as const;
+export const propKinds = ["text", "icon", "toggle", "number", "variant", "slot"] as const;
 
 export type Component = {
   readonly name: string;
@@ -286,6 +325,27 @@ export type Component = {
   readonly kit?: string;
 };
 export type Components = Readonly<Record<string, Component>>;
+
+/**
+ * Another file's tokens and components as of one of its saved Versions, embedded so the file
+ * draws without it. Its components are named `<kit>.<id>` here; its tokens share the file's
+ * own names, and a local token of the same name wins.
+ */
+export type LinkedLibrary = {
+  /** The library's file ID. */
+  readonly file: string;
+  readonly title: string;
+  /** The saved Version pinned. */
+  readonly rev: number;
+  readonly note?: string;
+  readonly tokens?: Readonly<Record<string, Token>>;
+  /** By the library's own IDs; instances inside them name `<kit>.<id>`. */
+  readonly components?: Readonly<Record<string, Component>>;
+  /** By the library's own IDs; canvas layers inside its components name `<kit>.<id>`. */
+  readonly motions?: Readonly<Record<string, Motion>>;
+  /** Pictures and fonts it carried into `assets`, by ID. */
+  readonly assets?: readonly string[];
+};
 
 /** A line in the brief's decision log: who made it, and when (ms). */
 export type Decision = {
@@ -309,6 +369,7 @@ export type DesignFile = {
   readonly start?: Destination;
   readonly assets?: Readonly<Record<string, Asset>>;
   readonly components?: Readonly<Record<string, Component>>;
+  readonly motions?: Motions;
   /** Named widths ({ tablet: 768, desk: 1280 }); a layer's `at` changes apply from each one up. */
   readonly breakpoints?: Readonly<Record<string, number>>;
   /** Recorded paths through the design, replayed as tests. */
@@ -318,6 +379,8 @@ export type DesignFile = {
   readonly data?: Readonly<Record<string, DataSet>>;
   /** What the person says the design promises. */
   readonly checks?: readonly Check[];
+  /** Linked libraries by kit ID (`matter`): their components draw as `matter.button`. */
+  readonly libraries?: Readonly<Record<string, LinkedLibrary>>;
 };
 
 export const limits = {
@@ -356,4 +419,10 @@ export const limits = {
   journeySteps: 200,
   /** Styled stretches in one text layer. */
   runs: 200,
+  /** Libraries one file links. */
+  libraries: 16,
+  /** Live WebGL2 / Canvas motion modules per file. */
+  motions: 64,
+  /** Maximum UTF-8 byte length of a single motion module's source code. */
+  motionCodeBytes: 65_536,
 } as const;

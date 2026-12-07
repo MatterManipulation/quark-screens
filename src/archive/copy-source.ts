@@ -36,7 +36,8 @@ export function sourceInCopy(
     if (!doc) return "That file's design doesn't read in this safety copy.";
     const versions = (
       db
-        .prepare("SELECT rev, at, by, note, kind, doc FROM versions WHERE file = ? ORDER BY rev")
+        // Every column: a copy from before Versions said they were saved on purpose has no `saved`.
+        .prepare("SELECT * FROM versions WHERE file = ? ORDER BY rev")
         .all(id) as {
         rev: number;
         at: number;
@@ -44,10 +45,16 @@ export function sourceInCopy(
         note: string;
         kind: VersionRow["kind"];
         doc: string;
+        saved?: number;
       }[]
     ).map((version) => ({
-      ...version,
+      rev: version.rev,
+      at: version.at,
       by: version.by === null ? null : (JSON.parse(version.by) as Author),
+      note: version.note,
+      kind: version.kind,
+      saved: version.saved === 1 || version.kind === "keep",
+      doc: version.doc,
     }));
     const notes = hasTable(db, "notes")
       ? (

@@ -71,6 +71,9 @@ export function Compare({ current, proposed, option, mode, assetUrlOf, onGoTo, c
         <span>Now</span>
         <span>{option.name || "Proposed"}</span>
       </div>
+      {screens.length === 0 && groups.length === 0 && (
+        <p className="screens-compare-absent">No screens or items changed in this update.</p>
+      )}
       <ul className="screens-compare-list">
         {screens.map((id) => {
           const before = screenById(current, id);
@@ -106,6 +109,7 @@ export function Compare({ current, proposed, option, mode, assetUrlOf, onGoTo, c
                     state={state?.id}
                     mode={mode}
                     assetUrl={nowUrl}
+                    liveMotion
                   />
                 ) : (
                   <p className="screens-compare-absent">New in this change</p>
@@ -118,6 +122,7 @@ export function Compare({ current, proposed, option, mode, assetUrlOf, onGoTo, c
                     state={state?.id}
                     mode={mode}
                     assetUrl={proposedUrl}
+                    liveMotion
                   />
                 ) : (
                   <p className="screens-compare-absent">Removed in this change</p>

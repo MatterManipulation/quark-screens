@@ -75,6 +75,7 @@ const matterIcons: Record<string, { readonly markup: string; readonly tags: read
 };
 
 export const lucideVersion = lucideCatalog.version;
+export const matterIconNames: readonly string[] = Object.keys(matterIcons);
 
 /** An icon's SVG markup; `key` keeps the IDs inside one drawing apart from another's. */
 export function iconMarkup(name: string, key = "0"): string | undefined {

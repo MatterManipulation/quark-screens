@@ -14,6 +14,7 @@ import { buildChart } from "../../src/model/chart.js";
 import { templateOf } from "../../src/model/data.js";
 import { screenById } from "../../src/model/edit.js";
 import { GRAIN_DATA_URI } from "../../src/model/grain.js";
+import { effectiveMotions, effectiveTokens } from "../../src/model/library-view.js";
 import { starterPaint } from "../../src/model/paint.js";
 import { runCss } from "../../src/model/run-style.js";
 import { runsOf } from "../../src/model/runs.js";
@@ -28,12 +29,14 @@ import {
   screenCss,
 } from "../../src/model/style.js";
 import { makeResolver, type Resolver } from "../../src/model/tokens.js";
-import type { DesignFile, Node, Screen } from "../../src/model/types.js";
+import type { DesignFile, Motions, Node, Screen } from "../../src/model/types.js";
 import { underChain } from "../../src/model/under.js";
 import { insetsOf, isPhone, keyboardHeight, keyboardIn, shownAt } from "../../src/model/widths.js";
 import { registerDocFonts, registerFonts } from "./fonts.js";
 import { Dots, Icon, Vector } from "./Glyphs.js";
 import { Keyboard } from "./Keyboard.js";
+import { MotionLayer } from "./MotionLayer.js";
+import { motionLight } from "./motion-light.js";
 import { scrollAttrs, useScrolls } from "./scroll.js";
 
 export type Play = {
@@ -61,6 +64,13 @@ export type ArtProps = {
   readonly play?: Play;
   /** No motion (the board at rest, pictures). */
   readonly still?: boolean;
+  /**
+   * Canvas layers play live (a hovered or selected board screen, the Components Sheet, Try it,
+   * Compare); otherwise they show their still and hold no WebGL context.
+   */
+  readonly liveMotion?: boolean;
+  /** Headless `look` and picture export: canvas layers wait for `settleMotions`' stills. */
+  readonly capture?: boolean;
   /** Nothing focusable or pressable (pictures and card stills). */
   readonly inert?: boolean;
   /** The editor's tree, when it isn't the screen's own (a draft in a state). */
@@ -78,6 +88,15 @@ type Ctx = {
   readonly assetUrl: ArtProps["assetUrl"];
   readonly play?: Play;
   readonly still: boolean;
+  /** Canvas layers play rather than show their still. */
+  readonly liveMotion: boolean;
+  /** Headless capture: canvas layers take the stills `settleMotions` paints. */
+  readonly capture: boolean;
+  /** The file's motions and its libraries' (`<kit>.<id>`). */
+  readonly motions: Motions | undefined;
+  /** The mode drawn and whether its ground reads light, for canvas layers. */
+  readonly mode: string;
+  readonly light: boolean;
   readonly insets: { readonly top: number; readonly bottom: number };
   /** The field with the keyboard's focus. */
   readonly focus?: string;
@@ -165,6 +184,21 @@ function Layer({
         </div>
       );
     }
+    case "canvas":
+      return (
+        <MotionLayer
+          node={node}
+          layer={layer}
+          style={css(style)}
+          motions={ctx.motions}
+          resolve={ctx.resolve}
+          mode={ctx.mode}
+          light={ctx.light}
+          still={ctx.capture}
+          live={ctx.liveMotion && !ctx.beneath}
+          press={press.role ? press : undefined}
+        />
+      );
     case "icon":
       // A pressable icon takes the press and the focus itself (a wrapper of display: contents
       // can't be focused).
@@ -791,6 +825,8 @@ type BodyProps = Pick<
 > & {
   readonly width: number;
   readonly still: boolean;
+  readonly liveMotion: boolean;
+  readonly capture: boolean;
   readonly beneath: boolean;
 };
 
@@ -804,14 +840,16 @@ function Body({
   assetUrl,
   play,
   still,
+  liveMotion,
+  capture,
   tree,
   typing,
   beneath,
 }: BodyProps) {
-  const resolve = useMemo(
-    () => makeResolver(file.tokens, screen.mode ?? mode),
-    [file.tokens, screen.mode, mode],
-  );
+  // Linked libraries' tokens sit beneath the file's own (memoised per file, so this holds).
+  const tokens = effectiveTokens(file);
+  const drawnMode = screen.mode ?? mode;
+  const resolve = useMemo(() => makeResolver(tokens, drawnMode), [tokens, drawnMode]);
   // Instances drawn as layers, data sets filled, then the width's changes: the one path
   // every viewer uses (shownAt), so they all show the same thing, beneath or not.
   const root = shownAt(file, screen, { state, width, tree });
@@ -827,6 +865,11 @@ function Body({
     assetUrl,
     play,
     still,
+    liveMotion: liveMotion && !capture,
+    capture,
+    motions: effectiveMotions(file),
+    mode: drawnMode,
+    light: motionLight(resolve, drawnMode, root.fill),
     insets: keyboard ? { top: insets.top, bottom: 0 } : insets,
     focus: keyboard?.focus,
     beneath,
@@ -869,7 +912,7 @@ function Body({
         ))}
         {typeof root.grain === "number" && root.grain > 0 && <GrainOverlay opacity={root.grain} />}
       </div>
-      {keyboard && <Keyboard height={keys} bottom={insets.bottom} mode={screen.mode ?? mode} />}
+      {keyboard && <Keyboard height={keys} bottom={insets.bottom} mode={drawnMode} />}
     </>
   );
 }
@@ -892,6 +935,8 @@ export const Art = memo(function Art({
   assetUrl,
   play,
   still = false,
+  liveMotion = false,
+  capture = false,
   inert = false,
   tree,
   typing,
@@ -931,6 +976,8 @@ export const Art = memo(function Art({
                 width={drawnWidth}
                 assetUrl={assetUrl}
                 still
+                liveMotion={false}
+                capture={capture}
                 beneath
               />
             </div>
@@ -946,6 +993,8 @@ export const Art = memo(function Art({
         assetUrl={assetUrl}
         play={play}
         still={still}
+        liveMotion={liveMotion}
+        capture={capture}
         tree={tree}
         typing={typing}
         beneath={outgoing}

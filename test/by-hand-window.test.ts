@@ -80,6 +80,8 @@ const file = (id: string, title: string, updated: number): FileSummary => ({
   updated,
   screens: 1,
   pages: 1,
+  components: 0,
+  tokens: 0,
   rev: 1,
 });
 

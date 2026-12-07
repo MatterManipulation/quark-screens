@@ -13,6 +13,7 @@ import {
   ImportRefused,
   JourneyGone,
   LayerGone,
+  MotionGone,
   NoteGone,
   NoteNotYours,
   OptionGone,
@@ -39,6 +40,7 @@ export {
   ImportRefused,
   JourneyGone,
   LayerGone,
+  MotionGone,
   NoteGone,
   NoteNotYours,
   OptionGone,
@@ -86,6 +88,11 @@ const FileSummary = Schema.Struct({
   updated: Schema.Finite,
   screens: Schema.Int,
   pages: Schema.Int,
+  /** Its own components and tokens: what linking it as a library would bring. */
+  components: Schema.Int,
+  tokens: Schema.Int,
+  /** Its newest Version saved on purpose: a file linking it is offered this one. */
+  latestSavedRev: optional(rev),
   rev,
   archived: optional(Schema.Literal(true)),
   proposal: optional(Schema.Literal(true)),
@@ -192,7 +199,23 @@ export const VersionWire = Schema.Struct({
   note: Schema.String,
   kind: Schema.Literals(["create", "person", "agent", "keep", "restore"]),
   by: Schema.NullOr(Author),
+  /** Saved on purpose (Save a version, save_version, Keep), not cut automatically. */
+  saved: optional(Schema.Literal(true)),
 });
+
+/** A linked library's ID in the file: what its components are prefixed with (`matter.button`). */
+const kit = Schema.String.check(Schema.isMinCodePoints(1), Schema.isMaxCodePoints(32));
+
+/** What a library update drops that the file still uses (src/model/library-update.ts). */
+const BrokenWire = Schema.Struct({
+  kind: Schema.Literals(["component", "variant", "token", "motion"]),
+  /** `<kit>.<id>` for a component, the token's name for a token. */
+  id: Schema.String,
+  name: optional(Schema.String),
+  /** For a variant: what an instance sets that the component no longer has. */
+  problem: optional(Schema.String),
+});
+export type BrokenWire = typeof BrokenWire.Type;
 
 export const Library = defineService("library", {
   files: Schema.Struct({
@@ -303,6 +326,59 @@ export const Library = defineService("library", {
       weight: optional(Schema.String),
     }),
     errors: [AssetRefused, StoreFailed],
+  },
+  /** Link another file as a library at a saved Version; without one, its head (saved first if it isn't). Linking again moves the link. */
+  linkLibrary: {
+    input: { file: id, base: rev, id: kit, from: id, version: optional(rev) },
+    output: Schema.Struct({ rev, version: rev }),
+    errors: [FileGone, FileChanged, EditRejected, StoreFailed],
+  },
+  /** What pulling a linked library's newer saved Version (its newest by default) would do, for Compare. */
+  previewLibraryUpdate: {
+    input: { file: id, id: kit, version: optional(rev) },
+    output: Schema.Struct({
+      /** The library Version it would pin. */
+      rev,
+      note: optional(Schema.String),
+      /** Both sides as JSON text, as OpenFile.doc. */
+      currentDoc: Schema.String,
+      updatedDoc: Schema.String,
+      /** Screens the update changes, by ID. */
+      screens: Schema.Array(Schema.String),
+      /** What the file uses that the Version drops; pull refuses unless keepRemoved. */
+      broken: Schema.Array(BrokenWire),
+      canKeepRemoved: Schema.Boolean,
+    }),
+    errors: [FileGone, VersionGone, EditRejected],
+  },
+  pullLibraryUpdate: {
+    input: {
+      file: id,
+      base: rev,
+      id: kit,
+      version: optional(rev),
+      /** Keep what the Version drops as this file's own, so no screen breaks. */
+      keepRemoved: optional(Schema.Boolean),
+    },
+    output: Schema.Struct({ rev, version: rev }),
+    errors: [FileGone, FileChanged, VersionGone, EditRejected, StoreFailed],
+  },
+  /** Unlink a library: "used" (default) copies what the file uses into it; "none" refuses while anything does. */
+  unlinkLibrary: {
+    input: { file: id, base: rev, id: kit, keep: optional(Schema.Literals(["used", "none"])) },
+    output: Schema.Struct({ rev }),
+    errors: [FileGone, FileChanged, EditRejected, StoreFailed],
+  },
+  /** Copy a linked component (`<kit>.<id>`) into the file; its instances here use the copy. */
+  detachComponent: {
+    input: {
+      file: id,
+      base: rev,
+      component: Schema.String.check(Schema.isMinCodePoints(1), Schema.isMaxCodePoints(100)),
+      as: optional(id),
+    },
+    output: Schema.Struct({ rev, component: Schema.String }),
+    errors: [FileGone, FileChanged, EditRejected, StoreFailed],
   },
   /** The person names the file as it stands as a Version, as `save_version` does for an agent. */
   saveVersion: {
@@ -451,6 +527,9 @@ export const Design = defineService("design", {
       file: fileRef,
       screen: optional(id),
       component: optional(id.annotate({ description: "Read this component instead of a screen." })),
+      motion: optional(
+        id.annotate({ description: "Read this motion's source, params and bound tokens." }),
+      ),
       state: optional(id),
       layer: optional(Schema.String.check(Schema.isMinCodePoints(1), Schema.isMaxCodePoints(200))),
       depth: optional(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 40 }))),
@@ -471,18 +550,27 @@ export const Design = defineService("design", {
       cursor,
     },
     output: Schema.Json,
-    errors: [FileGone, ScreenGone, StateGone, ComponentGone, OptionGone, LayerGone],
+    errors: [FileGone, ScreenGone, StateGone, ComponentGone, MotionGone, OptionGone, LayerGone],
     tool: {
       title: "Read a screen",
       description:
-        "One screen's layer tree (or a subtree), its states and links, and the revision; a component; or the brief.",
+        "One screen's layer tree (or a subtree), its states and links, and the revision; a component; a motion; or the brief.",
       read: true,
     },
   },
   kit: {
     input: {
       topic: optional(
-        Schema.Literals(["fields", "ops", "components", "icons", "fonts", "parts", "starters"]),
+        Schema.Literals([
+          "fields",
+          "ops",
+          "components",
+          "motions",
+          "icons",
+          "fonts",
+          "parts",
+          "starters",
+        ]),
       ),
       query: optional(Schema.String.check(Schema.isMaxCodePoints(240))),
     },

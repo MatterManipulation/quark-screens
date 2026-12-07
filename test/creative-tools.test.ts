@@ -453,7 +453,13 @@ describe("safe inline vector layer", () => {
 
     // Progressive discovery: kit ops and fields filter cleanly by query.
     const opsFiltered = kitAnswer("ops", "asset, link") as { ops: Record<string, string> };
-    expect(Object.keys(opsFiltered.ops)).toEqual(["link", "unlink", "asset"]);
+    expect(Object.keys(opsFiltered.ops)).toEqual([
+      "link",
+      "unlink",
+      "link_library",
+      "unlink_library",
+      "asset",
+    ]);
     const fieldsFiltered = kitAnswer("fields", "vector") as {
       byType: Record<string, Record<string, string>>;
     };

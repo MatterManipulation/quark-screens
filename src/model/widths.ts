@@ -2,8 +2,10 @@
 // differences. A layer's `at` holds the fields that change from a named width up
 // (mobile-first, above the screen's own width). One resolver turns a tree into the tree
 // drawn at a width, so the board, Try it, look, the card and read agree.
+
 import { expandTree, withFields } from "./components.js";
 import { expandData, picksFor, type SampleChoice } from "./data.js";
+import { effectiveComponents } from "./library-view.js";
 import { stateTree } from "./states.js";
 import type { DesignFile, Node, Screen } from "./types.js";
 
@@ -115,7 +117,7 @@ export function atWidth(
  * {data.…} words bound).
  */
 export function shownAt(
-  file: Pick<DesignFile, "components" | "breakpoints" | "data">,
+  file: Pick<DesignFile, "components" | "breakpoints" | "data" | "libraries">,
   screen: Screen,
   view: {
     readonly state?: string;
@@ -126,14 +128,14 @@ export function shownAt(
   } = {},
 ): Node {
   const { state, width, tree, choice } = view;
-  const drawn = expandTree(tree ?? stateTree(screen, state), file.components);
+  const drawn = expandTree(tree ?? stateTree(screen, state), effectiveComponents(file));
   const wide = atWidth(drawn, file, screen.w, width ?? screen.w);
   return expandData(wide, file, picksFor(screen, state), choice);
 }
 
 /** What a screen draws in a state at a width (its own when not given). */
 export function drawnAt(
-  file: Pick<DesignFile, "components" | "breakpoints" | "data">,
+  file: Pick<DesignFile, "components" | "breakpoints" | "data" | "libraries">,
   screen: Screen,
   state?: string,
   width?: number,
@@ -227,10 +229,12 @@ export function mergeAt(
   return Object.keys(all).length ? all : null;
 }
 
-/** Ops from the inspector at a breakpoint: field changes go there; names and the like stay shared. */
+/** Ops from the inspector at a breakpoint: field changes go there; names and component edits stay shared. */
 export function opsAt<T extends { readonly op: string }>(ops: readonly T[], at: string): T[] {
   return ops.map((op) => {
     if (op.op !== "set") return op;
+    if ("component" in op && (op as { readonly component?: unknown }).component !== undefined)
+      return op;
     const fields = (op as unknown as { fields: Record<string, unknown> }).fields;
     return Object.keys(fields).some((key) => sameAtEveryWidth.has(key)) ? op : { ...op, at };
   });

@@ -12,6 +12,7 @@ import type { DesignFile, Node, Run, Screen } from "../model/types.js";
 import { renderVectorSvg, vectorAspectRatio } from "../model/vector-safe.js";
 import { literal } from "./names.js";
 import { partKey, type ScreenStyles } from "./screen-css.js";
+import { canvasProps, type MotionImport, motionLocal } from "./tsx-canvas.js";
 import type { United } from "./union.js";
 import { variableResolver } from "./vars.js";
 
@@ -27,7 +28,8 @@ export type Helpers =
   | "pictures"
   | "press"
   | "pressKeys"
-  | "scrolled";
+  | "scrolled"
+  | MotionImport;
 
 type Context = {
   readonly file: DesignFile;
@@ -38,6 +40,10 @@ type Context = {
   /** Pressable layers inside or around another pressable one: a role, not a nested button. */
   readonly nested: ReadonlySet<string>;
   readonly pictures: ReadonlyMap<string, string>;
+  /** The screen's component name, so its MotionCanvas imports never clash with it. */
+  readonly component?: string;
+  /** Each motion the screen draws, by ID, with the name its module is imported as. */
+  readonly motions?: ReadonlyMap<string, string>;
   readonly uses: Set<Helpers>;
 };
 
@@ -294,8 +300,11 @@ function element(
   const pressed = ctx.presses.has(item.id);
   const kind = !pressed ? undefined : ctx.nested.has(item.id) ? "role" : "button";
   const tag = kind === "button" ? "button" : "div";
+  // A canvas layer's `motion` names the motion it plays, not a CSS loop.
   const motion = byState(ctx, item, (n) =>
-    typeof n.motion === "string" && n.motion !== "none" ? n.motion : undefined,
+    n.type !== "canvas" && typeof n.motion === "string" && n.motion !== "none"
+      ? n.motion
+      : undefined,
   );
   const motionAttr = motion === "undefined" ? [] : [`data-motion={${motion}}`];
   const own = (extra: string[]) => [
@@ -421,6 +430,17 @@ function element(
           ? ["aria-hidden={true}"]
           : ['role="img"', `aria-label={${label}}`]),
       ]);
+    }
+    case "canvas": {
+      const props = canvasProps(ctx, item);
+      if (!props) return make(tag, own([]));
+      ctx.uses.add("MotionCanvas");
+      const motionCanvas = motionLocal(ctx.component, "MotionCanvas");
+      if (kind)
+        return make(tag, own([]), [
+          `${pad}<${motionCanvas} ${props.join(" ")} style={{ width: "100%", height: "100%" }} />`,
+        ]);
+      return make(motionCanvas, [cls, id, ...props]);
     }
     case "progress": {
       const bar = ctx.styles.classes.get(partKey(item.id, "bar")) ?? "";

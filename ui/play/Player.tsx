@@ -17,6 +17,7 @@ import { underOf } from "../../src/model/under.js";
 import { extraWidths, widthLabel } from "../../src/model/widths.js";
 import { Art, type Play } from "../art/Art.js";
 import { Glyph } from "../editor/glyph.js";
+import { useArrivalKey, useReplayEnter } from "./arrival.js";
 import { JourneyControls } from "./journeys/JourneyControls.js";
 import { JourneyPanel } from "./journeys/JourneyPanel.js";
 import { NameJourney } from "./journeys/NameJourney.js";
@@ -121,6 +122,14 @@ export function Player({
   const scale = screen ? fitScale(space, width ?? screen.w, height) : 1;
 
   const stepKey = now?.key;
+  // Restart counts, so restarting on the start screen draws it afresh.
+  const [restarts, setRestarts] = useState(0);
+  const restart = () => {
+    setRestarts((count) => count + 1);
+    player.restart();
+  };
+  const artKey = useArrivalKey(state?.step.screen, stepKey, restarts);
+  useReplayEnter(art, stepKey, artKey);
   usePointing(art, stepKey, journeys.playback);
   // A new screen lands under a resting pointer: its pressable parts light on hover only once
   // the pointer moves over them, so nothing looks picked that wasn't.
@@ -272,7 +281,7 @@ export function Player({
         ) : !screen ? (
           <ListState>
             This screen was removed.{" "}
-            <Button size="sm" onClick={player.restart}>
+            <Button size="sm" onClick={restart}>
               Restart
             </Button>
           </ListState>
@@ -314,7 +323,7 @@ export function Player({
               <div className="screens-player-backdrop" aria-hidden="true" />
             )}
             <section
-              key={now.key}
+              key={artKey}
               ref={art}
               tabIndex={-1}
               aria-label={title}
@@ -332,6 +341,7 @@ export function Player({
                 width={width}
                 assetUrl={assetUrl}
                 play={play}
+                liveMotion
                 inert={now.finished}
                 typing={typing}
                 hideUnder={holdBackdrop}
@@ -361,7 +371,7 @@ export function Player({
             onFollow={player.follow}
             onTimer={player.skipTimer}
             onBack={player.back}
-            onRestart={player.restart}
+            onRestart={restart}
             onHint={() => setHinting((n) => n + 1)}
             most={space && space.w < NARROW_PLAYER ? WAYS_NARROW : WAYS_WIDE}
           />
@@ -381,7 +391,7 @@ export function Player({
             icon={<Icon name="restart" />}
             aria-label="Restart"
             disabled={!state}
-            onClick={player.restart}
+            onClick={restart}
           />
         </Tooltip>
         <span className="screens-player-title" title={title}>

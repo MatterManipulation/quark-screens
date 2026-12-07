@@ -9,6 +9,8 @@ export type VersionFacts = {
   readonly kind: VersionKind;
   readonly by: { readonly name: string } | null;
   readonly note: string;
+  /** Saved on purpose (Save a version, save_version, Keep), not cut automatically. */
+  readonly saved?: boolean;
 };
 
 export type VersionWords = {
@@ -54,6 +56,7 @@ export function versionAnswer(version: VersionFacts) {
     by: words.who,
     kind: words.kind.toLowerCase(),
     note: version.note,
+    ...(version.saved && { saved: true }),
   };
 }
 

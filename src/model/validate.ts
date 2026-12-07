@@ -10,11 +10,19 @@ import { normalizeNode } from "./field-check.js";
 import { assetExtensions } from "./files.js";
 import { isValidFontFamily, isValidFontStyle, isValidFontWeight } from "./font-meta.js";
 import { journeysProblems } from "./journey-ops.js";
+import { checkLibraries, libraryBreakpoints } from "./library-check.js";
+import {
+  effectiveComponents,
+  effectiveMotions,
+  effectiveTokens,
+  tokenProvenance,
+} from "./library-view.js";
+import { checkMotionsInto } from "./motions.js";
 import { checkNode, checkState } from "./node-check.js";
 import { checkLinks, checkPages } from "./screen-check.js";
 import { aliasProblem, checkTokens } from "./token-check.js";
 import { tokenPath } from "./tokens.js";
-import type { DesignFile, Link, Node, NodeDelta, Tokens } from "./types.js";
+import type { DesignFile, Link, Node, NodeDelta } from "./types.js";
 import { underProblems } from "./under.js";
 import { checkBreakpoints } from "./width-check.js";
 
@@ -35,7 +43,7 @@ export type ReadResult<T> =
   | { readonly ok: false; readonly problems: readonly Problem[] };
 
 const fileKeys =
-  "format pages tokens links start assets components journeys data checks brief breakpoints";
+  "format pages tokens links start assets components motions journeys data checks brief breakpoints libraries";
 
 export function checkFile(
   value: unknown,
@@ -52,13 +60,27 @@ export function checkFile(
   const brief = value.brief === undefined ? undefined : briefProblem(value.brief);
   if (brief) report(context, "brief", brief);
   const tokensOk = checkTokens(context, value.tokens);
-  const tokens = tokensOk ? (value.tokens as Tokens) : undefined;
+  const assets = record(value.assets) ? value.assets : {};
+  const libraries = checkLibraries(context, value.libraries, assets);
+  // Library tokens sit beneath the file's own, one namespace: aliases resolve across both.
+  const linked = {
+    libraries,
+    components: record(value.components) ? value.components : {},
+    motions: record(value.motions) ? value.motions : {},
+  };
+  const asFile = tokensOk ? ({ ...linked, tokens: value.tokens } as DesignFile) : undefined;
+  const tokens = asFile && effectiveTokens(asFile);
   if (tokens)
     for (const name of Object.keys(tokens.set)) {
       const problem = aliasProblem(tokens, name);
-      if (problem) report(context, `tokens/${name}`, problem);
+      if (!problem) continue;
+      const from = asFile && tokenProvenance(asFile, name);
+      report(
+        context,
+        from?.kind === "library" ? `libraries/${from.kit}/tokens/${name}` : `tokens/${name}`,
+        problem,
+      );
     }
-  const assets = record(value.assets) ? value.assets : {};
   if (value.assets !== undefined) {
     if (!record(value.assets)) report(context, "assets", "assets: give an object of assets.");
     else {
@@ -83,24 +105,37 @@ export function checkFile(
       }
     }
   }
-  const components = record(value.components) ? value.components : {};
-  const known: Context = { ...context, tokens, assets, components, breakpoints };
-  const checkWith = (ctx: Context) =>
-    checkComponents(value.components, {
+  checkMotionsInto(value.motions, (at, message) => report(context, at, message), tokens);
+  // Linked components and motions draw as `<kit>.<id>` beside the file's own.
+  const components = effectiveComponents(linked as DesignFile) ?? {};
+  const motions = effectiveMotions(linked as DesignFile) ?? {};
+  const known: Context = { ...context, tokens, assets, components, motions, breakpoints };
+  // A library's width changes name its own breakpoints; they draw where the file has them.
+  const kitWidths =
+    libraries && new Set([...(breakpoints ?? []), ...libraryBreakpoints(libraries)]);
+  const checkWith = (ctx: Context, set: unknown, prefix = "") =>
+    checkComponents(set, {
       tree: (root, at) => {
         const ahead = context.problems.length;
-        checkNode(ctx, normalizeNode(root), at, new Set<string>(), 1);
+        checkNode(ctx, normalizeNode(root), `${prefix}${at}`, new Set<string>(), 1);
         return context.problems.length === ahead;
       },
-      state: (root, delta, at) => checkState(ctx, root, delta, at),
-      report: (at, message) => report(context, at, message),
+      state: (root, delta, at) => checkState(ctx, root, delta, `${prefix}${at}`),
+      report: (at, message) => report(context, `${prefix}${at}`, message),
       ...(options.icon && { icon: options.icon }),
+      motions,
     });
+  const checkAll = (ctx: Context) => {
+    if (value.components !== undefined) checkWith(ctx, value.components);
+    for (const [kit, library] of Object.entries(libraries ?? {}))
+      if (library.components)
+        checkWith({ ...ctx, breakpoints: kitWidths }, library.components, `libraries/${kit}/`);
+  };
   const clean = context.problems.length;
-  if (value.components !== undefined) checkWith(known);
+  checkAll(known);
   const full: Context = { ...known, componentsOk: context.problems.length === clean };
   // Once components hold together, the instances inside them are checked against each other.
-  if (value.components !== undefined && full.componentsOk) checkWith(full);
+  if (full.componentsOk) checkAll(full);
   const screens = checkPages(context, full, value.pages, { assets, components, tokens });
   checkLinks(context, value.links, screens);
   for (const problem of underProblems(screens)) report(context, problem.at, problem.message);

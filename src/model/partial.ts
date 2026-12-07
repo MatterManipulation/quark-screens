@@ -1,11 +1,13 @@
 // Partial Keep: a proposal as keepable parts (each screen, token, component, link, picture,
-// page and file-wide setting it changes), what each part needs to stand on its own, and the
+// page, linked library and file-wide setting it changes), what each part needs to stand on its own, and the
 // file with only the chosen parts laid over it. The merge does the work (mergeDocs `only`).
 import { allScreens, screenById } from "./edit.js";
-import { customFontFamily } from "./font-meta.js";
+import { splitLibraryId, tokenProvenance } from "./library-view.js";
 import { linkKey, mergeDocs } from "./merge.js";
 import { parsePartId } from "./merge-parts.js";
+import { usedMotions } from "./motions.js";
 import { planExpandedKeep } from "./partial-layers.js";
+import { refsIn } from "./refs.js";
 import type { DesignFile, Link, Screen } from "./types.js";
 
 export type PartKind = "screen" | "token" | "component" | "link" | "picture" | "page" | "other";
@@ -33,45 +35,6 @@ export const partKinds: readonly PartKind[] = [
 ];
 
 const json = (value: unknown) => JSON.stringify(value);
-const tokenRefs = /\{([^{}]+)\}/g;
-
-type Refs = { tokens: Set<string>; components: Set<string>; pictures: Set<string> };
-
-/** Tokens, components and pictures anything in `value` points at. */
-function refsIn(value: unknown, file: DesignFile): Refs {
-  const refs: Refs = { tokens: new Set(), components: new Set(), pictures: new Set() };
-  const assets = file.assets ?? {};
-  const fontsByFamily = new Map<string, string[]>();
-  for (const [id, asset] of Object.entries(assets)) {
-    if (asset.type !== "font/woff2") continue;
-    const fam = customFontFamily(asset);
-    fontsByFamily.set(fam, [...(fontsByFamily.get(fam) ?? []), id]);
-  }
-  const addFont = (family: unknown) => {
-    if (typeof family !== "string") return;
-    for (const id of fontsByFamily.get(family) ?? []) refs.pictures.add(id);
-  };
-  const walk = (item: unknown) => {
-    if (typeof item === "string") {
-      for (const match of item.matchAll(tokenRefs)) refs.tokens.add(match[1] ?? "");
-      if (Object.hasOwn(assets, item)) refs.pictures.add(item);
-    } else if (Array.isArray(item)) for (const inner of item) walk(inner);
-    else if (typeof item === "object" && item !== null) {
-      const record = item as Record<string, unknown>;
-      if (record.type === "instance" && typeof record.of === "string")
-        refs.components.add(record.of);
-      if (typeof record.family === "string") addFont(record.family);
-      if (record.type === "fontFamily") {
-        addFont(record.value);
-        if (record.modes && typeof record.modes === "object")
-          for (const val of Object.values(record.modes as Record<string, unknown>)) addFont(val);
-      }
-      for (const inner of Object.values(record)) walk(inner);
-    }
-  };
-  walk(value);
-  return refs;
-}
 
 /** Every layer ID in a screen, its states' added layers included. */
 function layerIds(screen: Screen): Set<string> {
@@ -138,10 +101,21 @@ export function proposalParts(base: DesignFile, proposed: DesignFile): readonly 
     drafts.push({ ...draft, needs });
   const usesOf = (value: unknown) => {
     const refs = refsIn(value, proposed);
+    // A linked token, component or motion comes with its library's part.
+    const kits = [
+      ...[...refs.components].map((id) => splitLibraryId(id)?.kit),
+      ...[...refs.motions].map((id) => splitLibraryId(id)?.kit),
+      ...[...refs.tokens].map((name) => {
+        const from = tokenProvenance(proposed, name);
+        return from?.kind === "library" ? from.kit : undefined;
+      }),
+    ].filter((kit) => kit !== undefined);
     return [
       ...[...refs.tokens].map((name) => `token:${name}`),
       ...[...refs.components].map((id) => `component:${id}`),
+      ...[...refs.motions].map((id) => `motion:${id}`),
       ...[...refs.pictures].map((id) => `picture:${id}`),
+      ...kits.map((kit) => `library:${kit}`),
     ];
   };
 
@@ -225,6 +199,34 @@ export function proposalParts(base: DesignFile, proposed: DesignFile): readonly 
     );
   }
 
+  const motionsBefore = base.motions ?? {};
+  const motionsAfter = proposed.motions ?? {};
+  for (const id of differing(motionsBefore, motionsAfter)) {
+    const motion = motionsAfter[id] ?? motionsBefore[id];
+    const change = changeOf(motionsBefore[id], motionsAfter[id]);
+    const needs =
+      change === "removed"
+        ? [
+            // Deleting a motion requires keeping the screen/component changes that dropped or retargeted its canvas layers.
+            ...allScreens(base)
+              .filter((screen) => usedMotions([screen.root, screen.states]).has(id))
+              .map((screen) => `screen:${screen.id}`),
+            ...Object.entries(base.components ?? {})
+              .filter(([, comp]) => usedMotions([comp.root, comp.props]).has(id))
+              .map(([compId]) => `component:${compId}`),
+          ]
+        : (motionsAfter[id]?.tokens ?? []).map((name) => `token:${name}`);
+    add(
+      {
+        id: `motion:${id}`,
+        kind: "other",
+        name: `Motion: ${motion?.name ?? id}`,
+        change,
+      },
+      needs,
+    );
+  }
+
   const linksBefore = new Map(baseLinks.map((link) => [linkKey(link), link]));
   const linksAfter = new Map((proposed.links ?? []).map((link) => [linkKey(link), link]));
   for (const key of differing(Object.fromEntries(linksBefore), Object.fromEntries(linksAfter))) {
@@ -244,9 +246,22 @@ export function proposalParts(base: DesignFile, proposed: DesignFile): readonly 
     );
   }
 
+  const librariesBefore = base.libraries ?? {};
+  const librariesAfter = proposed.libraries ?? {};
+  for (const kit of differing(librariesBefore, librariesAfter)) {
+    const library = librariesAfter[kit] ?? librariesBefore[kit];
+    add({
+      id: `library:${kit}`,
+      kind: "other",
+      name: `Library ${library?.title ?? kit}`,
+      change: changeOf(librariesBefore[kit], librariesAfter[kit]),
+    });
+  }
+
+  // Pictures a library carried come with its part.
   const assetsBefore = base.assets ?? {};
   for (const [id, asset] of Object.entries(proposed.assets ?? {}))
-    if (!Object.hasOwn(assetsBefore, id))
+    if (!Object.hasOwn(assetsBefore, id) && asset.kit === undefined)
       add({ id: `picture:${id}`, kind: "picture", name: asset.name, change: "added" });
 
   for (const page of proposed.pages) {

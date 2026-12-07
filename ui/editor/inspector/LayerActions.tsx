@@ -2,6 +2,7 @@
 // component in place; an instance detaches or drops its overrides; a layer inside an
 // instance drops its own override.
 import { ActionMenu, Button, Tooltip, useActionMenu } from "@matter/ui";
+import { ownParts } from "../../../src/model/library-view.js";
 import type { Node } from "../../../src/model/types.js";
 import { type LayerActs, useLayerActsHere } from "../clipboard/useLayerActs.js";
 import { Glyph } from "../glyph.js";
@@ -47,7 +48,7 @@ function handActs(t: Target, hand: LayerActs | undefined): Act[][] {
 }
 
 function freshId(t: Target, stem: string): string {
-  const taken = t.doc.components ?? {};
+  const taken = ownParts(t.doc).components ?? {};
   let id = stem.slice(0, 60);
   for (let n = 2; Object.hasOwn(taken, id); n++) id = `${stem.slice(0, 56)}-${n}`;
   return id;
@@ -123,7 +124,7 @@ function actsFor(t: Target): Act[] {
               name:
                 typeof only.name === "string" && only.name
                   ? only.name
-                  : `Component ${Object.keys(t.doc.components ?? {}).length + 1}`,
+                  : `Component ${Object.keys(ownParts(t.doc).components ?? {}).length + 1}`,
             },
           ],
           "Make component",

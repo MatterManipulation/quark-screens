@@ -1,18 +1,13 @@
 // The file's tokens in the W3C design-tokens format (one file per mode, aliases kept), and
 // as CSS variables per mode. The DTCG files are the source the native platforms print from.
 import { leadingCss, shadowCss } from "../model/style.js";
-import { tokenPath, tokenValue } from "../model/tokens.js";
+import { ownValue, tokenPath, tokenValue } from "../model/tokens.js";
 import type { Token, Tokens, TokenValue, Typography } from "../model/types.js";
 import { cssVar } from "./names.js";
 import { modeVariables } from "./vars.js";
 
 type Json = string | number | boolean | null | readonly Json[] | { readonly [key: string]: Json };
 type Group = { [key: string]: Json | Group };
-
-/** A token's own value in a mode, before aliases are followed (as the resolver reads it). */
-function ownValue(tokens: Tokens, token: Token, mode: string): TokenValue | undefined {
-  return token.modes?.[mode] ?? token.value ?? token.modes?.[tokens.modes[0] ?? ""];
-}
 
 const isRef = (value: unknown): value is string => tokenPath(value) !== undefined;
 const px = (value: unknown): Json =>

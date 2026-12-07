@@ -294,6 +294,7 @@ export function EffectsSection({ t }: { t: Target }) {
   const hasGrain =
     grain !== undefined && (isMixed(grain) || (typeof grain === "number" && grain > 0));
   const hasBlend = blend !== undefined && blend !== "normal";
+  const cssMotionAllowed = t.has("motion") && !t.types.includes("canvas");
   const hasMotion = motion !== undefined && motion !== "none";
   const entries = [
     ...(t.has("shadow") && shadow === undefined
@@ -321,7 +322,7 @@ export function EffectsSection({ t }: { t: Target }) {
     ...(t.has("blend") && !hasBlend
       ? [{ label: "Add blend mode", onSelect: () => t.set({ blend: "multiply" }, "Add blend") }]
       : []),
-    ...(t.has("motion") && !hasMotion
+    ...(cssMotionAllowed && !hasMotion
       ? [{ label: "Add motion", onSelect: () => t.set({ motion: "float" }, "Add motion") }]
       : []),
   ];
@@ -431,7 +432,7 @@ export function EffectsSection({ t }: { t: Target }) {
           />
         </Row>
       )}
-      {t.has("motion") && hasMotion && (
+      {cssMotionAllowed && hasMotion && (
         <Row label="Motion" changed={t.changed.has("motion")}>
           <MenuField
             size="sm"

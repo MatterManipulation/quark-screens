@@ -6,6 +6,7 @@ import "./inspect.css";
 import { CopyButton, Switch } from "@matter/ui";
 import type { Op } from "../../../src/model/edit.js";
 import { type FieldSpec, fields } from "../../../src/model/fields.js";
+import { effectiveComponents, withLibraries } from "../../../src/model/library-view.js";
 import {
   className,
   cssText,
@@ -83,8 +84,11 @@ function ValueRow({ value }: { readonly value: SpecValue }) {
 }
 
 export function InspectPanel({ doc, screen, state, mode, width, layer, onApply }: Props) {
+  const view = withLibraries(doc);
   const shownMode = screen.mode ?? mode;
-  const spec = layer ? layerSpec(doc, screen, { layer, mode: shownMode, state, width }) : undefined;
+  const spec = layer
+    ? layerSpec(view, screen, { layer, mode: shownMode, state, width })
+    : undefined;
   const node = layer ? findNode(stateTree(screen, state), layer) : undefined;
   const stateName = state ? screen.states?.find((item) => item.id === state)?.name : undefined;
   const where = [
@@ -92,9 +96,13 @@ export function InspectPanel({ doc, screen, state, mode, width, layer, onApply }
     shownMode[0]?.toUpperCase() + shownMode.slice(1),
     width !== undefined && width !== screen.w ? widthLabel(doc, width) : undefined,
   ].filter(Boolean);
-  const title = spec ? (node ? layerName(node, doc.components) : spec.layer) : screen.name;
+  const title = spec
+    ? node
+      ? layerName(node, effectiveComponents(doc))
+      : spec.layer
+    : screen.name;
   const css = spec ? cssText(spec.css, className(spec.layer)) : "";
-  const tokens = spec && spec.tokens.length > 0 ? tokensCss(doc, spec.tokens, shownMode) : "";
+  const tokens = spec && spec.tokens.length > 0 ? tokensCss(view, spec.tokens, shownMode) : "";
   return (
     <section className="screens-inspector screens-spec" aria-label="Inspect">
       <div className="screens-insp-head">

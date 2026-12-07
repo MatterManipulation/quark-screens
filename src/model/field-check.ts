@@ -1,7 +1,8 @@
 // Each layer field's own check (its value's shape, not what it points at), the CSS words
 // agents reach for, and the patterns IDs and token names follow.
 import { record } from "./check-context.js";
-import { type FieldName, type FieldSpec, fields, isFieldName } from "./fields.js";
+import { type FieldName, type FieldSpec, fields, isFieldName, type NodeType } from "./fields.js";
+import { isValidMotionRef, motionLimits, motionParamNamePattern } from "./motions.js";
 import { isPictureByMode } from "./picture-modes.js";
 import { joinRuns, normalizeRuns, type RunStyleKey, runStyleKeys } from "./runs.js";
 import { tokenPath } from "./tokens.js";
@@ -222,6 +223,27 @@ export function checker(spec: FieldSpec): Check {
         v.every((item) => typeof item === "string" && [...item].length <= 40)
           ? undefined
           : "is a list of 1–60 short text labels";
+    case "motion":
+      return (v) =>
+        typeof v === "string" && spec.values?.includes(v)
+          ? undefined
+          : `is one of ${spec.values?.join(", ")}`;
+    case "params":
+      return (v) => {
+        if (!record(v)) return "is an object of { name: string | number | boolean } parameters";
+        const entries = Object.entries(v);
+        if (entries.length > motionLimits.maxParams)
+          return `holds at most ${motionLimits.maxParams} parameters`;
+        for (const [key, item] of entries) {
+          if (!motionParamNamePattern.test(key)) return `has invalid parameter name "${key}"`;
+          const ok =
+            typeof item === "string" ||
+            typeof item === "boolean" ||
+            (typeof item === "number" && Number.isFinite(item));
+          if (!ok) return `parameter "${key}" must be text, a finite number, or true/false`;
+        }
+        return undefined;
+      };
   }
 }
 
@@ -263,7 +285,16 @@ const checks: Record<FieldName, Check> = Object.fromEntries(
   Object.entries(fields).map(([name, spec]) => [name, checker(spec)]),
 ) as Record<FieldName, Check>;
 
-export function checkField(name: FieldName, value: unknown): string | undefined {
+export function checkField(
+  name: FieldName,
+  value: unknown,
+  nodeType?: NodeType,
+): string | undefined {
+  if (name === "motion" && nodeType === "canvas") {
+    return typeof value === "string" && isValidMotionRef(value)
+      ? undefined
+      : "is a motion ID from the file's motions";
+  }
   return checks[name](value);
 }
 

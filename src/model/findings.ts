@@ -2,11 +2,13 @@
 // 44 px, raw colours a token already names, and layers that look pressable but lead nowhere.
 // All from the model, over every state and mode. What needs the laid-out screen (cut-off
 // text, hugging sizes) is measured by `look`.
+
 import { colourKey } from "./colour.js";
 import { contrastIssues, isDisabled } from "./contrast.js";
 import { shownTree, templateOf } from "./data.js";
 import { allScreens } from "./edit.js";
 import { fields } from "./fields.js";
+import { withLibraries } from "./library-view.js";
 import { linksAt, type Step, stepKey } from "./routes.js";
 import { makeResolver, tokenPath, tokenValue } from "./tokens.js";
 import type { DesignFile, Node, Screen } from "./types.js";
@@ -142,9 +144,10 @@ function rawColours(tree: Node, byColour: ReadonlyMap<string, string[]>, where: 
 
 /** Every finding on every screen, each once with the steps and modes it shows in. */
 export function findings(
-  file: DesignFile,
-  screens: readonly Screen[] = allScreens(file),
+  input: DesignFile,
+  screens: readonly Screen[] = allScreens(input),
 ): Finding[] {
+  const file = withLibraries(input);
   const found = new Map<string, Finding>();
   const byColour = tokenColours(file);
   for (const screen of screens) {

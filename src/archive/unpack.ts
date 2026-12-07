@@ -153,6 +153,7 @@ function versionOf(value: unknown, rev: number): BundleVersion | undefined {
     by: by as BundleVersion["by"],
     note: value.note,
     kind,
+    ...(value.saved === true && { saved: true as const }),
     doc: value.doc,
   };
 }

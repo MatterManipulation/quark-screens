@@ -528,6 +528,15 @@ export function nodeCss(node: Node, context: StyleContext): Css {
       }
       break;
     }
+    case "canvas": {
+      css.display = "block";
+      css.position = css.position ?? "relative";
+      css.overflow = "hidden";
+      css.flexShrink = 0;
+      if (node.w === undefined) css.width = "160px";
+      if (node.h === undefined) css.height = "160px";
+      break;
+    }
   }
   return css;
 }

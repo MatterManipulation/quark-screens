@@ -37,7 +37,8 @@ const desk = (doc: DesignFile): DesignFile => ({
   ],
 });
 
-describe("notes through the window and the feedback tool", () => {
+// Builds and runs the quark first: under a full parallel run that alone nears 5 s.
+describe("notes through the window and the feedback tool", { timeout: 30_000 }, () => {
   test("pin, read, reply with a fix, Keep resolves, resolve and reopen, delete, share", () =>
     Effect.runPromise(
       Effect.scoped(

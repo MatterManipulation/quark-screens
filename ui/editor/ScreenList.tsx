@@ -4,7 +4,9 @@
 import { Button, ConfirmModal, RenameField, Tooltip } from "@matter/ui";
 import { type PointerEvent, useEffect, useRef, useState } from "react";
 import type { Op } from "../../src/model/edit.js";
+import { effectiveComponents } from "../../src/model/library-view.js";
 import type { DesignFile, Node, Page, Screen } from "../../src/model/types.js";
+import { hasComponentsSheet, totalComponentCount } from "./components/model.js";
 import { Glyph } from "./glyph.js";
 import { LayerTree } from "./LayerTree.js";
 import { RowMenu } from "./RowMenu.js";
@@ -35,6 +37,10 @@ type Props = {
   /** Why the sidebar may not change the file now (a past Version is on the board): its writes
    * are disabled, saying so; picking screens still works. */
   readonly locked?: string;
+  /** Whether the Components Sheet is currently open on the center stage. */
+  readonly showingComponents?: boolean;
+  /** Switch the center stage to the Components Sheet. */
+  readonly onComponents?: () => void;
 };
 
 type Drag = { readonly screen: string; readonly x: number; readonly y: number; moved: boolean };
@@ -150,8 +156,23 @@ export function ScreenList(props: Props) {
     ],
   ];
 
+  const showComponentsRow = hasComponentsSheet(doc) && Boolean(props.onComponents);
+  const componentCount = showComponentsRow ? totalComponentCount(doc) : 0;
+  const components = effectiveComponents(doc);
+
   return (
     <div className="screens-parts">
+      {showComponentsRow && props.onComponents && (
+        <div
+          className="screens-row screens-components-row"
+          aria-current={props.showingComponents ? "true" : undefined}
+        >
+          <button type="button" className="screens-row-pick" onClick={props.onComponents}>
+            <Glyph name="component" size={13} className="screens-row-glyph" />
+            <span className="screens-row-title">Components · {componentCount}</span>
+          </button>
+        </div>
+      )}
       {doc.pages.map((page) => (
         <section key={page.id} className="screens-page" aria-label={page.name}>
           {paged && (
@@ -205,7 +226,7 @@ export function ScreenList(props: Props) {
           )}
           <ul data-page-drop={page.id} data-drop={over === page.id ? "end" : undefined}>
             {page.screens.map((item) => {
-              const active = item.id === props.screen;
+              const active = !props.showingComponents && item.id === props.screen;
               const expanded = active && collapsed !== item.id && Boolean(props.tree);
               return (
                 <li key={item.id}>
@@ -270,7 +291,7 @@ export function ScreenList(props: Props) {
                       scope={{ screen: item.id, ...(props.state && { state: props.state }) }}
                       label={`Layers of ${item.name}`}
                       selected={props.selected}
-                      components={doc.components}
+                      components={components}
                       onLayer={props.onLayer}
                       onApply={onApply}
                       locked={props.locked}

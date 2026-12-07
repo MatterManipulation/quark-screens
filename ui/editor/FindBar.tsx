@@ -5,6 +5,7 @@ import { Button, SearchField, TextField, Tooltip } from "@matter/ui";
 import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
 import type { Op } from "../../src/model/edit.js";
 import { screenById } from "../../src/model/edit.js";
+import { effectiveComponents, withLibraries } from "../../src/model/library-view.js";
 import { replaceOne } from "../../src/model/replace.js";
 import type { DesignFile } from "../../src/model/types.js";
 import { classify, findUses, type Use } from "../../src/model/uses.js";
@@ -21,7 +22,7 @@ type Props = {
 /** Where a use is, as the person reads it: "Home · Failed", "Button component". */
 export function placeOf(doc: DesignFile, use: Use): string {
   if (!use.screen)
-    return `${doc.components?.[use.component ?? ""]?.name ?? use.component} component`;
+    return `${effectiveComponents(doc)?.[use.component ?? ""]?.name ?? use.component} component`;
   const screen = screenById(doc, use.screen);
   const state = use.state ? screen?.states?.find((item) => item.id === use.state)?.name : undefined;
   return [screen?.name ?? use.screen, state].filter(Boolean).join(" · ");
@@ -38,14 +39,16 @@ export function FindBar({ doc, onGo, onApply, onClose }: Props) {
   const [replacing, setReplacing] = useState(false);
   const [next, setNext] = useState("");
   const field = useRef<HTMLInputElement>(null);
-  const kind = query.trim() ? classify(doc, query.trim()).kind : undefined;
-  const uses = useMemo(
-    () => (query.trim() ? findUses(doc, classify(doc, query.trim())) : []),
-    [doc, query],
-  );
+  const trimmed = query.trim();
+  const view = withLibraries(doc);
+  const parsed = useMemo(() => (trimmed ? classify(view, trimmed) : undefined), [view, trimmed]);
+  const kind = parsed?.kind;
+  const uses = useMemo(() => (parsed ? findUses(view, parsed) : []), [view, parsed]);
+  const editableUses = useMemo(() => (parsed ? findUses(doc, parsed) : []), [doc, parsed]);
   const at = uses.length ? Math.min(index, uses.length - 1) : 0;
   const current = uses[at];
   const canReplace = kind === "text" || kind === "token";
+  const hasReadOnlyMatches = uses.length > editableUses.length;
 
   useEffect(() => field.current?.focus(), []);
   // The board follows the use shown, once per change of search or step.
@@ -66,12 +69,12 @@ export function FindBar({ doc, onGo, onApply, onClose }: Props) {
   };
   const replaceShown = () => {
     if (!current) return;
-    const op = replaceOne(doc, current, query.trim(), next);
+    const op = replaceOne(doc, current, trimmed, next);
     if (op) onApply([op], "Replace");
   };
   const replaceAll = () => {
-    if (!uses.length) return;
-    onApply([{ op: "replace", find: query.trim(), with: next }], "Replace all");
+    if (!editableUses.length) return;
+    onApply([{ op: "replace", find: trimmed, with: next }], "Replace all");
   };
   const tokenWanted = kind === "token" && next !== "" && !/^\{[^{}]+\}$/.test(next);
 
@@ -152,15 +155,24 @@ export function FindBar({ doc, onGo, onApply, onClose }: Props) {
           <Button
             size="sm"
             variant="primary"
-            disabled={!canReplace || !uses.length || tokenWanted}
+            disabled={!canReplace || !editableUses.length || tokenWanted}
             onClick={replaceAll}
           >
-            Replace all
+            {hasReadOnlyMatches && editableUses.length > 0
+              ? `Replace all (${editableUses.length})`
+              : "Replace all"}
           </Button>
         </div>
       )}
       {replacing && !canReplace && kind && (
         <p className="screens-find-where">Replace changes words or a token.</p>
+      )}
+      {replacing && canReplace && hasReadOnlyMatches && (
+        <p className="screens-find-where">
+          {editableUses.length === 0
+            ? "Matches are only in read-only linked libraries."
+            : `Replace all updates ${editableUses.length} local ${editableUses.length === 1 ? "match" : "matches"}; linked libraries are read-only.`}
+        </p>
       )}
       {tokenWanted && <p className="screens-find-where">Give a token, like {"{color.text}"}.</p>}
     </search>

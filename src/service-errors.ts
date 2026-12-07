@@ -18,6 +18,11 @@ export class ComponentGone extends CodedError<ComponentGone>()("SCREENS_COMPONEN
   message: ({ component }) => `There's no component ${component} in this file.`,
   agentGuidance: "Call outline for the component IDs.",
 }) {}
+export class MotionGone extends CodedError<MotionGone>()("SCREENS_MOTION_GONE", {
+  fields: { motion: Schema.String },
+  message: ({ motion }) => `There's no motion ${motion} in this file.`,
+  agentGuidance: "Call outline for the motion IDs.",
+}) {}
 export class StateGone extends CodedError<StateGone>()("SCREENS_STATE_GONE", {
   fields: { state: Schema.String },
   message: ({ state }) => `There's no state ${state} on this screen.`,

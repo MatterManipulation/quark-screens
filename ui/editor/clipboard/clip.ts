@@ -6,6 +6,8 @@ import { freshCopies, namesIn, outermost, screenLayerIds } from "../../../src/mo
 import type { Op } from "../../../src/model/edit.js";
 import { fieldAllowed, fields, isFieldName, type NodeType } from "../../../src/model/fields.js";
 import { customFontFamily } from "../../../src/model/font-meta.js";
+import { componentIdPattern, freeId, rewriteOf } from "../../../src/model/library-parts.js";
+import { effectiveComponents, effectiveTokens } from "../../../src/model/library-view.js";
 import { pictureIds } from "../../../src/model/picture-modes.js";
 import { findNode } from "../../../src/model/states.js";
 import type {
@@ -65,6 +67,8 @@ function refsIn(value: unknown, into: Set<string>): void {
 
 /** The tokens, components and pictures `values` use, followed through aliases and components. */
 function carried(doc: DesignFile, values: readonly unknown[]): Carried {
+  const effectiveComps = effectiveComponents(doc);
+  const effectiveToks = effectiveTokens(doc);
   const tokens: Record<string, Token> = {};
   const components: Record<string, Component> = {};
   const assets: Record<string, Asset> = {};
@@ -93,7 +97,7 @@ function carried(doc: DesignFile, values: readonly unknown[]): Carried {
           carryFonts(inner?.family);
         }
       if (key === "of" && node.type === "instance" && typeof value === "string") {
-        const component = doc.components?.[value];
+        const component = effectiveComps?.[value];
         if (component && !components[value]) {
           components[value] = component;
           visitNode(component.root);
@@ -117,7 +121,7 @@ function carried(doc: DesignFile, values: readonly unknown[]): Carried {
   const queue = [...refs];
   while (queue.length) {
     const name = queue.pop() as string;
-    const token = doc.tokens.set[name];
+    const token = effectiveToks.set[name];
     if (!token || tokens[name]) continue;
     tokens[name] = token;
     if (token.type === "fontFamily") {
@@ -189,10 +193,24 @@ function fitModes(token: Token, modes: readonly string[]): Token {
   return { type: token.type, modes: fitted, ...(token.note && { note: token.note }) };
 }
 
-/** Ops that give `doc` the tokens, components and pictures it lacks. */
-function bringOps(doc: DesignFile, carry: Carried): Op[] {
+/** Sanitize a dotted or foreign component ID (such as `kit.button`) into a valid local ID stem. */
+function localComponentStem(id: string): string {
+  const stem = id
+    .replace(/[^A-Za-z0-9_-]+/g, "-")
+    .replace(/^[^A-Za-z0-9]+/, "")
+    .slice(0, 64);
+  return componentIdPattern.test(stem) ? stem : "component";
+}
+
+/** Ops that give `doc` the tokens, components and pictures it lacks, plus any renamed component IDs. */
+function bringOps(
+  doc: DesignFile,
+  carry: Carried,
+): { readonly ops: Op[]; readonly renamedComponents: ReadonlyMap<string, string> } {
   const ops: Op[] = [];
-  const missing = Object.entries(carry.tokens).filter(([name]) => !doc.tokens.set[name]);
+  const existingTokens = effectiveTokens(doc).set;
+  const existingComponents = effectiveComponents(doc);
+  const missing = Object.entries(carry.tokens).filter(([name]) => !existingTokens[name]);
   if (missing.length)
     ops.push({
       op: "tokens",
@@ -201,17 +219,30 @@ function bringOps(doc: DesignFile, carry: Carried): Op[] {
       ),
     });
   for (const [id, asset] of Object.entries(carry.assets))
-    if (!doc.assets?.[id]) ops.push({ op: "asset", id, ...asset });
-  for (const [id, component] of Object.entries(carry.components))
-    if (!doc.components?.[id])
-      ops.push({
-        op: "component",
-        id,
-        name: component.name,
-        root: component.root,
-        ...(component.props && { props: component.props }),
-      });
-  return ops;
+    if (!doc.assets?.[id]) {
+      const { kit: _kit, ...plain } = asset;
+      ops.push({ op: "asset", id, ...plain });
+    }
+  const taken = new Set(Object.keys(doc.components ?? {}));
+  const renamed = new Map<string, string>();
+  const missingComponents: [string, Component][] = [];
+  for (const [id, component] of Object.entries(carry.components)) {
+    if (existingComponents?.[id]) continue;
+    const localId =
+      componentIdPattern.test(id) && !taken.has(id) ? id : freeId(localComponentStem(id), taken);
+    taken.add(localId);
+    if (localId !== id) renamed.set(id, localId);
+    missingComponents.push([localId, component]);
+  }
+  for (const [localId, component] of missingComponents)
+    ops.push({
+      op: "component",
+      id: localId,
+      name: component.name,
+      root: rewriteOf(component.root, renamed),
+      ...(component.props && { props: rewriteOf(component.props, renamed) }),
+    });
+  return { ops, renamedComponents: renamed };
 }
 
 /**
@@ -243,7 +274,12 @@ export function pasteOps(
   scope: Scope,
   place: Place,
 ): { readonly ops: readonly Op[]; readonly ids: readonly string[] } {
-  const copies = freshCopies(clip.nodes, screenLayerIds(screen), namesIn(screen.root));
+  const { ops: brought, renamedComponents } = bringOps(doc, clip);
+  const copies = freshCopies(
+    rewriteOf(clip.nodes, renamedComponents),
+    screenLayerIds(screen),
+    namesIn(screen.root),
+  );
   const layers: Op[] = copies.map((node, index) => ({
     op: "layer",
     ...scope,
@@ -251,7 +287,7 @@ export function pasteOps(
     ...(place.at !== undefined && { at: place.at + index }),
     node,
   }));
-  return { ops: [...bringOps(doc, clip), ...layers], ids: copies.map((node) => node.id) };
+  return { ops: [...brought, ...layers], ids: copies.map((node) => node.id) };
 }
 
 /** Words pasted from outside: into the picked text layer, else as a new text layer. */
@@ -319,5 +355,5 @@ export function pasteStyleOps(
       ? [{ op: "set" as const, ...scope, layers: [node.id], fields: next }]
       : [];
   });
-  return sets.length ? [...bringOps(doc, clip), ...sets] : [];
+  return sets.length ? [...bringOps(doc, clip).ops, ...sets] : [];
 }

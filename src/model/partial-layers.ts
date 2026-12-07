@@ -1,6 +1,7 @@
 // Fine-grained partial Keep expansion: turns a screen or breakpoints part into atomic
 // screen-field, layer, layer-field, state, state-field and breakpoint parts with their needs.
 import { pageOf, screenById } from "./edit.js";
+import { splitLibraryId, tokenProvenance } from "./library-view.js";
 import { linkKey } from "./merge.js";
 import { breakpointPartId, clashTitle, layerPartId, parsePartId } from "./merge-parts.js";
 import { screenAtomChanges } from "./merge-screens.js";
@@ -32,7 +33,12 @@ type Helpers = {
   readonly refsIn: (
     value: unknown,
     file: DesignFile,
-  ) => { tokens: Set<string>; components: Set<string>; pictures: Set<string> };
+  ) => {
+    tokens: Set<string>;
+    components: Set<string>;
+    pictures: Set<string>;
+    motions: Set<string>;
+  };
   readonly standsIn: (
     base: DesignFile,
     at: { readonly screen: string; readonly state?: string; readonly layer?: string },
@@ -66,26 +72,53 @@ function expandedScreenParts(
 
   return atoms.map((atom) => {
     const needs: string[] = [];
-    if (atom.newParent && validNeed(atom.newParent)) needs.push(atom.newParent);
+    const need = (id: string) => {
+      if (validNeed(id)) needs.push(id);
+    };
+    // A linked component or token comes with its library's part.
+    const needComponent = (id: string) => {
+      need(`component:${id}`);
+      const kit = splitLibraryId(id)?.kit;
+      if (kit !== undefined) need(`library:${kit}`);
+    };
+    const needMotion = (id: string) => {
+      need(`motion:${id}`);
+      const kit = splitLibraryId(id)?.kit;
+      if (kit !== undefined) need(`library:${kit}`);
+    };
+    const needToken = (name: string) => {
+      need(`token:${name}`);
+      const from = tokenProvenance(proposed, name);
+      if (from?.kind === "library") need(`library:${from.kit}`);
+    };
+    if (atom.newParent) need(atom.newParent);
     if (atom.value !== undefined) {
       const refs = helpers.refsIn(atom.value, proposed);
-      for (const name of refs.tokens) if (validNeed(`token:${name}`)) needs.push(`token:${name}`);
-      for (const id of refs.components)
-        if (validNeed(`component:${id}`)) needs.push(`component:${id}`);
-      for (const id of refs.pictures) if (validNeed(`picture:${id}`)) needs.push(`picture:${id}`);
+      for (const name of refs.tokens) needToken(name);
+      for (const id of refs.components) needComponent(id);
+      for (const id of refs.pictures) need(`picture:${id}`);
+      for (const id of refs.motions) needMotion(id);
     }
     const parsed = parsePartId(atom.id);
     // Retargeting an instance's `.of` (or editing its props/over) brings its component along.
     if (parsed.kind === "layer" && parsed.field === "of" && typeof atom.value === "string") {
-      if (validNeed(`component:${atom.value}`)) needs.push(`component:${atom.value}`);
+      needComponent(atom.value);
     } else if (parsed.kind === "layer" && (parsed.field === "props" || parsed.field === "over")) {
       const node = findNode(stateTree(propScreen, parsed.state), parsed.layer);
-      if (
-        node?.type === "instance" &&
-        typeof node.of === "string" &&
-        validNeed(`component:${node.of}`)
-      )
-        needs.push(`component:${node.of}`);
+      if (node?.type === "instance" && typeof node.of === "string") needComponent(node.of);
+    } else if (
+      parsed.kind === "layer" &&
+      parsed.field === "motion" &&
+      typeof atom.value === "string"
+    ) {
+      const node = findNode(stateTree(propScreen, parsed.state), parsed.layer);
+      if (node?.type === "canvas") needMotion(atom.value);
+    } else if (
+      parsed.kind === "layer" &&
+      (parsed.field === "params" || parsed.field === "stillAt")
+    ) {
+      const node = findNode(stateTree(propScreen, parsed.state), parsed.layer);
+      if (node?.type === "canvas" && typeof node.motion === "string") needMotion(node.motion);
     }
     if (parsed.kind === "screen" && parsed.field === "page" && validNeed(`page:${propPage}`)) {
       needs.push(`page:${propPage}`);

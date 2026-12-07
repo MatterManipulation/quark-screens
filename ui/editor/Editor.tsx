@@ -1,5 +1,6 @@
 import {
   type PlaceProps,
+  useCall,
   useCommand,
   useComputer,
   useEverywhere,
@@ -10,6 +11,11 @@ import { ListState, SidebarLayout, useCompact, useFinger, useWindowKeys } from "
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { screenById } from "../../src/model/edit.js";
 import { assetUrlIn } from "../../src/model/files.js";
+import {
+  componentProvenance,
+  effectiveComponents,
+  effectiveTokens,
+} from "../../src/model/library-view.js";
 import { starterPaint } from "../../src/model/paint.js";
 import type { Step } from "../../src/model/routes.js";
 import { stateTree } from "../../src/model/states.js";
@@ -26,6 +32,10 @@ import { Board, type BoardHandle } from "./Board.js";
 import { showsCompare } from "./board-mode.js";
 import { LayerActsContext, useLayerActs } from "./clipboard/useLayerActs.js";
 import { useBoardComments } from "./comments/useBoardComments.js";
+import { ComponentsSheet } from "./components/ComponentsSheet.js";
+import { LibraryUpdateBar, type LibraryUpdatePreview } from "./components/LibraryUpdateBar.js";
+import { LinkLibraryDialog } from "./components/LinkLibraryDialog.js";
+import { hasComponentsSheet, isPureDesignSystem } from "./components/model.js";
 import { EditorDocks, EditorLead, EditorNotice } from "./EditorDialogs.js";
 import { FindBar } from "./FindBar.js";
 import { keyNudge } from "./hand.js";
@@ -35,7 +45,7 @@ import { keyIsTheTarget, layerStep } from "./layer-steps.js";
 import { endPanelWidth, NARROW_STAGE, sidebarWidthFor, stepScreen, useWidth } from "./narrow.js";
 import { EndPanelShown, PanelCue } from "./PanelCue.js";
 import { ProposalBar } from "./Proposal.js";
-import { useDesign } from "./useDesign.js";
+import { parseDoc, useDesign } from "./useDesign.js";
 import { useVersionView } from "./versions/useVersionView.js";
 import { VersionBar } from "./versions/VersionBar.js";
 import { VersionsPanel } from "./versions/VersionsPanel.js";
@@ -117,14 +127,108 @@ export function EditorPlace({ params, client }: PlaceProps<typeof views, "main">
   // Opened again at a screen (a gluon, a note): the open window goes to it. On opening, the
   // first screen state above has it, and the board fits the page.
   const openedAt = useRef(target.screen);
+  const [stage, setStage] = useState<"board" | "components">("board");
+  const [selectedComponent, setSelectedComponent] = useState<{
+    readonly id: string;
+    readonly layer?: string;
+    readonly pendingRev?: number;
+  }>();
+  const [linkingLibrary, setLinkingLibrary] = useState(false);
+  const [libraryUpdate, setLibraryUpdate] = useState<LibraryUpdatePreview>();
+  const [busyUpdateKit, setBusyUpdateKit] = useState<string>();
+  const [busyDetachId, setBusyDetachId] = useState<string>();
+  const activeFileRef = useRef<{
+    readonly on: string | undefined;
+    readonly id: string | undefined;
+  }>({
+    on: computerOn,
+    id: fileId,
+  });
+  activeFileRef.current = { on: computerOn, id: fileId };
+  const previewRunRef = useRef(0);
+  const detachRunRef = useRef(0);
+  const pendingStage = useRef<
+    { readonly file: string; readonly stage: "board" | "components" } | undefined
+  >(undefined);
+  const stageFile = useRef<string | undefined>(undefined);
+  const previewUpdateCall = useCall(Library.previewLibraryUpdate);
+  const unlinkCall = useCall(Library.unlinkLibrary);
+  const detachCall = useCall(Library.detachComponent);
+
+  useEffect(() => {
+    previewRunRef.current += 1;
+    detachRunRef.current += 1;
+    setBusyUpdateKit(undefined);
+    setBusyDetachId(undefined);
+    setLibraryUpdate((current) => (current?.fileId === fileId ? current : undefined));
+  }, [computerOn, fileId]);
+
   useEffect(() => {
     if (!target.screen || openedAt.current === target.screen) return;
     openedAt.current = target.screen;
+    setStage("board");
+    setSelectedComponent(undefined);
     setScreenId(target.screen);
     setLayers(new Set());
     const id = target.screen;
     requestAnimationFrame(() => board.current?.goTo(id));
   }, [target.screen]);
+
+  // Open pure Design System files (0 screens, >= 1 component or linked library) directly on
+  // the Components Sheet, and honour explicit jumps into a library source file's Components Sheet.
+  useEffect(() => {
+    if (!fileId || !doc) return;
+    if (pendingStage.current?.file === fileId) {
+      const next = pendingStage.current.stage;
+      pendingStage.current = undefined;
+      stageFile.current = fileId;
+      setStage(next);
+      setSelectedComponent(undefined);
+      setLibraryUpdate(undefined);
+      setLinkingLibrary(false);
+      if (next === "components") {
+        setLayers(new Set());
+        setEditing(undefined);
+      }
+      return;
+    }
+    if (stageFile.current !== fileId) {
+      stageFile.current = fileId;
+      const next = !target.screen && isPureDesignSystem(doc) ? "components" : "board";
+      setStage(next);
+      setSelectedComponent(undefined);
+      setLibraryUpdate(undefined);
+      setLinkingLibrary(false);
+      if (next === "components") {
+        setLayers(new Set());
+        setEditing(undefined);
+      }
+    }
+  }, [fileId, doc, target.screen]);
+
+  useEffect(() => {
+    if (!doc) return;
+    if (stage === "components" && !hasComponentsSheet(doc)) {
+      setStage("board");
+      setSelectedComponent(undefined);
+    }
+  }, [doc, stage]);
+
+  useEffect(() => {
+    if (!doc || !selectedComponent) return;
+    if (effectiveComponents(doc)?.[selectedComponent.id]) {
+      if (selectedComponent.pendingRev !== undefined) {
+        setSelectedComponent((prev) =>
+          prev ? { id: prev.id, ...(prev.layer !== undefined && { layer: prev.layer }) } : prev,
+        );
+      }
+      return;
+    }
+    if (selectedComponent.pendingRev !== undefined && design.rev < selectedComponent.pendingRev) {
+      return;
+    }
+    setSelectedComponent(undefined);
+  }, [doc, design.rev, selectedComponent]);
   const [layers, setLayers] = useState<ReadonlySet<string>>(new Set());
   const [states, setStates] = useState<Record<string, string>>(
     target.screen && target.state ? { [target.screen]: target.state } : {},
@@ -178,6 +282,9 @@ export function EditorPlace({ params, client }: PlaceProps<typeof views, "main">
   );
 
   const pickScreen = useCallback((item: Screen) => {
+    setStage("board");
+    setSelectedComponent(undefined);
+    setLibraryUpdate(undefined);
     setEditing(undefined);
     setScreenId(item.id);
     setLayers(new Set());
@@ -192,16 +299,18 @@ export function EditorPlace({ params, client }: PlaceProps<typeof views, "main">
     },
     [design],
   );
-  /** Edits from the inspector and keys: at the breakpoint being edited, if any. */
+  /** Edits from the inspector and keys: at the breakpoint being edited, if any (never on component ops). */
   const applyHere = useCallback(
     (ops: Parameters<typeof design.apply>[0], label: string, join?: string) =>
-      apply(at ? opsAt(ops, at) : ops, label, join),
-    [apply, at],
+      apply(at && stage !== "components" ? opsAt(ops, at) : ops, label, join),
+    [apply, at, stage],
   );
 
   const goToUse = (use: Use) => {
     if (!use.screen) return;
     const id = use.screen;
+    setStage("board");
+    setSelectedComponent(undefined);
     setEditing(undefined);
     setScreenId(id);
     setStates((current) => {
@@ -254,6 +363,7 @@ export function EditorPlace({ params, client }: PlaceProps<typeof views, "main">
     if (comments.on) comments.toggle();
     // Versions shows a past board in the file's place; Compare's would leave it blank.
     setComparing(false);
+    setLibraryUpdate(undefined);
     versions.openFor(file.id);
     setVersionsAsk((n) => n + 1);
   };
@@ -300,9 +410,10 @@ export function EditorPlace({ params, client }: PlaceProps<typeof views, "main">
     let n = 1;
     while (screenById(doc, `screen-${n}`)) n++;
     const id = `screen-${n}`;
-    const ground = doc.tokens.set["color.ground"]
+    const tokens = effectiveTokens(doc);
+    const ground = tokens.set["color.ground"]
       ? "{color.ground}"
-      : doc.tokens.set["color.window"]
+      : tokens.set["color.window"]
         ? "{color.window}"
         : starterPaint.ground;
     if (
@@ -316,8 +427,8 @@ export function EditorPlace({ params, client }: PlaceProps<typeof views, "main">
             root: {
               id: "root",
               type: "frame",
-              pad: doc.tokens.set["space.6"] ? "{space.6}" : 24,
-              gap: doc.tokens.set["space.4"] ? "{space.4}" : 16,
+              pad: tokens.set["space.6"] ? "{space.6}" : 24,
+              gap: tokens.set["space.4"] ? "{space.4}" : 16,
               fill: ground,
               children: [],
             },
@@ -326,15 +437,140 @@ export function EditorPlace({ params, client }: PlaceProps<typeof views, "main">
         "Add screen",
       )
     ) {
+      setStage("board");
+      setSelectedComponent(undefined);
       setScreenId(id);
       setLayers(new Set());
       requestAnimationFrame(() => board.current?.goTo(id));
     }
   };
 
+  const openLibraryFile = useCallback(
+    (sourceFileId: string) => {
+      pendingStage.current = { file: sourceFileId, stage: "components" };
+      selectOwnFile(sourceFileId);
+    },
+    [selectOwnFile],
+  );
+
+  const reviewLibraryUpdate = useCallback(
+    async (kit: string) => {
+      if (!fileId || !doc || ownAway || onVersion) return;
+      const lib = doc.libraries?.[kit];
+      if (!lib) return;
+      const startedFile = fileId;
+      const startedOn = computerOn;
+      const baseRev = design.rev;
+      const run = ++previewRunRef.current;
+      setBusyUpdateKit(kit);
+      const answer = await previewUpdateCall.run({ file: startedFile, id: kit });
+      if (
+        previewRunRef.current !== run ||
+        activeFileRef.current.id !== startedFile ||
+        activeFileRef.current.on !== startedOn
+      ) {
+        return;
+      }
+      setBusyUpdateKit(undefined);
+      if (!answer.ok) {
+        const problem = answer.problem as { message?: string } | undefined;
+        setNotice(problem?.message ?? "Screens couldn't preview that library update.");
+        return;
+      }
+      setLibraryUpdate({
+        fileId: startedFile,
+        baseRev,
+        kit,
+        title: lib.title,
+        fromRev: lib.rev,
+        toRev: answer.value.rev,
+        ...(answer.value.note && { note: answer.value.note }),
+        currentDoc: parseDoc(answer.value.currentDoc),
+        updatedDoc: parseDoc(answer.value.updatedDoc),
+        updatedDocText: answer.value.updatedDoc,
+        screens: answer.value.screens,
+        broken: answer.value.broken,
+        canKeepRemoved: answer.value.canKeepRemoved,
+      });
+    },
+    [fileId, computerOn, doc, design.rev, ownAway, onVersion, previewUpdateCall],
+  );
+
+  const unlinkLibrary = useCallback(
+    async (kit: string, keep: "used" | "none") => {
+      if (!fileId || !doc || ownAway || onVersion) return;
+      if (design.save.kind !== "saved") {
+        setNotice("Saving your last change first.");
+        return;
+      }
+      const startedFile = fileId;
+      const startedOn = computerOn;
+      const title = doc.libraries?.[kit]?.title ?? kit;
+      const answer = await unlinkCall.run({ file: startedFile, base: design.rev, id: kit, keep });
+      if (activeFileRef.current.id !== startedFile || activeFileRef.current.on !== startedOn) {
+        return;
+      }
+      if (!answer.ok) {
+        const problem = answer.problem as { message?: string } | undefined;
+        setNotice(problem?.message ?? "Screens couldn't unlink that library.");
+        return;
+      }
+      acts.say(`Unlinked ${title}`);
+    },
+    [fileId, computerOn, doc, ownAway, onVersion, design.save.kind, design.rev, unlinkCall, acts],
+  );
+
+  const detachComponent = useCallback(
+    async (componentId: string) => {
+      if (!fileId || !doc || ownAway || onVersion) return;
+      if (design.save.kind !== "saved") {
+        setNotice("Saving your last change first.");
+        return;
+      }
+      const startedFile = fileId;
+      const startedOn = computerOn;
+      const run = ++detachRunRef.current;
+      setBusyDetachId(componentId);
+      const answer = await detachCall.run({
+        file: startedFile,
+        base: design.rev,
+        component: componentId,
+      });
+      if (
+        detachRunRef.current !== run ||
+        activeFileRef.current.id !== startedFile ||
+        activeFileRef.current.on !== startedOn
+      ) {
+        return;
+      }
+      setBusyDetachId(undefined);
+      if (!answer.ok) {
+        const problem = answer.problem as { message?: string } | undefined;
+        setNotice(problem?.message ?? "Screens couldn't copy that component.");
+        return;
+      }
+      setSelectedComponent({ id: answer.value.component, pendingRev: answer.value.rev });
+      acts.say("Copied component into this file");
+    },
+    [fileId, computerOn, doc, ownAway, onVersion, design.save.kind, design.rev, detachCall, acts],
+  );
+
+  const proposal = design.open?.proposals[0];
+  const [comparingNow, setComparing] = useState(false);
+  const comparing = showsCompare(comparingNow, proposal !== undefined, onVersion);
+  const reviewingUpdate = Boolean(
+    libraryUpdate && fileId && libraryUpdate.fileId === fileId && doc && !onVersion,
+  );
+  const showingComponents = Boolean(
+    doc && stage === "components" && !onVersion && !comparing && !reviewingUpdate,
+  );
+  // The agent's options: the one the person picked.
+  const [picked, setPicked] = useState<string | undefined>();
+  const option = pickedOption(proposal, picked);
+
   // Find and replace is a window command, so Matter's Shortcuts bind its keys.
   useCommand(commands.find, () => {
-    if (!doc || playing || onVersion) return;
+    if (!doc || playing || onVersion || showingComponents) return;
     if (finding) document.querySelector<HTMLInputElement>(".screens-find input")?.focus();
     else setFinding(true);
   });
@@ -346,19 +582,28 @@ export function EditorPlace({ params, client }: PlaceProps<typeof views, "main">
     if (keyIsTheTarget(event.target, event.key)) return;
     // Escape closes Versions; while a Version is on the board, no key reaches the file.
     if (versions.onKey(event)) return;
+    if (mod && event.key.toLowerCase() === "z") {
+      event.preventDefault();
+      if (event.shiftKey) redo();
+      else undo();
+      return;
+    }
+    if (mod && event.key.toLowerCase() === "y") {
+      event.preventDefault();
+      redo();
+      return;
+    }
+    // Board layer shortcuts never fire while the Components Sheet is active.
+    if (showingComponents) {
+      if (event.key === "Escape" && selectedComponent) setSelectedComponent(undefined);
+      return;
+    }
     if (doc && !comments.on && !mod && !event.altKey && event.key.toLowerCase() === "c")
       setInspecting(false);
     if (doc && comments.onKey(event)) return;
     // Inspect only reads: the hand's copy, paste and wrap wait for it to end.
     if (!inspecting && hand.onKey(event)) return;
-    if (mod && event.key.toLowerCase() === "z") {
-      event.preventDefault();
-      if (event.shiftKey) redo();
-      else undo();
-    } else if (mod && event.key.toLowerCase() === "y") {
-      event.preventDefault();
-      redo();
-    } else if ((event.key === "Delete" || event.key === "Backspace") && screen && layers.size) {
+    if ((event.key === "Delete" || event.key === "Backspace") && screen && layers.size) {
       event.preventDefault();
       hand.remove();
     } else if (event.key.startsWith("Arrow") && screen && tree && layers.size === 1) {
@@ -374,7 +619,7 @@ export function EditorPlace({ params, client }: PlaceProps<typeof views, "main">
             [...layers][0] ?? "",
             dx,
             dy,
-            makeResolver(doc.tokens, screen.mode ?? mode).value,
+            makeResolver(effectiveTokens(doc), screen.mode ?? mode).value,
           )
         : undefined;
       if (nudge) event.preventDefault();
@@ -392,17 +637,11 @@ export function EditorPlace({ params, client }: PlaceProps<typeof views, "main">
       toggleInspect();
     } else if (event.key === "Escape") {
       if (finding) setFinding(false);
+      else if (selectedComponent) setSelectedComponent(undefined);
       else if (layers.size) setLayers(new Set());
       else setScreenId(undefined);
     }
   });
-
-  const proposal = design.open?.proposals[0];
-  const [comparingNow, setComparing] = useState(false);
-  const comparing = showsCompare(comparingNow, proposal !== undefined, onVersion);
-  // The agent's options: the one the person picked.
-  const [picked, setPicked] = useState<string | undefined>();
-  const option = pickedOption(proposal, picked);
 
   // Switching the window to another computer keeps the sidebar mounted and resets the open
   // stage cleanly to that computer's target file.
@@ -423,6 +662,12 @@ export function EditorPlace({ params, client }: PlaceProps<typeof views, "main">
     setEditing(undefined);
     setFinding(false);
     setComparing(false);
+    setStage("board");
+    setSelectedComponent(undefined);
+    setLinkingLibrary(false);
+    setLibraryUpdate(undefined);
+    stageFile.current = undefined;
+    pendingStage.current = undefined;
     setPicked(undefined);
     setNotice(undefined);
     setDesignAsk(undefined);
@@ -474,14 +719,31 @@ export function EditorPlace({ params, client }: PlaceProps<typeof views, "main">
       locked={onVersion ? BACK_FIRST : ownAway ? AWAY_LOCKED : undefined}
       state={screen ? states[screen.id] : undefined}
       onGoTo={(id) => {
+        setStage("board");
+        setSelectedComponent(undefined);
         setEditing(undefined);
         setScreenId(id);
         setLayers(new Set());
         requestAnimationFrame(() => board.current?.goTo(id));
       }}
+      showingComponents={showingComponents}
+      onComponents={() => {
+        setStage("components");
+        setLibraryUpdate(undefined);
+        setComparing(false);
+        setFinding(false);
+        setLayers(new Set());
+        setEditing(undefined);
+      }}
       client={client}
     />
   );
+
+  const selectedProv =
+    doc && selectedComponent ? componentProvenance(doc, selectedComponent.id) : undefined;
+  const selectedLib =
+    selectedProv?.kind === "library" ? doc?.libraries?.[selectedProv.kit] : undefined;
+  const lockedReason = onVersion ? BACK_FIRST : ownAway ? AWAY_LOCKED : undefined;
 
   const designPanel = doc ? (
     // The layer menu's hand acts; Inspect only reads, so it offers none.
@@ -489,15 +751,15 @@ export function EditorPlace({ params, client }: PlaceProps<typeof views, "main">
       <Inspector
         key={computerOn ?? "here"}
         doc={doc}
-        screen={screen}
+        screen={showingComponents ? undefined : screen}
         state={screen ? states[screen.id] : undefined}
-        tree={shownTree}
+        tree={showingComponents ? undefined : shownTree}
         layers={layers}
         mode={mode}
         pictures={{ client, dir: assets }}
-        onApply={applyHere}
+        onApply={showingComponents ? apply : applyHere}
         width={
-          screen && editingWidth && doc
+          !showingComponents && screen && editingWidth && doc
             ? {
                 label: widthLabel(doc, editingWidth),
                 ...(at && { at }),
@@ -505,7 +767,27 @@ export function EditorPlace({ params, client }: PlaceProps<typeof views, "main">
               }
             : undefined
         }
-        {...(inspecting && { inspect: { width: editingWidth } })}
+        {...(inspecting && !showingComponents && { inspect: { width: editingWidth } })}
+        component={
+          showingComponents && selectedComponent
+            ? {
+                id: selectedComponent.id,
+                layer: selectedComponent.layer,
+                canOpenLibrary: selectedLib
+                  ? files.some((item) => item.id === selectedLib.file)
+                  : false,
+                busyDetach: busyDetachId === selectedComponent.id,
+                locked: lockedReason,
+                onSelectLayer: (layerId) =>
+                  setSelectedComponent((prev) => (prev ? { ...prev, layer: layerId } : prev)),
+                onBack: () => setSelectedComponent(undefined),
+                onOpenLibrary: openLibraryFile,
+                onDetach: (id) => void detachComponent(id),
+              }
+            : undefined
+        }
+        onLinkLibrary={fileId ? () => setLinkingLibrary(true) : undefined}
+        locked={lockedReason}
         onState={(state) =>
           screen &&
           setStates((current) => {
@@ -616,7 +898,28 @@ export function EditorPlace({ params, client }: PlaceProps<typeof views, "main">
               onRestored={(rev) => acts.say(`Restored Version ${rev}`)}
             />
           )}
-          {proposal && design.open && doc && !onVersion && (
+          {reviewingUpdate && libraryUpdate && fileId && doc && (
+            <LibraryUpdateBar
+              fileId={fileId}
+              preview={libraryUpdate}
+              mode={mode}
+              saved={design.save.kind === "saved"}
+              assetUrlOf={assetUrlOf}
+              onCancel={() => setLibraryUpdate(undefined)}
+              onPulled={(title, version) => {
+                setLibraryUpdate(undefined);
+                acts.say(`Updated ${title} to v${version}`);
+              }}
+              onGoTo={(id) => {
+                setStage("board");
+                setSelectedComponent(undefined);
+                setScreenId(id);
+                setLayers(new Set());
+                requestAnimationFrame(() => board.current?.goTo(id));
+              }}
+            />
+          )}
+          {proposal && design.open && doc && !onVersion && !reviewingUpdate && (
             <ProposalBar
               open={design.open}
               current={doc}
@@ -628,18 +931,21 @@ export function EditorPlace({ params, client }: PlaceProps<typeof views, "main">
               picked={option?.name}
               onPick={setPicked}
               onGoTo={(id) => {
+                setStage("board");
+                setSelectedComponent(undefined);
                 setScreenId(id);
                 setLayers(new Set());
                 requestAnimationFrame(() => board.current?.goTo(id));
               }}
             />
           )}
-          {comparing ? null : onVersion ? (
+          {comparing || reviewingUpdate ? null : onVersion ? (
             versionDoc && versionPage ? (
               <Board
                 key={computerOn ? `${computerOn}:version` : "version"}
                 ref={board}
                 still
+                paused={Boolean(playing)}
                 doc={versionDoc}
                 page={versionPage}
                 mode={mode}
@@ -670,6 +976,26 @@ export function EditorPlace({ params, client }: PlaceProps<typeof views, "main">
                     : "Opening…"}
               </ListState>
             )
+          ) : showingComponents && doc ? (
+            <ComponentsSheet
+              doc={doc}
+              files={files}
+              assetUrl={assetUrl}
+              selectedComponent={selectedComponent?.id}
+              busyUpdateKit={busyUpdateKit}
+              busyDetachId={busyDetachId}
+              locked={lockedReason}
+              onSelectComponent={(id) => {
+                setSelectedComponent(id ? { id } : undefined);
+                if (id && compact) askDesign();
+              }}
+              onLinkLibrary={() => setLinkingLibrary(true)}
+              onReviewUpdate={(kit) => void reviewLibraryUpdate(kit)}
+              onUnlinkLibrary={(kit, keep) => void unlinkLibrary(kit, keep)}
+              onOpenLibrary={openLibraryFile}
+              onDetachComponent={(id) => void detachComponent(id)}
+              onApply={apply}
+            />
           ) : !doc || !page ? (
             <ListState
               tone={
@@ -690,6 +1016,7 @@ export function EditorPlace({ params, client }: PlaceProps<typeof views, "main">
             <Board
               key={computerOn ? `${computerOn}:now` : "now"}
               ref={board}
+              paused={Boolean(playing)}
               doc={doc}
               page={page}
               mode={mode}
@@ -740,7 +1067,7 @@ export function EditorPlace({ params, client }: PlaceProps<typeof views, "main">
             finger={finger}
             sheet={sheet}
             hasDoc={Boolean(doc)}
-            comparing={comparing}
+            comparing={comparing || reviewingUpdate || showingComponents}
             playing={Boolean(playing)}
             onVersion={onVersion}
             narrow={stageWidth < NARROW_STAGE}
@@ -812,8 +1139,22 @@ export function EditorPlace({ params, client }: PlaceProps<typeof views, "main">
             mode={mode}
             onMode={setMode}
           />
-          {finding && doc && !playing && !onVersion && (
+          {finding && doc && !playing && !onVersion && !showingComponents && (
             <FindBar doc={doc} onGo={goToUse} onApply={apply} onClose={() => setFinding(false)} />
+          )}
+          {linkingLibrary && fileId && doc && !ownAway && !onVersion && (
+            <LinkLibraryDialog
+              fileId={fileId}
+              rev={design.rev}
+              doc={doc}
+              files={files}
+              saved={design.save.kind === "saved"}
+              onCancel={() => setLinkingLibrary(false)}
+              onLinked={(title, kit, version) => {
+                setLinkingLibrary(false);
+                acts.say(`Linked ${title} (v${version}) as ${kit}`);
+              }}
+            />
           )}
           <EditorNotice
             save={design.save}

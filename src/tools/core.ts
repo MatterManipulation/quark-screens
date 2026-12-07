@@ -18,7 +18,7 @@ import {
   StoreFailed,
   VersionGone,
 } from "../service.js";
-import { type Author, openStore, type VersionRow } from "../store.js";
+import { type Author, openStore, type VersionMeta, type VersionRow } from "../store.js";
 import { decodeDoc, type Entry, encode, gluonId, sameAuthor, store } from "./shared.js";
 
 /** What every tool shares: the store, the files and proposals held in memory, and the
@@ -110,27 +110,33 @@ export const makeCore = Effect.gen(function* () {
     trashCounts.set(id, count);
     return count;
   };
-  const summaries = () => ({
-    files: [...library.values()]
-      .sort((a, b) => b.row.updated - a.row.updated)
-      .map(({ row, doc }) => ({
+  const summaries = () => {
+    const saved = db.latestSaved();
+    return {
+      files: [...library.values()]
+        .sort((a, b) => b.row.updated - a.row.updated)
+        .map(({ row, doc }) => ({
+          id: row.id,
+          title: row.title,
+          updated: row.updated,
+          screens: allScreens(doc).length,
+          pages: doc.pages.length,
+          components: Object.keys(doc.components ?? {}).length,
+          tokens: Object.keys(doc.tokens.set).length,
+          ...(saved.has(row.id) && { latestSavedRev: saved.get(row.id) }),
+          rev: row.rev,
+          ...(row.archived && { archived: true as const }),
+          ...(proposals.get(row.id)?.length && { proposal: true as const }),
+        })),
+      assets: db.assetsDir,
+      trash: db.trash().map((row) => ({
         id: row.id,
         title: row.title,
-        updated: row.updated,
-        screens: allScreens(doc).length,
-        pages: doc.pages.length,
-        rev: row.rev,
-        ...(row.archived && { archived: true as const }),
-        ...(proposals.get(row.id)?.length && { proposal: true as const }),
+        deleted: row.deleted,
+        screens: trashScreens(row.id),
       })),
-    assets: db.assetsDir,
-    trash: db.trash().map((row) => ({
-      id: row.id,
-      title: row.title,
-      deleted: row.deleted,
-      screens: trashScreens(row.id),
-    })),
-  });
+    };
+  };
   const files = yield* State.memory(Library.files, summaries());
   const held = new Map<string, Set<{ set: (value: OpenFile | null) => Effect.Effect<void> }>>();
 
@@ -245,10 +251,7 @@ export const makeCore = Effect.gen(function* () {
     });
 
   /** The file as it stands, named as a Version (the agent's save_version and the window's). */
-  const cutVersion = (
-    entry: Entry,
-    version: { by: Author | null; note: string; kind: VersionRow["kind"] },
-  ) =>
+  const cutVersion = (entry: Entry, version: VersionMeta) =>
     store(() =>
       db.write(entry.row.id, entry.row.rev, encode(entry.doc), entry.row.touched, version),
     );

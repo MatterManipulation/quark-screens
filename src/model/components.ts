@@ -1,6 +1,7 @@
 // Components: one pure expansion turns every instance into a plain tree, so the board,
 // Try it, look, the card and `read` all draw the same thing. Inner layers get IDs
 // `${instance}/${inner}`: unique in the screen, pickable, and stable across edits.
+import { effectiveComponents } from "./library-view.js";
 import { joinRuns } from "./runs.js";
 import { applyDelta, stateTree, updateNode } from "./states.js";
 import type {
@@ -38,6 +39,10 @@ export function propValue(instance: Node, name: string, prop: Prop): PropValue |
   if (prop.kind === "slot") return undefined;
   const own = instance.props?.[name];
   if (prop.kind === "toggle") return typeof own === "boolean" ? own : prop.default;
+  if (prop.kind === "number")
+    return typeof own === "number" && Number.isFinite(own) && own >= prop.min && own <= prop.max
+      ? own
+      : prop.default;
   if (prop.kind === "variant")
     return typeof own === "string" && prop.options.includes(own) ? own : prop.default;
   return typeof own === "string" ? own : prop.default;
@@ -77,17 +82,36 @@ function withOverride(node: Node, fields: Override): Node {
   return next as Node;
 }
 
-/** The component's root with the instance's variants, texts and toggles applied (IDs unprefixed). */
+/** Shallow-merge one motion param key/value into a canvas layer's `params`. */
+function withCanvasParam(layer: Node, key: string, value: PropValue): Node {
+  const existing =
+    typeof layer.params === "object" && layer.params !== null && !Array.isArray(layer.params)
+      ? (layer.params as Readonly<Record<string, PropValue>>)
+      : undefined;
+  return { ...layer, params: { ...existing, [key]: value } };
+}
+
+/** The component's root with the instance's variants, texts, icons, toggles and numbers applied (IDs unprefixed). */
 export function propsApplied(root: Node, instance: Node, props: Components[string]["props"]) {
   let tree = root;
   const entries = Object.entries(props ?? {});
+  // Pass 1: apply ALL variant deltas first so no later delta can wipe an earlier canvas param binding.
   for (const [name, prop] of entries) {
     if (prop.kind !== "variant") continue;
-    const delta = prop.deltas?.[String(propValue(instance, name, prop))];
+    const chosen = String(propValue(instance, name, prop));
+    const delta = prop.deltas?.[chosen];
     if (delta) tree = applyDelta(tree, delta);
   }
+  // Pass 2: apply direct layer bindings (variant.layer -> canvas.params, text, icon, toggle, number).
   for (const [name, prop] of entries) {
-    if (prop.kind === "text") {
+    if (prop.kind === "variant") {
+      if (prop.layer !== undefined) {
+        const chosen = String(propValue(instance, name, prop));
+        tree = updateNode(tree, prop.layer, (layer) =>
+          layer.type === "canvas" ? withCanvasParam(layer, name, chosen) : layer,
+        );
+      }
+    } else if (prop.kind === "text") {
       const text = String(propValue(instance, name, prop));
       tree = updateNode(tree, prop.layer, (layer) => ({ ...layer, text }));
     } else if (prop.kind === "icon") {
@@ -96,7 +120,16 @@ export function propsApplied(root: Node, instance: Node, props: Components[strin
     } else if (prop.kind === "toggle") {
       const shown = propValue(instance, name, prop) === true;
       tree = updateNode(tree, prop.layer, (layer) =>
-        shown ? withFields(layer, { hidden: null }) : { ...layer, hidden: true },
+        layer.type === "canvas"
+          ? withCanvasParam(layer, name, shown)
+          : shown
+            ? withFields(layer, { hidden: null })
+            : { ...layer, hidden: true },
+      );
+    } else if (prop.kind === "number") {
+      const num = Number(propValue(instance, name, prop));
+      tree = updateNode(tree, prop.layer, (layer) =>
+        layer.type === "canvas" ? withCanvasParam(layer, name, num) : layer,
       );
     }
   }
@@ -199,8 +232,12 @@ export function expandTree(tree: Node, components: Components | undefined): Node
 }
 
 /** The tree a screen draws in a state: the one place every viewer gets it. */
-export function drawnTree(file: Pick<DesignFile, "components">, screen: Screen, state?: string) {
-  return expandTree(stateTree(screen, state), file.components);
+export function drawnTree(
+  file: Pick<DesignFile, "components" | "libraries">,
+  screen: Screen,
+  state?: string,
+) {
+  return expandTree(stateTree(screen, state), effectiveComponents(file));
 }
 
 /** The instance that owns an inner layer ID (`dock/label` → `dock`), or undefined for a plain ID. */
@@ -211,12 +248,14 @@ export function ownerOf(
   return cut > 0 ? { instance: id.slice(0, cut), inner: id.slice(cut + 1) } : undefined;
 }
 
-/** Every component an instance anywhere in `value` (a tree, a delta) points at. */
+/** Every component an instance anywhere in `value` (a tree, a delta) points at, or a change sets it to. */
 export function usedComponents(value: unknown, into = new Set<string>()): Set<string> {
   if (Array.isArray(value)) for (const item of value) usedComponents(item, into);
   else if (typeof value === "object" && value !== null) {
     const record = value as Record<string, unknown>;
     if (record.type === "instance" && typeof record.of === "string") into.add(record.of);
+    const set = record.set as { readonly of?: unknown } | null | undefined;
+    if (typeof set === "object" && set !== null && typeof set.of === "string") into.add(set.of);
     for (const [key, item] of Object.entries(record))
       if (key !== "over" && key !== "props") usedComponents(item, into);
   }

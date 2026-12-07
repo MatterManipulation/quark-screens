@@ -4,6 +4,7 @@ import type { ComponentOp } from "./component-ops.js";
 import type { DuplicateOp } from "./duplicate.js";
 import type { FixtureOp } from "./fixture-ops.js";
 import type { JourneyOp } from "./journey-ops.js";
+import type { MotionOp } from "./motions.js";
 import type { ReplaceOp } from "./replace.js";
 import type { RenameTokenOp } from "./token-rename.js";
 import type { Asset, Destination, Link, RefNotes, Token } from "./types.js";
@@ -46,7 +47,8 @@ export type Op =
     }
   | {
       readonly op: "set";
-      readonly screen: string;
+      /** The screen whose layers change; absent when `component` names where they are. */
+      readonly screen?: string;
       /** In place of screen: the layers are inside this component. */
       readonly component?: string;
       readonly state?: string;
@@ -95,6 +97,14 @@ export type Op =
       readonly set?: Readonly<Record<string, Token | null>>;
     }
   | { readonly op: "start"; readonly screen: string; readonly state?: string }
+  /** Link another file's saved Version as a library (the tool layer reads it), or move the link. */
+  | {
+      readonly op: "link_library";
+      readonly id: string;
+      readonly from: string;
+      readonly version?: number;
+    }
+  | { readonly op: "unlink_library"; readonly id: string; readonly keep?: "used" | "none" }
   | ({ readonly op: "asset"; readonly id: string } & Asset)
   | DuplicateOp
   | RenameTokenOp
@@ -103,4 +113,5 @@ export type Op =
   | BriefOp
   | ComponentOp
   | FixtureOp
-  | JourneyOp;
+  | JourneyOp
+  | MotionOp;

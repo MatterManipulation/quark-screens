@@ -4,6 +4,7 @@ import "./style-dials.css";
 import { MenuField, Segmented } from "@matter/ui";
 import { useState } from "react";
 import type { Op } from "../../../src/model/edit.js";
+import { effectiveTokens } from "../../../src/model/library-view.js";
 import {
   activeCorners,
   activeDensity,
@@ -33,7 +34,7 @@ export function StyleDials({
   readonly onApply: (ops: readonly Op[], label: string) => string | undefined;
 }) {
   const [open, setOpen] = useState(true);
-  const tokens = doc.tokens;
+  const tokens = effectiveTokens(doc);
   const palette = activePalette(tokens);
   const pairing = activeFontPairing(tokens);
   const corners = activeCorners(tokens);

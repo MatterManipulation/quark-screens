@@ -5,6 +5,7 @@
 import { createContext, useContext, useEffect, useRef } from "react";
 import { duplicateSteps, outermost } from "../../../src/model/duplicate.js";
 import type { Op } from "../../../src/model/edit.js";
+import { effectiveTokens } from "../../../src/model/library-view.js";
 import { findNode } from "../../../src/model/states.js";
 import type { DesignFile, Node, Screen } from "../../../src/model/types.js";
 import { insertOps, type LayerKind, newLayer, unwrapOps, wrapOps } from "../layer-acts.js";
@@ -224,7 +225,7 @@ export function useLayerActs(inputs: Inputs): LayerActs {
     if (!doc || !screen) return say("Add a screen first.");
     const tree = chosen && shown ? shown : screen.root;
     const where = { screen: screen.id, ...(chosen && state && { state }) };
-    const node = newLayer(kind, screen, tree, doc.tokens);
+    const node = newLayer(kind, screen, tree, effectiveTokens(doc));
     const first = chosen ? [...layers][0] : undefined;
     const label = {
       frame: "Add frame",

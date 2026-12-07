@@ -38,7 +38,20 @@ export type VersionRow = {
   readonly by: Author | null;
   readonly note: string;
   readonly kind: "create" | "person" | "agent" | "keep" | "restore";
+  /** Saved on purpose (Save a version, save_version, Keep), not cut automatically. */
+  readonly saved: boolean;
 };
+
+/** How a Version is written: who, its note and kind, and whether it was saved on purpose. */
+export type VersionMeta = {
+  readonly by: Author | null;
+  readonly note: string;
+  readonly kind: VersionRow["kind"];
+  /** Keep is always saved on purpose; other kinds say so. */
+  readonly saved?: boolean;
+};
+
+const savedFlag = (version: VersionMeta) => (version.saved || version.kind === "keep" ? 1 : 0);
 
 export type ProposalRow = {
   readonly file: string;
@@ -79,6 +92,7 @@ export type ImportedFile = {
     readonly by: Author | null;
     readonly note: string;
     readonly kind: VersionRow["kind"];
+    readonly saved?: boolean;
     readonly doc: string;
   }[];
   readonly notes: readonly { readonly n: number }[];
@@ -119,7 +133,7 @@ export function openStore(dataDir: string) {
       "INSERT INTO files (id, title, created, updated, archived, rev, touched, doc) VALUES (?, ?, ?, ?, 0, ?, ?, ?)",
     ),
     allVersions: db.prepare(
-      "SELECT rev, at, by, note, kind, doc FROM versions WHERE file = ? ORDER BY rev",
+      "SELECT rev, at, by, note, kind, saved, doc FROM versions WHERE file = ? ORDER BY rev",
     ),
     fingerprint: db.prepare(
       `SELECT (SELECT group_concat(id || ':' || rev || ':' || updated || ':' || ifnull(deleted, '-') || ':' || archived || ':' || title, ',') FROM (SELECT * FROM files ORDER BY id))
@@ -139,10 +153,17 @@ export function openStore(dataDir: string) {
     archive: db.prepare("UPDATE files SET archived = ? WHERE id = ?"),
     remove: db.prepare("DELETE FROM files WHERE id = ?"),
     insertVersion: db.prepare(
-      "INSERT OR REPLACE INTO versions (file, rev, at, by, note, kind, doc) VALUES (?, ?, ?, ?, ?, ?, ?)",
+      "INSERT OR REPLACE INTO versions (file, rev, at, by, note, kind, doc, saved) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
     ),
     versions: db.prepare(
-      "SELECT file, rev, at, by, note, kind FROM versions WHERE file = ? ORDER BY rev DESC LIMIT ? OFFSET ?",
+      "SELECT file, rev, at, by, note, kind, saved FROM versions WHERE file = ? ORDER BY rev DESC LIMIT ? OFFSET ?",
+    ),
+    versionRow: db.prepare(
+      "SELECT file, rev, at, by, note, kind, saved FROM versions WHERE file = ? AND rev = ?",
+    ),
+    markSaved: db.prepare("UPDATE versions SET saved = 1 WHERE file = ? AND rev = ?"),
+    latestSaved: db.prepare(
+      "SELECT v.file, max(v.rev) AS rev FROM versions v JOIN files f ON f.id = v.file WHERE v.saved = 1 AND f.deleted IS NULL GROUP BY v.file",
     ),
     version: db.prepare("SELECT doc FROM versions WHERE file = ? AND rev = ?"),
     proposals: db.prepare(
@@ -185,7 +206,16 @@ export function openStore(dataDir: string) {
   const insertFile = (row: ImportedFile, now: number) => {
     q.insertImported.run(row.id, row.title, now, now, row.rev, row.touched ? 1 : 0, row.doc);
     for (const v of row.versions)
-      q.insertVersion.run(row.id, v.rev, v.at, v.by && JSON.stringify(v.by), v.note, v.kind, v.doc);
+      q.insertVersion.run(
+        row.id,
+        v.rev,
+        v.at,
+        v.by && JSON.stringify(v.by),
+        v.note,
+        v.kind,
+        v.doc,
+        savedFlag(v),
+      );
     for (const note of row.notes) q.putNote.run(row.id, note.n, JSON.stringify(note));
   };
   const rowOf = (row: RawFile): FileRow => ({
@@ -197,7 +227,12 @@ export function openStore(dataDir: string) {
     archived: row.archived === 1,
     touched: row.touched === 1,
   });
-  type RawVersion = Omit<VersionRow, "by"> & { by: string | null };
+  type RawVersion = Omit<VersionRow, "by" | "saved"> & { by: string | null; saved: number };
+  const versionOf = (row: RawVersion): VersionRow => ({
+    ...row,
+    by: decodeAuthor(row.by),
+    saved: row.saved === 1,
+  });
   type RawProposal = Omit<ProposalRow, "by"> & { by: string };
 
   return {
@@ -247,7 +282,7 @@ export function openStore(dataDir: string) {
     /** Every saved Version of a file with its design as stored, oldest first. */
     allVersions(id: string): (VersionRow & { readonly doc: string })[] {
       return (q.allVersions.all(id) as (Omit<RawVersion, "file"> & { doc: string })[]).map(
-        (row) => ({ ...row, file: id, by: decodeAuthor(row.by) }),
+        (row) => ({ ...versionOf({ ...row, file: id }), doc: row.doc }),
       );
     },
     /** What the store holds, in short: it moves with every change a safety copy would keep. */
@@ -278,17 +313,12 @@ export function openStore(dataDir: string) {
           row.note,
           "create",
           row.doc,
+          0,
         );
       })();
     },
     /** Write the current document; a Version is kept only when `version` is given. */
-    write(
-      id: string,
-      rev: number,
-      doc: string,
-      touched: boolean,
-      version?: { by: Author | null; note: string; kind: VersionRow["kind"] },
-    ) {
+    write(id: string, rev: number, doc: string, touched: boolean, version?: VersionMeta) {
       const now = Date.now();
       db.transaction(() => {
         q.writeFile.run(doc, rev, now, touched ? 1 : 0, id);
@@ -301,6 +331,7 @@ export function openStore(dataDir: string) {
             version.note,
             version.kind,
             doc,
+            savedFlag(version),
           );
       })();
     },
@@ -309,10 +340,19 @@ export function openStore(dataDir: string) {
     /** Deletes a file for good, with its Versions, proposals and notes. */
     remove: (id: string) => q.remove.run(id),
     versions(id: string, limit: number, offset: number): VersionRow[] {
-      return (q.versions.all(id, limit, offset) as RawVersion[]).map((row) => ({
-        ...row,
-        by: decodeAuthor(row.by),
-      }));
+      return (q.versions.all(id, limit, offset) as RawVersion[]).map(versionOf);
+    },
+    /** One Version's facts without its design. */
+    versionRow(id: string, rev: number): VersionRow | undefined {
+      const row = q.versionRow.get(id, rev) as RawVersion | undefined;
+      return row && versionOf(row);
+    },
+    /** An automatic Version named as saved on purpose, as it stands. */
+    markSaved: (id: string, rev: number) => q.markSaved.run(id, rev),
+    /** The newest Version saved on purpose, per file that has one (files in Deleted aside). */
+    latestSaved(): Map<string, number> {
+      const rows = q.latestSaved.all() as { file: string; rev: number }[];
+      return new Map(rows.map((row) => [row.file, row.rev]));
     },
     version(id: string, rev: number): string | undefined {
       return (q.version.get(id, rev) as { doc: string } | undefined)?.doc;

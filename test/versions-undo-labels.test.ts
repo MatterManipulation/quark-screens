@@ -147,6 +147,8 @@ describe("the open file keeps its place", () => {
     updated,
     screens: 1,
     pages: 1,
+    components: 0,
+    tokens: 0,
     rev: 1,
   });
   test("editing the open file doesn't move it; others still sort around it", () => {

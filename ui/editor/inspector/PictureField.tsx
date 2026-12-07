@@ -116,13 +116,20 @@ function UploadPictureButton({
       const refused = now.apply(
         [
           { op: "asset", id, ...meta, name },
-          {
-            op: "set",
-            screen: now.screen.id,
-            ...(now.state && { state: now.state }),
-            layers: now.nodes.map((node) => node.id),
-            fields: { src: nextSrc },
-          },
+          now.component
+            ? {
+                op: "set",
+                component: now.component.id,
+                layers: now.nodes.map((node) => node.id),
+                fields: { src: nextSrc },
+              }
+            : {
+                op: "set",
+                screen: now.screen.id,
+                ...(now.state && { state: now.state }),
+                layers: now.nodes.map((node) => node.id),
+                fields: { src: nextSrc },
+              },
         ],
         mode ? `Upload ${mode} picture` : "Upload picture",
       );

@@ -12,6 +12,7 @@ import {
 import { drawnTree, ownerOf } from "../../src/model/components.js";
 import { shownTree, templateOf } from "../../src/model/data.js";
 import { applyOps, type Op, screenById } from "../../src/model/edit.js";
+import { effectiveTokens } from "../../src/model/library-view.js";
 import { findNode, stateTree } from "../../src/model/states.js";
 import { makeResolver } from "../../src/model/tokens.js";
 import type { DesignFile, Node, Page, Screen } from "../../src/model/types.js";
@@ -78,6 +79,8 @@ type Props = {
   readonly still?: boolean;
   /** A phone's board: the chosen screen alone, fitted, and a swipe steps to the next. */
   readonly single?: { readonly onSwipe: (by: -1 | 1) => void };
+  /** Hidden behind Try it: its canvas layers rest as stills, holding no live sandboxes. */
+  readonly paused?: boolean;
 };
 
 type HandDrag =
@@ -226,7 +229,7 @@ export const Board = forwardRef<BoardHandle, Props>(function Board(props, ref) {
     const node = findNode(treeOf(h.screen) ?? ({} as Node), h.layer);
     if (node && isFree(node)) {
       const shown = screenById(doc, h.screen);
-      const resolve = makeResolver(doc.tokens, shown?.mode ?? mode).value;
+      const resolve = makeResolver(effectiveTokens(doc), shown?.mode ?? mode).value;
       setPreview(dragFreeOps(node, scope, dx, dy, resolve));
     } else
       setDrop(
@@ -676,6 +679,7 @@ export const Board = forwardRef<BoardHandle, Props>(function Board(props, ref) {
                     mode={mode}
                     assetUrl={assetUrl}
                     still
+                    liveMotion={!props.paused && (active || hover?.screen === item.id)}
                     tree={stateTree(item, state)}
                   />
                   <SafeGuides screen={item} />

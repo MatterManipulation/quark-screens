@@ -78,6 +78,8 @@ type Props = {
   readonly client: QuarkClient;
   /** Why the open file's screens may not be changed from here now (a past Version shows). */
   readonly locked?: string;
+  readonly showingComponents?: boolean;
+  readonly onComponents?: () => void;
 };
 
 function FileRow({
@@ -222,6 +224,8 @@ function ComputerLibrary({
   onApply,
   onGoTo,
   locked,
+  showingComponents,
+  onComponents,
 }: {
   readonly name: string;
   readonly own: boolean;
@@ -252,6 +256,8 @@ function ComputerLibrary({
   readonly onApply: (ops: readonly Op[], label: string) => string | undefined;
   readonly onGoTo: (screen: string) => void;
   readonly locked?: string;
+  readonly showingComponents?: boolean;
+  readonly onComponents?: () => void;
 }) {
   const computer = useComputer();
   const away = computer?.reached === false;
@@ -389,6 +395,8 @@ function ComputerLibrary({
               onApply={onApply}
               onGoTo={onGoTo}
               locked={locked}
+              showingComponents={showingComponents}
+              onComponents={onComponents}
             />
           )}
         </FileRow>
@@ -646,6 +654,8 @@ export function Library(props: Props) {
             onApply={props.onApply}
             onGoTo={props.onGoTo}
             locked={props.locked}
+            showingComponents={props.showingComponents}
+            onComponents={props.onComponents}
           />
         )}
       </OnEach>

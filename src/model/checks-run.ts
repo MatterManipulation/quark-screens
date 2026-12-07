@@ -1,10 +1,12 @@
 // Running the person's checks: each over every state of its scope, every mode, and every
 // sample of the data sets the screen repeats over. A promise that needs the laid-out screen
 // (a hugging size) is unknown here, not passed.
+
 import { layerContrast } from "./contrast.js";
 import { screenSets, shownTree } from "./data.js";
 import { screenById } from "./edit.js";
 import { modesOf } from "./findings.js";
+import { withLibraries } from "./library-view.js";
 import { linksAt, type Step, stepKey, walkRoutes } from "./routes.js";
 import { findNode, pathTo } from "./states.js";
 import { makeResolver } from "./tokens.js";
@@ -157,7 +159,8 @@ function runOne(file: DesignFile, check: Check, reached: ReadonlySet<string>): C
 }
 
 /** Every check in the file, run. */
-export function runChecks(file: DesignFile): CheckResult[] {
+export function runChecks(input: DesignFile): CheckResult[] {
+  const file = withLibraries(input);
   const checks = file.checks ?? [];
   if (!checks.length) return [];
   const needsRoutes = checks.some((check) => check.expect.reachable !== undefined);

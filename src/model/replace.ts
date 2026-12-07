@@ -1,7 +1,9 @@
 // The `replace` op: change some words, or swap one token reference for another, in every
 // layer in scope (a screen, a page, or the whole file with its components). States keep
 // only their differences; nothing changes unless something matches.
+
 import { fail, type Op, replaceScreen, screenById } from "./edit.js";
+import { effectiveComponents } from "./library-view.js";
 import { joinRuns, retext } from "./runs.js";
 import { applyDelta, diffNode, findNode, stateTree } from "./states.js";
 import { tokenPath } from "./tokens.js";
@@ -111,7 +113,8 @@ function mapValues(
 }
 
 function swapTree(file: DesignFile, node: Node, swap: Swap, words: boolean): Node {
-  const component = node.type === "instance" ? file.components?.[String(node.of)] : undefined;
+  const component =
+    node.type === "instance" ? effectiveComponents(file)?.[String(node.of)] : undefined;
   const textProps = new Set(
     Object.entries(component?.props ?? {})
       .filter(([, prop]) => prop.kind === "text")

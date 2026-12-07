@@ -2,8 +2,10 @@
 // ground the first screen that uses it stands on, with one state per variant option and
 // per toggle flipped, so the screen picture pipeline draws and labels each. The picture
 // crops to the sheet frame, which hugs the component and its margin.
+
 import { innerId, screensUsing } from "./components.js";
 import { allScreens } from "./edit.js";
+import { withLibraries } from "./library-view.js";
 import { diffNode } from "./states.js";
 import {
   type Component,
@@ -68,10 +70,11 @@ function casesOf(props: NonNullable<Component["props"]>): Case[] {
 }
 
 export function componentSheet(
-  file: DesignFile,
+  input: DesignFile,
   id: string,
   width?: number,
 ): ComponentSheet | undefined {
+  const file = withLibraries(input);
   const component = file.components?.[id];
   if (!component) return undefined;
   const using = screensUsing(file, new Set([id]));

@@ -1,7 +1,7 @@
 {
   "id": "screens",
   "title": "Screens",
-  "version": "0.3.2",
+  "version": "0.4.0",
   "kit": "2026.12.06.08",
   "description": "Design any app's screens with your agent: real layout, tokens, states and flows you can play.",
   "guides": [
@@ -18,8 +18,12 @@
       "body": "Press **Try it** to click through buttons, timed steps and events at real device size. Pin notes on a layer, a region or a played step — on the board, in chat, or from a shared phone review — and ask your agent to fix them."
     },
     {
+      "title": "Share components, libraries and live motion",
+      "body": "Open **Components** to see every component and motion side by side, in light and dark. Press **Link library** to bring in another Screens file's components, tokens and motions, pinned to a saved Version, and review its updates in Compare. Live Canvas or WebGL motions play where you look (a hovered screen, Components, Try it) and rest as stills elsewhere, sandboxed with no network."
+    },
+    {
       "title": "Export stills, archives or code",
-      "body": "Open **Versions** to preview or restore any saved point, or export a PNG/WebP still, a portable `.screens` archive, or a React + CSS + Android/iOS token code packet with Playwright journey tests."
+      "body": "Open **Versions** to preview or restore any saved point, or export a PNG/WebP still, a portable `.screens` archive, or a React + CSS + Android/iOS token code packet with its live motions and Playwright journey tests."
     }
   ],
   "window": {

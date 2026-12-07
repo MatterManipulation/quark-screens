@@ -5,14 +5,17 @@
 //   manifest.json      format, Screens version, title, counts, every part's sha256
 //   doc.json           the design at its current revision
 //   assets/<id>.<ext>  every picture: layers, pinned references, note crops, Versions' own
-//   versions/<rev>.json  each saved Version: { rev, at, by, note, kind, doc }
+//   versions/<rev>.json  each saved Version: { rev, at, by, note, kind, saved?, doc }
 //   notes.json         the notes pinned on it
+//
+// Format 2 (Screens 0.4): a design may embed linked libraries (doc.libraries, their pictures
+// in assets/ like any other) and a Version may say it was saved on purpose. Format 1 still opens.
 import { createHash } from "node:crypto";
 import type { Asset, DesignFile } from "../model/types.js";
 import type { Author, VersionRow } from "../store.js";
 
 /** The archive format this Screens writes. A later Screens migrates an older one on import. */
-export const ARCHIVE_FORMAT = 1;
+export const ARCHIVE_FORMAT = 2;
 export const ARCHIVE_EXTENSION = "screens";
 
 /** Bounds an archive is read within, so a hostile or broken one can't exhaust the machine. */
@@ -39,6 +42,8 @@ export type BundleVersion = {
   readonly by: Author | null;
   readonly note: string;
   readonly kind: VersionRow["kind"];
+  /** Saved on purpose (format 2); absent for automatic Versions and format 1. */
+  readonly saved?: true;
   /** The Version's design as stored; read through the model when it is used. */
   readonly doc: unknown;
 };

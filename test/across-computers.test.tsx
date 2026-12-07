@@ -39,6 +39,8 @@ const summary = (id: string, title: string, updated = 1000): FileSummary => ({
   rev: 1,
   pages: 1,
   screens: 3,
+  components: 0,
+  tokens: 0,
   updated,
 });
 

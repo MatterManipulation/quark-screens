@@ -2,20 +2,23 @@ import { Call, callLine, type Handlers } from "@matter/sdk/backend";
 import * as Effect from "effect/Effect";
 import { type Design, FileChanged, FileGone, type Library, VersionGone } from "../service.js";
 import type { Core } from "./core.js";
-import { authorOf, decodeDoc, type InputOf, json, oneLine } from "./shared.js";
+import { authorOf, decodeDoc, type InputOf, json, oneLine, store } from "./shared.js";
 
 type LibraryIn<K extends keyof Handlers<typeof Library>> = InputOf<Handlers<typeof Library>, K>;
 type DesignIn<K extends keyof Handlers<typeof Design>> = InputOf<Handlers<typeof Design>, K>;
 
 /** The window's Versions: list, read, restore and save one. */
 export function libraryVersions(core: Core) {
-  const { db, lane, library, sinceVersion, commit, cutVersion, lastAct } = core;
+  const { db, lane, library, sinceVersion, commit, cutVersion, lastAct, announce } = core;
   return {
     versions: Effect.fn(function* ({ file, offset }: LibraryIn<"versions">) {
       if (!library.has(file)) return yield* new FileGone();
       const rows = db.versions(file, 31, Math.max(0, offset));
       return {
-        versions: rows.slice(0, 30).map(({ file: _f, ...row }) => row),
+        versions: rows.slice(0, 30).map(({ file: _f, saved, ...row }) => ({
+          ...row,
+          ...(saved && { saved: true as const }),
+        })),
         more: rows.length > 30,
       };
     }),
@@ -49,15 +52,22 @@ export function libraryVersions(core: Core) {
       const entry = library.get(file);
       if (!entry) return yield* new FileGone();
       const clean = oneLine(note ?? "", 200);
-      // Without a note, a Version already at this revision keeps its name.
-      if (!clean && db.versions(file, 1, 0)[0]?.rev === entry.row.rev)
+      // Without a note, a Version already at this revision keeps its name, now saved on purpose.
+      const latest = db.versions(file, 1, 0)[0];
+      if (!clean && latest?.rev === entry.row.rev) {
+        if (!latest.saved) yield* store(() => db.markSaved(file, entry.row.rev));
+        yield* announce(file);
         return { rev: entry.row.rev };
+      }
       yield* cutVersion(entry, {
         by: { kind: "person", name: "You" },
         note: clean || "Saved version",
         kind: "person",
+        saved: true,
       });
       sinceVersion.delete(file);
+      // Files that link this one as a library see the newer saved Version.
+      yield* announce(file);
       return { rev: entry.row.rev };
     }, lane.withPermit),
   };
@@ -65,7 +75,7 @@ export function libraryVersions(core: Core) {
 
 /** The agent's save_version: a Version, or a note on its waiting proposal. */
 export function designVersions(core: Core) {
-  const { lane, resolve, agentView, putProposal, cutVersion } = core;
+  const { lane, resolve, agentView, putProposal, cutVersion, announce } = core;
   return {
     saveVersion: Effect.fn(function* ({ file, note }: DesignIn<"saveVersion">) {
       const entry = yield* resolve(file);
@@ -79,7 +89,8 @@ export function designVersions(core: Core) {
           note: "Your proposal now carries this note for the person.",
         });
       }
-      yield* cutVersion(entry, { by: author, note: clean, kind: "agent" });
+      yield* cutVersion(entry, { by: author, note: clean, kind: "agent", saved: true });
+      yield* announce(entry.row.id);
       return json({ version: entry.row.rev });
     }, lane.withPermit),
   };

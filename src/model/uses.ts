@@ -2,6 +2,7 @@
 // across screens, their states and the components themselves. A state counts only where
 // it differs from Default, so one headline shared by twelve states is one use.
 import { assetNames } from "./asset-names.js";
+import { effectiveComponents } from "./library-view.js";
 import { pictureIds } from "./picture-modes.js";
 import { applyDelta, findNode, stateTree } from "./states.js";
 import type { Component, DesignFile, Node } from "./types.js";
@@ -28,8 +29,8 @@ const tokenRef = /^\{([^{}]+)\}$/;
 export function classify(file: DesignFile, query: string): Query {
   const token = tokenRef.exec(query.trim())?.[1];
   if (token) return { kind: "token", key: token };
-  if (file.components && Object.hasOwn(file.components, query))
-    return { kind: "component", key: query };
+  const components = effectiveComponents(file);
+  if (components && Object.hasOwn(components, query)) return { kind: "component", key: query };
   if (file.assets && Object.hasOwn(file.assets, query)) return { kind: "picture", key: query };
   // A picture's chosen ID stands for its stored one, as it does in `edit`.
   const stored = assetNames(file, []).get(query);
@@ -42,7 +43,8 @@ const record = (value: unknown): value is Record<string, unknown> =>
 
 /** Text props of an instance's component: the props whose values are words. */
 function textProps(file: DesignFile, node: Node): ReadonlySet<string> {
-  const component = node.type === "instance" ? file.components?.[String(node.of)] : undefined;
+  const component =
+    node.type === "instance" ? effectiveComponents(file)?.[String(node.of)] : undefined;
   return new Set(
     Object.entries(component?.props ?? {})
       .filter(([, prop]) => prop.kind === "text")

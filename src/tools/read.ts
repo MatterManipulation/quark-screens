@@ -1,6 +1,6 @@
 import { Call, type Handlers } from "@matter/sdk/backend";
 import * as Effect from "effect/Effect";
-import { kitAnswer, outline, readScreen, tokensAnswer } from "../answers.js";
+import { kitAnswer, outline, readMotion, readScreen, tokensAnswer } from "../answers.js";
 import { readComponent } from "../answers-components.js";
 import { findAnswer } from "../answers-find.js";
 import { briefAnswer } from "../model/brief.js";
@@ -10,7 +10,14 @@ import { clashSummaryLines } from "../model/merge-parts.js";
 import { specAnswer } from "../model/spec.js";
 import { versionAnswer } from "../model/versions.js";
 import { optionNames } from "../proposals.js";
-import { ComponentGone, type Design, LayerGone, ScreenGone, StateGone } from "../service.js";
+import {
+  ComponentGone,
+  type Design,
+  LayerGone,
+  MotionGone,
+  ScreenGone,
+  StateGone,
+} from "../service.js";
 import type { Core } from "./core.js";
 import { authorOf, type InputOf, json } from "./shared.js";
 
@@ -51,7 +58,7 @@ export function designRead(core: Core) {
         ? `Your options wait for the person: ${names.join(", ")}. This is ${names[0]}; read, look, try and replay take option.`
         : "You're editing your proposal; the person keeps or discards it.";
       return json({
-        ...outline(view.doc, entry.row.rev, page, cursor),
+        ...outline(view.doc, entry.row.rev, page, cursor, db.latestSaved()),
         ...(view.proposal && {
           proposal: clashes.length
             ? `${proposalLine} Clashes with the person's edits: ${clashes.join("; ")}.`
@@ -61,10 +68,14 @@ export function designRead(core: Core) {
       });
     }),
     read: Effect.fn(function* (input: DesignIn<"read">) {
-      const { file, screen, component, state, layer, depth, cursor, expand, width } = input;
+      const { file, screen, component, motion, state, layer, depth, cursor, expand, width } = input;
       const entry = yield* resolve(file);
       const view = yield* optionView(entry, authorOf((yield* Call).agent), input.option);
       if (input.brief) return json(briefAnswer(view.doc));
+      if (motion !== undefined) {
+        const answer = readMotion(view.doc, entry.row.rev, motion);
+        return answer ? json(answer) : yield* new MotionGone({ motion });
+      }
       if (component !== undefined) {
         const answer = readComponent(view.doc, entry.row.rev, component, layer, depth, cursor);
         return answer ? json(answer) : yield* new ComponentGone({ component });

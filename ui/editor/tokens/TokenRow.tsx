@@ -28,7 +28,13 @@ export type RowActs = {
   readonly split: () => void;
   readonly join: () => void;
   readonly remove: () => void;
+  readonly reset?: () => void;
 };
+
+export type RowProvenance =
+  | { readonly kind: "local" }
+  | { readonly kind: "library"; readonly label: string }
+  | { readonly kind: "overrides"; readonly label: string };
 
 type Props = {
   readonly name: string;
@@ -41,6 +47,7 @@ type Props = {
   readonly renaming: boolean;
   readonly problem: string | undefined;
   readonly acts: RowActs;
+  readonly provenance?: RowProvenance;
   /** Just added: scroll to it and put the keyboard on its value. */
   readonly fresh: boolean;
   readonly onSeen: () => void;
@@ -49,7 +56,19 @@ type Props = {
 const plural = (count: number) => (count === 1 ? "1 layer uses it" : `${count} layers use it`);
 
 export function TokenRow(props: Props) {
-  const { name, shortName, token, tokens, uses, renaming, problem, acts, fresh, onSeen } = props;
+  const {
+    name,
+    shortName,
+    token,
+    tokens,
+    uses,
+    renaming,
+    problem,
+    acts,
+    provenance,
+    fresh,
+    onSeen,
+  } = props;
   const menu = useActionMenu();
   const row = useRef<HTMLLIElement>(null);
   useEffect(() => {
@@ -61,24 +80,48 @@ export function TokenRow(props: Props) {
   const shared = isShared(token);
   const many = tokens.modes.length > 1;
   const kept = uses > 0 ? plural(uses) : false;
-  const groups: MenuGroups = [
-    [
-      { label: "Rename…", onSelect: acts.startRename },
-      ...(many
-        ? [
-            shared
-              ? { label: "Vary by mode", onSelect: acts.split }
-              : { label: "Use one value in every mode", onSelect: acts.join },
-          ]
-        : []),
-    ],
-    [{ label: "Delete", danger: true, disabled: kept, onSelect: acts.remove }],
-  ];
+  const isLocal = !provenance || provenance.kind === "local";
+  const isOverride = provenance?.kind === "overrides";
+  const groups: MenuGroups = isLocal
+    ? [
+        [
+          { label: "Rename…", onSelect: acts.startRename },
+          ...(many
+            ? [
+                shared
+                  ? { label: "Vary by mode", onSelect: acts.split }
+                  : { label: "Use one value in every mode", onSelect: acts.join },
+              ]
+            : []),
+        ],
+        [{ label: "Delete", danger: true, disabled: kept, onSelect: acts.remove }],
+      ]
+    : [
+        ...(many
+          ? [
+              [
+                shared
+                  ? { label: "Vary by mode", onSelect: acts.split }
+                  : { label: "Use one value in every mode", onSelect: acts.join },
+              ],
+            ]
+          : []),
+        ...(isOverride && acts.reset
+          ? [[{ label: `Reset to ${provenance.label}`, onSelect: acts.reset }]]
+          : []),
+      ];
+  const hasMenu = groups.length > 0;
   const sample = token.type === "typography" ? sampleStyle(tokens, name) : undefined;
   return (
-    <li ref={row} className="screens-tok-row" data-shared={shared || undefined} {...menu.target}>
+    <li
+      ref={row}
+      className="screens-tok-row"
+      data-shared={shared || undefined}
+      data-provenance={provenance && provenance.kind !== "local" ? provenance.kind : undefined}
+      {...(hasMenu ? menu.target : {})}
+    >
       <div className="screens-tok-name">
-        {renaming ? (
+        {renaming && isLocal ? (
           <RenameField
             name={name}
             label="Token name"
@@ -87,28 +130,56 @@ export function TokenRow(props: Props) {
           />
         ) : (
           <>
-            {uses === 0 ? (
-              // Unused reads quieter, and says so on hover.
-              <Tooltip label="No layer uses this">
-                <span className="screens-tok-name-words" data-unused="" style={sample}>
+            <div className="screens-tok-name-stack">
+              {uses === 0 ? (
+                // Unused reads quieter, and says so on hover.
+                <Tooltip label="No layer uses this">
+                  <span className="screens-tok-name-words" data-unused="" style={sample}>
+                    {shortName}
+                    <span className="screens-tok-hidden">, no layer uses it</span>
+                  </span>
+                </Tooltip>
+              ) : (
+                <span className="screens-tok-name-words" title={name} style={sample}>
                   {shortName}
-                  <span className="screens-tok-hidden">, no layer uses it</span>
                 </span>
-              </Tooltip>
-            ) : (
-              <span className="screens-tok-name-words" title={name} style={sample}>
-                {shortName}
-              </span>
+              )}
+              {provenance?.kind === "library" && (
+                <span className="screens-tok-provenance" title={`From ${provenance.label}`}>
+                  <span className="screens-tok-source">{provenance.label}</span>
+                </span>
+              )}
+              {provenance?.kind === "overrides" && (
+                <span className="screens-tok-provenance">
+                  <span className="screens-tok-source" data-override="">
+                    Overrides {provenance.label}
+                  </span>
+                  {acts.reset && (
+                    <button
+                      type="button"
+                      className="screens-tok-reset"
+                      aria-label={`Reset ${name}`}
+                      onClick={acts.reset}
+                    >
+                      Reset
+                    </button>
+                  )}
+                </span>
+              )}
+            </div>
+            {hasMenu && (
+              <>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  aria-label={`More for ${name}`}
+                  className="screens-tok-more"
+                  icon={<Glyph name="ellipsis" />}
+                  {...menu.button}
+                />
+                <ActionMenu menu={menu} label={name} groups={groups} />
+              </>
             )}
-            <Button
-              size="sm"
-              variant="ghost"
-              aria-label={`More for ${name}`}
-              className="screens-tok-more"
-              icon={<Glyph name="ellipsis" />}
-              {...menu.button}
-            />
-            <ActionMenu menu={menu} label={name} groups={groups} />
           </>
         )}
       </div>

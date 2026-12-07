@@ -10,6 +10,7 @@ export type TreeChecks = {
   readonly state: (root: Node, delta: unknown, at: string) => void;
   readonly report: (at: string, message: string) => void;
   readonly icon?: (name: string) => boolean;
+  readonly motions?: Readonly<Record<string, unknown>>;
 };
 
 const record = (value: unknown): value is Record<string, unknown> =>
@@ -22,6 +23,77 @@ const maxOptions = 24;
 
 const list = (items: readonly string[]) =>
   items.length > 1 ? `${items.slice(0, -1).join(", ")} or ${items.at(-1)}` : (items[0] ?? "");
+
+function checkCanvasParamBinding(
+  name: string,
+  prop: Record<string, unknown>,
+  layer: Node,
+  where: string,
+  checks: TreeChecks,
+): void {
+  if (layer.type !== "canvas" || !checks.motions || typeof layer.motion !== "string") return;
+  const motion = checks.motions[layer.motion];
+  if (!record(motion) || !record(motion.params)) return;
+  const declared = motion.params;
+  const target = declared[name];
+  if (!record(target)) {
+    const known = Object.keys(declared);
+    checks.report(
+      where,
+      `${name} isn't a declared param of motion ${layer.motion}${known.length ? ` (${known.join(", ")})` : ""}.`,
+    );
+    return;
+  }
+  const kind = prop.kind;
+  if (kind === "variant") {
+    if (target.kind !== "choice" || !Array.isArray(target.options)) {
+      checks.report(
+        where,
+        `motion ${layer.motion}'s param ${name} is a ${String(target.kind)}, not a choice.`,
+      );
+      return;
+    }
+    const opts = Array.isArray(prop.options) ? (prop.options as string[]) : [];
+    const unknown = opts.filter((opt) => !(target.options as unknown[]).includes(opt));
+    if (unknown.length) {
+      checks.report(
+        where,
+        `options: ${unknown.join(", ")} ${unknown.length === 1 ? "isn't" : "aren't"} allowed by motion ${layer.motion}'s ${name} (${(target.options as string[]).join(", ")}).`,
+      );
+    }
+  } else if (kind === "toggle") {
+    if (target.kind !== "toggle") {
+      checks.report(
+        where,
+        `motion ${layer.motion}'s param ${name} is a ${String(target.kind)}, not a toggle.`,
+      );
+    }
+  } else if (kind === "number") {
+    if (target.kind !== "number") {
+      checks.report(
+        where,
+        `motion ${layer.motion}'s param ${name} is a ${String(target.kind)}, not a number.`,
+      );
+      return;
+    }
+    const min = prop.min;
+    const max = prop.max;
+    const mMin = target.min;
+    const mMax = target.max;
+    if (
+      typeof min === "number" &&
+      typeof max === "number" &&
+      typeof mMin === "number" &&
+      typeof mMax === "number" &&
+      (min < mMin || max > mMax)
+    ) {
+      checks.report(
+        where,
+        `min/max (${min}..${max}) must stay within motion ${layer.motion}'s ${name} bounds (${mMin}..${mMax}).`,
+      );
+    }
+  }
+}
 
 function checkProp(
   name: string,
@@ -54,6 +126,21 @@ function checkProp(
     }
     if (typeof prop.default !== "string" || !options.includes(prop.default))
       checks.report(where, `default: use ${list(options as string[])}.`);
+    if (prop.layer !== undefined) {
+      const target = typeof prop.layer === "string" ? findNode(root, prop.layer) : undefined;
+      if (!target) {
+        checks.report(where, `layer: ${String(prop.layer)} isn't a layer of the component's root.`);
+        return false;
+      }
+      if (target.type !== "canvas") {
+        checks.report(
+          where,
+          `layer: ${target.id} is a ${target.type}; a variant property's layer binds a canvas.`,
+        );
+        return false;
+      }
+      checkCanvasParamBinding(name, prop, target, where, checks);
+    }
     if (prop.deltas === undefined) return true;
     if (!record(prop.deltas)) {
       checks.report(where, "deltas: give { option: delta }.");
@@ -84,6 +171,34 @@ function checkProp(
       checks.report(where, `default: ${prop.default} isn't a known icon. Search kit icons.`);
   } else if (kind === "toggle") {
     if (typeof prop.default !== "boolean") checks.report(where, "default: give true or false.");
+    if (layer.type === "canvas") checkCanvasParamBinding(name, prop, layer, where, checks);
+  } else if (kind === "number") {
+    if (layer.type !== "canvas")
+      checks.report(
+        where,
+        `layer: ${layer.id} is a ${layer.type}; a number property binds a canvas.`,
+      );
+    const min = prop.min;
+    const max = prop.max;
+    const minOk = typeof min === "number" && Number.isFinite(min);
+    const maxOk = typeof max === "number" && Number.isFinite(max);
+    if (!minOk || !maxOk || min > max) {
+      checks.report(where, "min/max: give finite numbers with min <= max.");
+      return false;
+    }
+    if (
+      prop.step !== undefined &&
+      (typeof prop.step !== "number" || !Number.isFinite(prop.step) || prop.step <= 0)
+    )
+      checks.report(where, "step: give a positive finite number.");
+    if (
+      typeof prop.default !== "number" ||
+      !Number.isFinite(prop.default) ||
+      prop.default < min ||
+      prop.default > max
+    )
+      checks.report(where, `default: give a finite number between ${min} and ${max}.`);
+    if (layer.type === "canvas") checkCanvasParamBinding(name, prop, layer, where, checks);
   } else if (layer.type !== "frame")
     checks.report(where, `layer: ${layer.id} is a ${layer.type}; a slot is a frame.`);
   return true;
@@ -214,6 +329,11 @@ export function instanceProblems(
     }
     if (prop.kind === "toggle" && typeof value !== "boolean")
       problems.push(`props.${key}: give true or false.`);
+    if (
+      prop.kind === "number" &&
+      (typeof value !== "number" || !Number.isFinite(value) || value < prop.min || value > prop.max)
+    )
+      problems.push(`props.${key}: give a number from ${prop.min} to ${prop.max}.`);
   }
   if (node.children !== undefined && !Object.values(props).some((prop) => prop?.kind === "slot"))
     problems.push(

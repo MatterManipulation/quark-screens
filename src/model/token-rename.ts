@@ -3,7 +3,9 @@
 // and other tokens that point at it, whole or inside a type style, shadow or gradient.
 // A `{token}` in any field is a reference (drawing resolves it, validation checks it),
 // so every field is rewritten but a layer's id, type and component. Links hold none.
+
 import { fail } from "./edit.js";
+import { tokenProvenance } from "./library-view.js";
 import type {
   Component,
   DesignFile,
@@ -162,12 +164,23 @@ function swapToken(token: Token, swap: Swap): Token {
 
 export function renameToken(file: DesignFile, op: RenameTokenOp, touch: Touch): DesignFile {
   const { from, to } = op;
+  const linked = tokenProvenance(file, from);
+  if (linked?.kind === "library")
+    fail(
+      "rename_token",
+      `from: {${from}} comes from linked library ${linked.kit}; set a token of that name to override it here.`,
+    );
   if (!Object.hasOwn(file.tokens.set, from))
     fail("rename_token", `from: token {${from}} isn't in the file. Read tokens for names.`);
   if (!tokenNamePattern.test(to) || to.length > 120)
     fail("rename_token", "to: name tokens with dotted lowercase words, like color.text.");
-  if (Object.hasOwn(file.tokens.set, to))
-    fail("rename_token", `to: {${to}} is already a token; pick a new name.`);
+  const taken = tokenProvenance(file, to);
+  if (taken?.kind === "library")
+    fail(
+      "rename_token",
+      `to: {${to}} is already a token of linked library ${taken.kit}; pick a new name.`,
+    );
+  if (taken) fail("rename_token", `to: {${to}} is already a token; pick a new name.`);
   const swap = swapper(from, to);
   // Same order, the token in its own place under its new name.
   const set = Object.fromEntries(
@@ -184,6 +197,16 @@ export function renameToken(file: DesignFile, op: RenameTokenOp, touch: Touch): 
         ]),
       )
     : undefined;
+  const motions = file.motions
+    ? Object.fromEntries(
+        Object.entries(file.motions).map(([id, motion]) => [
+          id,
+          motion.tokens?.includes(from)
+            ? { ...motion, tokens: motion.tokens.map((t) => (t === from ? to : t)) }
+            : motion,
+        ]),
+      )
+    : undefined;
   return {
     ...file,
     tokens: { ...file.tokens, set },
@@ -192,5 +215,6 @@ export function renameToken(file: DesignFile, op: RenameTokenOp, touch: Touch): 
       screens: page.screens.map((screen) => swapScreen(screen, swap, touch)),
     })),
     ...(components && { components }),
+    ...(motions && { motions }),
   };
 }

@@ -8,6 +8,7 @@ import { designExport, libraryExports } from "./tools/export.js";
 import { feedbackDescribe, feedbackTools } from "./tools/feedback.js";
 import { createDescribe, designFiles, libraryFiles } from "./tools/files.js";
 import { libraryKeep } from "./tools/keep.js";
+import { libraryLinks } from "./tools/libraries.js";
 import { designLook } from "./tools/look.js";
 import { designRead } from "./tools/read.js";
 import { DesignGluon, designShow, gluonTools } from "./tools/show.js";
@@ -33,6 +34,7 @@ export default defineQuark({
         ...libraryVersions(core),
         ...libraryKeep(core),
         ...libraryExports(core),
+        ...libraryLinks(core),
       }),
       implement(
         Design,

@@ -100,7 +100,7 @@ describe("a safety copy", () => {
     first.close();
     // Back to how version 3 left it.
     const raw = new Database(join(dir, "screens-v2.sqlite"));
-    raw.exec("ALTER TABLE files DROP COLUMN deleted");
+    raw.exec("ALTER TABLE files DROP COLUMN deleted; ALTER TABLE versions DROP COLUMN saved;");
     raw.pragma("user_version = 3");
     raw.close();
     const store = openStore(dir);

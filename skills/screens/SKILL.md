@@ -5,12 +5,12 @@ description: Use when the person wants screens designed, mocked up or prototyped
 
 # Screens
 
-A design file holds pages of screens. Each screen is a tree of layers (`frame`, `text`, `icon`, `image`, `vector`, `field`, `progress`, `dots`, `chart`, `switch`, `slider`, `segmented`, `instance`); states store only what differs. Tokens hold colours, type and sizes per mode (light, dark). Links move between screens and states on press, timer (`after`) or named `event` with optional `transition` (`instant`, `fade`, `push`, `sheet`, `modal`, `pop`).
+A design file holds pages of screens. Each screen is a tree of layers (`frame`, `text`, `icon`, `image`, `vector`, `field`, `progress`, `dots`, `chart`, `switch`, `slider`, `segmented`, `canvas`, `instance`); states store only what differs. Tokens hold colours, type and sizes per mode (light, dark). Links move between screens and states on press, timer (`after`) or named `event` with optional `transition` (`instant`, `fade`, `push`, `sheet`, `modal`, `pop`).
 
 ## Order of calls
 
 1. `matter_screens_list`, or `matter_screens_create` (`title`, `start`: `neutral` | `editorial` | `botanical` | `technical` | `glass` | `minimal` | `matter` | `android` | `empty`). Starts with one blank `screen-1`.
-2. `matter_screens_kit` with no topic first; then fetch only the topic you need (`ops`, `fields`, `components`, `parts`, `icons`, `fonts`, `starters`), using `query` to filter.
+2. `matter_screens_kit` with no topic first; then fetch only the topic you need (`ops`, `fields`, `components`, `motions`, `parts`, `icons`, `fonts`, `starters`), using `query` to filter.
 3. `matter_screens_outline`, then `matter_screens_read` for one screen or subtree before editing.
 4. `matter_screens_edit`: one checked batch per change (whole screens or subtrees at once; all or nothing).
 5. `matter_screens_look` before calling anything done: check `state: "all"` and `mode: "all"`, plus `against: true` when references are pinned (`boxes: true` shows offsets; `cursor` pages facts; `refNotes` marks moving areas). Fix measured and visual issues.
@@ -29,5 +29,7 @@ A design file holds pages of screens. Each screen is a tree of layers (`frame`, 
 - Multi-outcome presses use `label` (choices); external steps use `event` links.
 - Lists use `op data` samples + `repeat` frames + `{data.field}` placeholders; check `look` with `data: "long"`.
 - Repeated parts belong in components (`kit components`); responsive screens use `breakpoints` + `widths` + `set` with `at` (`look` with `width: "all"`).
+- A shared design system is another file linked as a library: `op link_library` pins one of its saved Versions; its components and motions draw as `<kit>.<id>` and its tokens join the file's (a local token of the same name overrides). `outline` lists `libraries` with `latestRev`; link again with a newer `version` to update, `op unlink_library` to copy what is used in and drop it.
+- Live motion (`kit motions`): `op motion` adds a sandboxed WebGL2/Canvas module (`export default mount(canvas, initial, kit)`); a `canvas` layer plays it by `motion` ID with `params`. It plays live where people look (a hovered or selected screen, Components, Try it, Compare), shows a still elsewhere, and `look` captures that still and reports compile, init and frame errors as problems.
 - Bulk changes: `outline` with `find`, then `op replace`. Version rollback: `outline` with `versions: true`, then `op restore` first in a batch.
 - Edits apply directly (Undo while open, Versions always); pass `option` or `boundary` to stage a proposal, or `base` to merge (conflicting edits wait as a proposal). Explain changes in plain words and never show raw IDs.

@@ -2,8 +2,10 @@
 // named directions ("A · Calm", "B · Bold"), each a whole design. An option may promise a
 // boundary, layers, screens, components or tokens it leaves as they are; every write is
 // checked against it.
+
 import { cleanLine } from "./brief.js";
 import { allScreens } from "./edit.js";
+import { withLibraries } from "./library-view.js";
 import { findNode, stateTree } from "./states.js";
 import { type DesignFile, limits } from "./types.js";
 
@@ -66,9 +68,10 @@ export function targetOption(
 }
 
 /** Each boundary name as one thing in the base: a token, component, screen or layer. */
-export function boundaryProblem(base: DesignFile, names: readonly string[]): string | undefined {
+export function boundaryProblem(input: DesignFile, names: readonly string[]): string | undefined {
   if (names.length > limits.boundary)
     return `boundary: name up to ${limits.boundary} layers, screens or tokens.`;
+  const base = withLibraries(input);
   const screens = allScreens(base);
   const missing = names.filter(
     (name) =>
@@ -95,10 +98,12 @@ function layerViews(doc: DesignFile, id: string): string {
 
 /** The boundary names this design changed from the base. */
 export function brokenBoundary(
-  base: DesignFile,
-  doc: DesignFile,
+  baseFile: DesignFile,
+  docFile: DesignFile,
   names: readonly string[],
 ): readonly string[] {
+  const base = withLibraries(baseFile);
+  const doc = withLibraries(docFile);
   const screenIn = (file: DesignFile, id: string) =>
     allScreens(file).find((screen) => screen.id === id);
   return names.filter((name) => {

@@ -5,7 +5,15 @@ import { allScreens } from "../model/edit.js";
 import { assetExtensions } from "../model/files.js";
 import { customFontFamily, fontFaceRule } from "../model/font-meta.js";
 import { iconMarkup } from "../model/icons.js";
+import { withLibraries } from "../model/library-view.js";
 import type { DesignFile } from "../model/types.js";
+import {
+  motionCanvasTsx,
+  motionFiles,
+  motionKitTs,
+  motionModule,
+  motionsDrawn,
+} from "./app-motion.js";
 import { baseCss, runtimeTs, uiTsx } from "./app-runtime.js";
 import {
   appPackageJson,
@@ -99,7 +107,9 @@ function fontFiles(
 }
 
 export async function buildPacket(input: PacketInput): Promise<Packet> {
-  const { doc, title, version } = input;
+  const { title, version } = input;
+  // The app is built from what the file draws: linked libraries' tokens and components in.
+  const doc = withLibraries(input.doc);
   const notCarried: string[] = [];
   const screens = allScreens(doc);
   const component = uniqueNames();
@@ -113,9 +123,21 @@ export async function buildPacket(input: PacketInput): Promise<Packet> {
       },
     ]),
   );
+  // Motions the screens draw (linked libraries' too), each a module of its own.
+  const motions = motionFiles(motionsDrawn(doc, screens));
   const printed = screens.map((screen) =>
-    printScreen(doc, screen, names.get(screen.id) ?? { component: "Screen", frame: "sc" }),
+    printScreen(doc, screen, names.get(screen.id) ?? { component: "Screen", frame: "sc" }, motions),
   );
+  const motionPacket: PacketFile[] = motions.size
+    ? [
+        { path: "app/src/MotionCanvas.tsx", data: motionCanvasTsx },
+        { path: "app/src/motions/kit.ts", data: motionKitTs },
+        ...[...motions].map(([id, found]) => ({
+          path: `app/src/motions/${found.file}.ts`,
+          data: motionModule(doc.motions?.[id]?.code ?? ""),
+        })),
+      ]
+    : [];
   const components = new Map(screens.map((screen, i) => [screen.id, printed[i]?.component ?? ""]));
   const steps = flowSteps(doc);
 
@@ -207,6 +229,7 @@ export async function buildPacket(input: PacketInput): Promise<Packet> {
     { path: "app/src/flow.ts", data: flowTs(doc, steps, components) },
     { path: "app/src/icons.ts", data: iconsTs },
     { path: "app/src/pictures.ts", data: picturesTs },
+    ...motionPacket,
     { path: "app/src/fixtures.json", data: `${JSON.stringify(doc.data ?? {}, null, 2)}\n` },
     { path: "app/src/styles/base.css", data: baseCss },
     { path: "app/src/styles/fonts.css", data: font.css },

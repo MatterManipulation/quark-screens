@@ -8,9 +8,18 @@ export function tokenPath(value: unknown): string | undefined {
   return typeof value === "string" ? refPattern.exec(value)?.[1] : undefined;
 }
 
-/** A token's own value in a mode: that mode's, else its one value, else the first mode's. */
-function ownValue(tokens: Tokens, token: Token, mode: string): TokenValue | undefined {
-  return token.modes?.[mode] ?? token.value ?? token.modes?.[tokens.modes[0] ?? ""];
+/**
+ * A token's own value in a mode, before aliases: that mode's, else its one value, else the
+ * file's first mode's, else its own first mode's (a linked library's token may name modes
+ * the file doesn't have).
+ */
+export function ownValue(tokens: Tokens, token: Token, mode: string): TokenValue | undefined {
+  return (
+    token.modes?.[mode] ??
+    token.value ??
+    token.modes?.[tokens.modes[0] ?? ""] ??
+    (token.modes ? Object.values(token.modes)[0] : undefined)
+  );
 }
 
 export type Resolution =

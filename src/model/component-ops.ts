@@ -6,6 +6,7 @@ import { propsProblem } from "./component-check.js";
 import { drawnTree, expandTree, innerId, ownerOf, usedComponents } from "./components.js";
 import { allScreens, fail, replaceScreen, screenById, setFields } from "./edit.js";
 import { rootWithId } from "./edit-parts.js";
+import { componentProvenance, effectiveComponents } from "./library-view.js";
 import { diffNode, findNode, stateTree, updateNode } from "./states.js";
 import type { Components, DesignFile, Link, Node, Override, Prop, Screen } from "./types.js";
 import { idPattern, normalizeNode } from "./validate.js";
@@ -256,7 +257,7 @@ function detach(file: DesignFile, op: Extract<ComponentOp, { op: "detach" }>, to
     const children = node.children?.map(rename);
     return { ...node, id, ...(children && { children }) };
   };
-  const plain = (node: Node) => rename(expandTree(node, file.components));
+  const plain = (node: Node) => rename(expandTree(node, effectiveComponents(file)));
   const root = updateNode(screen.root, op.layer, (node) => plain(node));
   for (const state of screen.states ?? []) touch(op.screen, state.id);
   touch(op.screen);
@@ -279,6 +280,11 @@ export function applyComponentOp(
     case "component":
       return putComponent(file, op, notes);
     case "remove_component": {
+      if (componentProvenance(file, op.id)?.kind === "library")
+        fail(
+          "remove_component",
+          `id: ${op.id} comes from a linked library; unlink_library removes it.`,
+        );
       const component =
         file.components?.[op.id] ??
         fail("remove_component", `id: component ${op.id} isn't in the file.`);

@@ -2,6 +2,7 @@
 // the clash dialog and the agent's outline/feedback lines.
 import { allScreens, pageOf, screenById } from "./edit.js";
 import { type FieldName, fields, isFieldName } from "./fields.js";
+import { effectiveComponents, effectiveTokens } from "./library-view.js";
 import { runOf } from "./runs.js";
 import { findNode, findParent, stateTree } from "./states.js";
 import { tokenValue } from "./tokens.js";
@@ -121,6 +122,7 @@ const nodeKindNames: Readonly<Record<string, string>> = {
   field: "Field",
   progress: "Progress",
   dots: "Working dots",
+  canvas: "Motion canvas",
   instance: "Instance",
 };
 
@@ -225,7 +227,7 @@ export function clashTitle(
       (scrA && findNode(stateTree(scrA, parsed.state), parsed.layer)) ??
       (scrB && findNode(stateTree(scrB, parsed.state), parsed.layer));
     const layer = layerLabel(node, parsed.layer, {
-      components: primary.components ?? secondary.components,
+      components: effectiveComponents(primary) ?? effectiveComponents(secondary),
       avoidText: parsed.field === "text" || parsed.field === "runs",
     });
     const scope =
@@ -264,6 +266,14 @@ export function clashTitle(
       secondary.components?.[parsed.key]?.name ??
       parsed.key
     );
+  if (parsed.prefix === "library") {
+    const library = primary.libraries?.[parsed.key] ?? secondary.libraries?.[parsed.key];
+    return library ? `Library ${library.title}` : `Library ${parsed.key}`;
+  }
+  if (parsed.prefix === "motion")
+    return (
+      primary.motions?.[parsed.key]?.name ?? secondary.motions?.[parsed.key]?.name ?? parsed.key
+    );
   if (parsed.prefix === "page")
     return (
       primary.pages.find((p) => p.id === parsed.key)?.name ??
@@ -291,7 +301,7 @@ export function placeWords(doc: DesignFile, screen: Screen, tree: Node, layerId:
   const parentName =
     parent.id === tree.id
       ? screen.name
-      : layerLabel(parent, parent.id, { components: doc.components });
+      : layerLabel(parent, parent.id, { components: effectiveComponents(doc) });
   return `${ordinal(Math.max(0, index))} in ${parentName}`;
 }
 
@@ -360,7 +370,7 @@ export function fieldValueWords(
     if (spec.kind === "color" || spec.kind === "paint") {
       const path = tokenPath(value);
       if (path) {
-        const resolved = tokenValue(doc.tokens, path, mode);
+        const resolved = tokenValue(effectiveTokens(doc), path, mode);
         return typeof resolved === "string" ? `${resolved} (${path})` : path;
       }
       return String(value);
@@ -450,12 +460,16 @@ export function clashValueBrief(
   if (parsed.prefix === "token") {
     const token = doc.tokens.set[parsed.key];
     if (!token) return "removed";
-    const value = tokenValue(doc.tokens, parsed.key, mode);
+    const value = tokenValue(effectiveTokens(doc), parsed.key, mode);
     return value === undefined
       ? "unset"
       : typeof value === "object"
         ? JSON.stringify(value)
         : String(value);
+  }
+  if (parsed.prefix === "motion") {
+    const motion = doc.motions?.[parsed.key];
+    return motion ? quote(motion.name) : "removed";
   }
   return "changed";
 }

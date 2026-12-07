@@ -68,6 +68,11 @@ const STEPS: readonly string[] = [
   // 4: a deleted file waits in Deleted (when it was deleted) until it is restored or deleted
   // for good.
   "ALTER TABLE files ADD COLUMN deleted INTEGER",
+  // 5: a Version someone saved on purpose (Save a version, save_version, Keep), apart from the
+  // automatic ones every agent edit and each ten minutes of a person's edits cut: files that
+  // link this one as a library are offered only these.
+  `ALTER TABLE versions ADD COLUMN saved INTEGER NOT NULL DEFAULT 0 CHECK (saved IN (0, 1));
+  UPDATE versions SET saved = 1 WHERE kind = 'keep';`,
 ];
 export const STORE_VERSION = STEPS.length;
 

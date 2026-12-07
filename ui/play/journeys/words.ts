@@ -2,6 +2,7 @@
 import { shownTree } from "../../../src/model/data.js";
 import { screenById } from "../../../src/model/edit.js";
 import { fieldIn, type Namer, seconds, stepName } from "../../../src/model/journeys.js";
+import { effectiveComponents } from "../../../src/model/library-view.js";
 import type { Step } from "../../../src/model/routes.js";
 import { findNode } from "../../../src/model/states.js";
 import type { DesignFile, Journey, JourneyStep, Node } from "../../../src/model/types.js";
@@ -24,8 +25,8 @@ function nameIn(file: DesignFile, here: Step, id: string, field = false): string
   const node = tree && (field ? fieldIn(tree, id) : findNode(tree, id));
   if (!node) return id;
   if (node.type === "frame" && typeof node.name !== "string")
-    return firstWords(node) ?? layerName(node, file.components);
-  return layerName(node, file.components);
+    return firstWords(node) ?? layerName(node, effectiveComponents(file));
+  return layerName(node, effectiveComponents(file));
 }
 
 function words(file: DesignFile, step: JourneyStep, here: Step): string {

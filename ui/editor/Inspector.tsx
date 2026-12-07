@@ -2,10 +2,14 @@
 // when they apply. A screen with nothing picked shows the screen; no screen, the file's
 // brief and its tokens.
 import "./inspector/inspector.css";
+import "./components/components-sheet.css";
+import { Button } from "@matter/ui";
 import type { Op } from "../../src/model/edit.js";
 import type { DesignFile, Node, Screen } from "../../src/model/types.js";
 import { AssetsPanel, useAssetUpload } from "./assets/AssetsPanel.js";
 import { BriefSection } from "./brief/BriefSection.js";
+import { ComponentInspector } from "./components/ComponentInspector.js";
+import { Glyph } from "./glyph.js";
 import { InspectPanel } from "./inspect/InspectPanel.js";
 import { ComponentSection } from "./inspector/ComponentSection.js";
 import { ContentSection } from "./inspector/ContentSection.js";
@@ -43,6 +47,21 @@ type Props = {
   readonly width?: WidthEdit;
   /** Inspect is on: the panel reads the picked layer, at this width when not the screen's own. */
   readonly inspect?: { readonly width?: number };
+  /** Component picked on the Components Sheet: local edits directly, linked reads provenance. */
+  readonly component?: {
+    readonly id: string;
+    readonly layer?: string;
+    readonly canOpenLibrary?: boolean;
+    readonly busyDetach?: boolean;
+    readonly locked?: string;
+    readonly onSelectLayer: (layerId: string) => void;
+    readonly onBack: () => void;
+    readonly onOpenLibrary?: (fileId: string) => void;
+    readonly onDetach?: (componentId: string) => void;
+  };
+  /** Quiet action in the unselected Design header to link another file as a library. */
+  readonly onLinkLibrary?: () => void;
+  readonly locked?: string;
 };
 
 export function Inspector({
@@ -57,11 +76,47 @@ export function Inspector({
   onState,
   width,
   inspect,
+  component,
+  onLinkLibrary,
+  locked,
 }: Props) {
   const assetUpload = useAssetUpload(pictures, onApply);
+  if (component)
+    return (
+      <ComponentInspector
+        doc={doc}
+        componentId={component.id}
+        layerId={component.layer}
+        mode={mode}
+        pictures={pictures}
+        canOpenLibrary={component.canOpenLibrary}
+        busyDetach={component.busyDetach}
+        locked={component.locked}
+        onApply={onApply}
+        onSelectLayer={component.onSelectLayer}
+        onBack={component.onBack}
+        onOpenLibrary={component.onOpenLibrary}
+        onDetach={component.onDetach}
+      />
+    );
   if (!screen || !tree)
     return (
       <>
+        {onLinkLibrary && (
+          <header className="screens-design-head">
+            <h2 className="screens-design-head-title">Design</h2>
+            <Button
+              size="xs"
+              variant="ghost"
+              icon={<Glyph name="link" size={12} />}
+              disabled={Boolean(locked)}
+              title={locked}
+              onClick={onLinkLibrary}
+            >
+              Link library…
+            </Button>
+          </header>
+        )}
         <BriefSection brief={doc.brief} onApply={onApply} />
         <StyleDials doc={doc} mode={mode} onApply={onApply} />
         <AssetsPanel doc={doc} pictures={pictures} upload={assetUpload} />

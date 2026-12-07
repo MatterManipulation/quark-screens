@@ -11,6 +11,7 @@ import {
   isFieldName,
   nodeTypes,
 } from "./fields.js";
+import { motionParamsProblems } from "./motions.js";
 import { isPictureByMode, pictureIds, pictureModesProblem } from "./picture-modes.js";
 import { joinRuns, type RunStyleKey, runOf } from "./runs.js";
 import { applyDelta } from "./states.js";
@@ -167,6 +168,17 @@ export function checkNode(
         `runs: joined they read "${clip(joined)}" but text is "${clip(String(value.text ?? ""))}"; the runs' words joined are the text.`,
       );
   }
+  if (nodeType === "canvas") {
+    if (typeof value.motion !== "string") {
+      report(context, at, "motion: name a motion from the file's motions.");
+    } else if (context.motions && Object.hasOwn(context.motions, value.motion)) {
+      const motion = context.motions[value.motion];
+      if (record(motion) && record(value.params)) {
+        for (const problem of motionParamsProblems(motion as never, value.params))
+          report(context, at, problem);
+      }
+    }
+  }
   if (nodeType === "instance" && context.componentsOk && context.components) {
     if (typeof value.of !== "string") return report(context, at, "of: name the component.");
     const { problems, overrides } = instanceProblems(value, context.components, context.icon);
@@ -184,7 +196,7 @@ function checkLayerField(context: Context, at: string, type: string, key: string
   }
   if (!fieldAllowed(type as Node["type"], key))
     return report(context, at, `${key} doesn't apply to a ${type}.`);
-  const problem = checkField(key, field);
+  const problem = checkField(key, field, type as Node["type"]);
   if (problem) return report(context, at, `${key} ${problem}.`);
   if (key === "at") return checkAt(context, at, type, field as Record<string, unknown>);
   if (key === "runs") return checkRunRefs(context, at, field as readonly RunValue[]);
@@ -194,6 +206,17 @@ function checkLayerField(context: Context, at: string, type: string, key: string
     report(context, at, `icon: ${String(field)} isn't a known icon. Search kit icons.`);
   if (key === "of" && context.components && !Object.hasOwn(context.components, field as string))
     report(context, at, `of: component ${String(field)} isn't in the file.`);
+  if (
+    key === "motion" &&
+    type === "canvas" &&
+    context.motions &&
+    !Object.hasOwn(context.motions, field as string)
+  )
+    report(
+      context,
+      at,
+      `motion: motion ${String(field)} isn't in the file; add it with edit op "motion".`,
+    );
 }
 
 const clip = (text: string) => {

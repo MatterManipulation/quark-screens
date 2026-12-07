@@ -1,7 +1,9 @@
 // What `outline find` answers: what the search means, where it is used by name and count,
 // then each use, paged inside the byte budget.
+
 import { answerBudget, fitting, pageNote, sizeOf } from "./answer-budget.js";
 import { screenById } from "./model/edit.js";
+import { effectiveComponents } from "./model/library-view.js";
 import type { DesignFile } from "./model/types.js";
 import { classify, findUses, type Use } from "./model/uses.js";
 
@@ -41,7 +43,7 @@ export function findAnswer(file: DesignFile, find: string, cursor = 0): FindAnsw
   for (const use of uses) {
     const name = use.screen
       ? (screenById(file, use.screen)?.name ?? use.screen)
-      : `${file.components?.[use.component ?? ""]?.name ?? use.component} (component)`;
+      : `${effectiveComponents(file)?.[use.component ?? ""]?.name ?? use.component} (component)`;
     counts.set(name, (counts.get(name) ?? 0) + 1);
   }
   const head = {

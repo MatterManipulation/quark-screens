@@ -90,7 +90,8 @@ describe("how a Version reads", () => {
   });
 });
 
-describe("Versions through the tools and the window", () => {
+// Builds and runs the quark first: under a full parallel run that alone nears 5 s.
+describe("Versions through the tools and the window", { timeout: 30_000 }, () => {
   test("list, restore by op and by window, undo info for Keep and restore, review re-pin", () =>
     Effect.runPromise(
       Effect.scoped(

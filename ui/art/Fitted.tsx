@@ -14,6 +14,7 @@ export function Fitted({
   mode,
   assetUrl,
   maxScale = 1,
+  liveMotion = false,
 }: {
   readonly file: DesignFile;
   readonly screen: Screen;
@@ -21,6 +22,8 @@ export function Fitted({
   readonly mode: string;
   readonly assetUrl: (id: string) => string | undefined;
   readonly maxScale?: number;
+  /** Canvas layers play (Compare); a still otherwise. */
+  readonly liveMotion?: boolean;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(0);
@@ -48,6 +51,7 @@ export function Fitted({
             mode={mode}
             assetUrl={assetUrl}
             still
+            liveMotion={liveMotion}
             inert
           />
         </div>

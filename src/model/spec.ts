@@ -2,11 +2,13 @@
 // resolves through and what it draws in a mode, where it comes from (the layer, a state, a
 // width, the component, an override, a prop), the CSS the one resolver gives it, and the
 // tokens as CSS variables. The window's Inspect panel and the agent's `read spec` share it.
+
 import { ownerOf } from "./components.js";
+import { withLibraries } from "./library-view.js";
 import { findNode, findParent, stateTree } from "./states.js";
 import { type Css, nodeCss, shadowCss } from "./style.js";
-import { aliasChain, makeResolver, tokenPath } from "./tokens.js";
-import type { DesignFile, Node, Screen, TokenValue, Typography } from "./types.js";
+import { aliasChain, makeResolver, ownValue, tokenPath } from "./tokens.js";
+import type { DesignFile, Node, PropValue, Screen, TokenValue, Typography } from "./types.js";
 import { activeBreakpoints, insetsOf, shownAt, widthLabel } from "./widths.js";
 
 export type SpecValue = {
@@ -27,7 +29,7 @@ export type LayerSpec = {
   readonly mode: string;
   readonly component?: { readonly id: string; readonly name: string };
   /** An instance's property values, its own or the defaults. */
-  readonly props?: Readonly<Record<string, string | boolean>>;
+  readonly props?: Readonly<Record<string, PropValue>>;
   readonly values: readonly SpecValue[];
   readonly css: Css;
   /** Every token the layer draws with, aliases included. */
@@ -82,7 +84,10 @@ function sourceOf(
       ([, item]) =>
         ((item.kind === "text" && field === "text") ||
           (item.kind === "icon" && field === "icon") ||
-          (item.kind === "toggle" && field === "hidden")) &&
+          (item.kind === "toggle" && (field === "hidden" || field === "params")) ||
+          (item.kind === "number" && field === "params") ||
+          (item.kind === "variant" && field === "params")) &&
+        "layer" in item &&
         item.layer === owner.inner,
     );
     if (prop && instance?.props?.[prop[0]] !== undefined) return `prop ${prop[0]}`;
@@ -103,7 +108,12 @@ function tokensIn(value: unknown, into: Set<string>): void {
 }
 
 /** One layer of a screen as drawn in a state, mode and width; undefined if it isn't there. */
-export function layerSpec(file: DesignFile, screen: Screen, view: SpecView): LayerSpec | undefined {
+export function layerSpec(
+  input: DesignFile,
+  screen: Screen,
+  view: SpecView,
+): LayerSpec | undefined {
+  const file = withLibraries(input);
   const mode = screen.mode ?? view.mode;
   const base = shownAt(file, screen, {});
   const inState = view.state ? shownAt(file, screen, { state: view.state }) : base;
@@ -230,11 +240,12 @@ function tokenCss(value: TokenValue, type: string): string {
 }
 
 /** The tokens as CSS variables in one mode; an alias points at its target's variable. */
-export function tokensCss(file: DesignFile, names: readonly string[], mode: string): string {
+export function tokensCss(input: DesignFile, names: readonly string[], mode: string): string {
+  const file = withLibraries(input);
   const lines = [...names].sort().flatMap((name) => {
     const token = file.tokens.set[name];
     if (!token) return [];
-    const own = token.modes?.[mode] ?? token.value ?? token.modes?.[file.tokens.modes[0] ?? ""];
+    const own = ownValue(file.tokens, token, mode);
     if (own === undefined) return [];
     if (typeof own === "object") {
       const type = own as Typography;
@@ -291,10 +302,11 @@ export function specLine(value: SpecValue): string {
  * comes from when that isn't the layer itself, and the CSS of the first mode.
  */
 export function specAnswer(
-  file: DesignFile,
+  input: DesignFile,
   screen: Screen,
   view: Omit<SpecView, "mode">,
 ): Record<string, unknown> | undefined {
+  const file = withLibraries(input);
   const modes = screen.mode
     ? [screen.mode]
     : file.tokens.modes.length

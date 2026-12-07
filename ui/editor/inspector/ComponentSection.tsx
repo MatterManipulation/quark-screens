@@ -3,7 +3,8 @@
 import { MenuField, Switch, TextField } from "@matter/ui";
 import { useId } from "react";
 import { propValue } from "../../../src/model/components.js";
-import type { Node, Prop } from "../../../src/model/types.js";
+import { effectiveComponents } from "../../../src/model/library-view.js";
+import type { Node, Prop, PropValue } from "../../../src/model/types.js";
 import { IconPicker } from "./IconPicker.js";
 import { Row, Section } from "./parts.js";
 import type { Target } from "./target.js";
@@ -50,7 +51,7 @@ function PropText({
 
 function PropControl({ t, node, name, prop }: { t: Target; node: Node; name: string; prop: Prop }) {
   const value = propValue(node, name, prop);
-  const set = (next: string | boolean) =>
+  const set = (next: PropValue) =>
     t.set(
       { props: { [name]: next === ("default" in prop ? prop.default : undefined) ? null : next } },
       `Change ${name}`,
@@ -91,7 +92,7 @@ function PropControl({ t, node, name, prop }: { t: Target; node: Node; name: str
 export function ComponentSection({ t }: { t: Target }) {
   if (!t.instance) return null;
   const { node, component } = t.instance;
-  const components = Object.entries(t.doc.components ?? {});
+  const components = Object.entries(effectiveComponents(t.doc) ?? {});
   const props = Object.entries(component?.props ?? {});
   return (
     <Section title="Properties">

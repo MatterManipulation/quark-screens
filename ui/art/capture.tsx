@@ -2,6 +2,7 @@ import { type QuarkViewProps, useCall, useLive } from "@matter/sdk/window";
 import { useLayoutEffect, useMemo, useRef } from "react";
 import { screenById } from "../../src/model/edit.js";
 import { assetUrlIn } from "../../src/model/files.js";
+import { withLibraries } from "../../src/model/library-view.js";
 import { pictureSheet } from "../../src/model/paint.js";
 import type { DesignFile } from "../../src/model/types.js";
 import { widthLabel } from "../../src/model/widths.js";
@@ -15,11 +16,14 @@ import { layerBoxes } from "./boxes.js";
 import { compare, setFileUrl } from "./compare.js";
 import { registerDocFonts, registerFonts } from "./fonts.js";
 import { measure } from "./measure.js";
+import { settleMotions } from "./motion-capture.js";
 import { dataUrl, freeze, rasterize, settlePictures } from "./raster.js";
 import { applyScrolls } from "./scroll.js";
 import { boundsOf, cancelZoom, zoomOf } from "./unzoom.js";
 
 const maxPixels = 4_000_000;
+/** Motion stills are drawn at least this crisp, whatever scale the picture itself takes. */
+const motionStillScale = 2;
 const label = 28;
 const gap = 24;
 
@@ -54,6 +58,15 @@ async function draw(
   await registerDocFonts(file, assetUrl);
   await document.fonts.ready;
   await settlePictures(surfaces);
+  // Canvas layers as deterministic stills before freeze() clones them; each surface's own
+  // compile, init and frame failures become its case's problems.
+  const view = withLibraries(file);
+  const stillScale = Math.max(motionStillScale, job.scale ?? motionStillScale);
+  const motionErrors: string[][] = [];
+  for (const surface of surfaces) {
+    const errors = await settleMotions([surface], view, { scale: stillScale });
+    motionErrors.push([...errors.values()].flat());
+  }
   // Fonts and pictures are in: a frame shown scrolled to its end ends where they end it.
   for (const surface of surfaces) applyScrolls(surface);
   const frames = await Promise.all(
@@ -62,7 +75,10 @@ async function draw(
       // Read in 1× px: the holder cancels the page's zoom (see unzoom.ts).
       const zoom = zoomOf(surface);
       const rect = boundsOf(surface, zoom);
-      const problems = measure(surface, file, item.screen, item.state);
+      const problems = [
+        ...measure(surface, file, item.screen, item.state),
+        ...(motionErrors[index] ?? []),
+      ];
       const target = job.layer
         ? surface.querySelector<HTMLElement>(`[data-layer="${CSS.escape(job.layer)}"]`)
         : null;
@@ -257,6 +273,7 @@ function Drawing({ job, fileUrl }: { job: Job; fileUrl: (path: string) => string
             width={item.width}
             assetUrl={assetUrl}
             still
+            capture
             inert
           />
         ) : null;

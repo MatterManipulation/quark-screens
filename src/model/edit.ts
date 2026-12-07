@@ -17,6 +17,9 @@ import { applyRemoveScreenOp, applyScreenOp } from "./edit-screen.js";
 import { fieldAllowed, isFieldName, type NodeType } from "./fields.js";
 import { applyFixtureOp, applyPicks } from "./fixture-ops.js";
 import { applyJourneyOp } from "./journey-ops.js";
+import { applyLibraryOp, type LinkSource } from "./libraries.js";
+import { effectiveComponents } from "./library-view.js";
+import { applyMotionOp } from "./motions.js";
 import type { Op } from "./op-types.js";
 import { applyReplace } from "./replace.js";
 import { keepRuns } from "./runs.js";
@@ -219,10 +222,12 @@ function applyOp(
       return next;
     }
     case "set": {
-      needScreen(op.screen);
+      // A set inside a component (no screen) is applyComponentSet's, before this.
+      const screenId = op.screen ?? fail("set", "screen: name the screen, or component.");
+      needScreen(screenId);
       if (!op.layers.length) fail("set", "layers: name at least one layer.");
-      touch(op.screen, op.state);
-      return replaceScreen(file, op.screen, (current) =>
+      touch(screenId, op.state);
+      return replaceScreen(file, screenId, (current) =>
         editTree(current, op.state, (tree) => {
           let next = tree;
           for (const id of op.layers) {
@@ -233,8 +238,9 @@ function applyOp(
                 ? op.fields
                 : atFields(file, current, node, op.at, op.fields, where);
             if (ownerOf(id)) {
-              const inner = findNode(expandTree(next, file.components), id);
-              next = setInner(next, id, fieldsOf(inner), file.components, where);
+              const drawn = effectiveComponents(file);
+              const inner = findNode(expandTree(next, drawn), id);
+              next = setInner(next, id, fieldsOf(inner), drawn, where);
               continue;
             }
             const node =
@@ -459,6 +465,9 @@ function applyOp(
       const done = applyBrief(file, op, who.by, who.now);
       return "file" in done ? done.file : fail("brief", done.problem);
     }
+    case "motion":
+    case "remove_motion":
+      return applyMotionOp(file, op, fail);
     default:
       return applyComponentOp(file, op as ComponentOp, touch, notes);
   }
@@ -518,7 +527,7 @@ export function setFields(
       delete next[key];
       continue;
     }
-    const problem = checkField(key as never, value);
+    const problem = checkField(key as never, value, node.type as NodeType);
     if (problem) fail(at, `${key} ${problem}.`);
     next[key] = value as FieldValue;
   }
@@ -545,9 +554,9 @@ function dropLinksFromGone(
   const now = screenById(after, screenId);
   if (!old || !now || old.root === now.root || !after.links?.length) return after;
   const kept = new Set<string>();
-  collect(expandTree(now.root, after.components), kept);
+  collect(expandTree(now.root, effectiveComponents(after)), kept);
   const was = new Set<string>();
-  collect(expandTree(old.root, before.components), was);
+  collect(expandTree(old.root, effectiveComponents(before)), was);
   const gone = (link: Link) =>
     link.from.screen === screenId &&
     link.from.layer !== undefined &&
@@ -571,6 +580,8 @@ export function applyOps(
     /** Who sends the batch, for the brief's decision lines (the window is the person). */
     readonly by?: "person" | "agent";
     readonly now?: number;
+    /** Each `link_library` step's library, by its index in `ops`, as the tool layer read it. */
+    readonly libraries?: ReadonlyMap<number, LinkSource>;
   } = {},
 ): EditResult {
   const touched = new Map<string, Set<string>>();
@@ -586,6 +597,7 @@ export function applyOps(
     try {
       const before = next;
       next =
+        applyLibraryOp(next, op, options.libraries?.get(index), notes, fail) ??
         applyComponentSet(next, op, notes, fail) ??
         applyFixtureOp(next, op, notes, touchIn(touched), fail) ??
         applyJourneyOp(next, op, fail) ??
@@ -611,7 +623,9 @@ export function applyOps(
     if (linked.step !== undefined)
       return { ok: false, step: linked.step, problems: linked.problems };
     // Blame the last step that touched the screen named in the first problem.
-    const screen = /^(?:screens|components)\/([^/]+)/.exec(checked.problems[0]?.at ?? "")?.[1];
+    const screen = /^(?:screens|components|motions)\/([^/]+)/.exec(
+      checked.problems[0]?.at ?? "",
+    )?.[1];
     let step = ops.length;
     if (screen)
       for (let index = ops.length - 1; index >= 0; index--) {

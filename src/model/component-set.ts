@@ -4,6 +4,7 @@
 import { setInner } from "./component-ops.js";
 import { ownerOf, screensUsing } from "./components.js";
 import { screenById, setFields } from "./edit.js";
+import { componentProvenance, effectiveComponents } from "./library-view.js";
 import type { Op } from "./op-types.js";
 import { findNode, stateTree, updateNode } from "./states.js";
 import type { Component, DesignFile, Node, Prop } from "./types.js";
@@ -38,6 +39,11 @@ export function applyComponentSet(
       "set",
       `${op.state !== undefined ? "state" : "at"}: a component's layers have no states or widths here; use its variants (op component, props).`,
     );
+  if (componentProvenance(file, id)?.kind === "library")
+    fail(
+      "set",
+      `component: ${id} comes from a linked library; change it there, or copy it into this file first.`,
+    );
   const component =
     file.components?.[id] ??
     fail("set", `component: ${id} isn't in the file. Read outline for component IDs.`);
@@ -47,7 +53,7 @@ export function applyComponentSet(
   for (const layer of op.layers) {
     const where = `components/${id}/${layer}`;
     if (ownerOf(layer)) {
-      root = setInner(root, layer, op.fields, file.components, where);
+      root = setInner(root, layer, op.fields, effectiveComponents(file), where);
       continue;
     }
     if (!findNode(root, layer)) {
@@ -139,7 +145,8 @@ function keptOwn(
   const names = Object.keys(after).filter((name) => before?.[name] !== after[name]);
   const instances = instancesOf(file, id);
   const lines = names.flatMap((name) => {
-    const kind = after[name]?.kind === "toggle" ? "boolean" : "string";
+    const propKind = after[name]?.kind;
+    const kind = propKind === "toggle" ? "boolean" : propKind === "number" ? "number" : "string";
     const own = instances.filter(([, node]) => typeof node.props?.[name] === kind);
     const count = new Set(own.map(([key]) => key)).size;
     if (!count) return [];

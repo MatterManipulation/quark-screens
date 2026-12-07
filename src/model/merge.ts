@@ -3,6 +3,7 @@
 // Used to Keep a proposal (ours = the proposal, theirs = the accepted file) and to rebase the
 // person's unsaved edits over a change from elsewhere.
 import { allScreens } from "./edit.js";
+import { settleAssets } from "./library-parts.js";
 import { breakpointPartId, clashTitle, wantsPart } from "./merge-parts.js";
 import { mergeScreen, screenAtomChanges } from "./merge-screens.js";
 import { findNode, stateTree } from "./states.js";
@@ -20,7 +21,8 @@ export type Merged = {
  * One keepable piece of a change, by kind: `screen:home`, `screen:home.name`,
  * `layer:home/title`, `layer:home/title.text`, `state:home/failed`, `state:home/failed.name`,
  * `token:color.accent`, `component:dock`, `link:…`, `data:plants`, `check:c1`, `journey:j1`,
- * `picture:abc`, `page:p2`, `breakpoints.tablet`, and `brief`, `start`, `breakpoints`, `modes`.
+ * `picture:abc`, `page:p2`, `library:matter`, `breakpoints.tablet`, and `brief`, `start`,
+ * `breakpoints`, `modes`.
  */
 export type PartFilter = (part: string) => boolean;
 
@@ -450,6 +452,15 @@ export function mergeDocs(
     briefChanged &&
     json(base.brief) !== json(theirs.brief) &&
     json(ours.brief) !== json(theirs.brief);
+  // A linked library is one part: its pinned Version moves whole, with the pictures it carried.
+  const librariesOf = (doc: DesignFile) => new Map(Object.entries(doc.libraries ?? {}));
+  const libraries = changedKeys(
+    librariesOf(base),
+    librariesOf(ours),
+    librariesOf(theirs),
+    kind("library"),
+  );
+  const mergedLibraries = pick(librariesOf(theirs), librariesOf(ours), libraries.changed);
   const dataOf = (doc: DesignFile) => new Map(Object.entries(doc.data ?? {}));
   const data = changedKeys(dataOf(base), dataOf(ours), dataOf(theirs), kind("data"));
   const mergedData = pick(dataOf(theirs), dataOf(ours), data.changed);
@@ -464,15 +475,20 @@ export function mergeDocs(
     kind("journey"),
   );
   const mergedJourneys = [...pick(journeysOf(theirs), journeysOf(ours), journeys.changed).values()];
+  const motionsOf = (doc: DesignFile) => new Map(Object.entries(doc.motions ?? {}));
+  const motions = changedKeys(motionsOf(base), motionsOf(ours), motionsOf(theirs), kind("motion"));
+  const mergedMotions = pick(motionsOf(theirs), motionsOf(ours), motions.changed);
   const {
     start: _start,
     links: _links,
     components: _components,
+    motions: _motions,
     breakpoints: _breakpoints,
     data: _data,
     checks: _checks,
     journeys: _journeys,
     brief: _brief,
+    libraries: _libraries,
     ...rest
   } = theirs;
 
@@ -485,40 +501,52 @@ export function mergeDocs(
     return clashTitle(part, theirs, ours, fallback);
   };
 
-  return {
-    doc: {
-      ...rest,
-      pages,
-      tokens: {
-        modes:
-          json(base.tokens.modes) !== json(ours.tokens.modes) && one("modes")
-            ? ours.tokens.modes
-            : theirs.tokens.modes,
-        set,
-      },
-      ...(mergedLinks.length > 0 && { links: mergedLinks }),
-      ...(start && { start }),
-      ...(breakpoints.value && { breakpoints: breakpoints.value }),
-      assets: {
-        ...theirs.assets,
-        ...Object.fromEntries(
-          Object.entries(ours.assets ?? {}).filter(
-            ([id]) => Object.hasOwn(theirs.assets ?? {}, id) || one(`picture:${id}`),
-          ),
-        ),
-      },
-      ...(Object.keys(mergedComponents).length > 0 && { components: mergedComponents }),
-      ...(mergedData.size > 0 && { data: Object.fromEntries(mergedData) }),
-      ...(mergedChecks.length > 0 && { checks: mergedChecks }),
-      ...(mergedJourneys.length > 0 && { journeys: mergedJourneys }),
-      ...(brief && { brief }),
+  const doc: DesignFile = {
+    ...rest,
+    pages,
+    tokens: {
+      modes:
+        json(base.tokens.modes) !== json(ours.tokens.modes) && one("modes")
+          ? ours.tokens.modes
+          : theirs.tokens.modes,
+      set,
     },
+    ...(mergedLinks.length > 0 && { links: mergedLinks }),
+    ...(start && { start }),
+    ...(breakpoints.value && { breakpoints: breakpoints.value }),
+    assets: {
+      ...theirs.assets,
+      ...Object.fromEntries(
+        Object.entries(ours.assets ?? {}).filter(([id, asset]) => {
+          const held = theirs.assets?.[id];
+          // A library's copy of a picture never renames the file's own (same bytes, same ID).
+          if (held && held.kit === undefined && asset.kit !== undefined) return false;
+          return (
+            held !== undefined ||
+            one(`picture:${id}`) ||
+            // Any library taken from ours that carries it, whichever one it is tagged with.
+            libraries.changed.some((kit) => ours.libraries?.[kit]?.assets?.includes(id))
+          );
+        }),
+      ),
+    },
+    ...(Object.keys(mergedComponents).length > 0 && { components: mergedComponents }),
+    ...(mergedMotions.size > 0 && { motions: Object.fromEntries(mergedMotions) }),
+    ...(mergedData.size > 0 && { data: Object.fromEntries(mergedData) }),
+    ...(mergedChecks.length > 0 && { checks: mergedChecks }),
+    ...(mergedJourneys.length > 0 && { journeys: mergedJourneys }),
+    ...(brief && { brief }),
+    ...(mergedLibraries.size > 0 && { libraries: Object.fromEntries(mergedLibraries) }),
+  };
+  return {
+    doc: settleAssets(doc),
     clashes: [
       ...screenClashes.map(labelFor),
       ...tokens.clashing,
       ...components.clashing.map(
         (id) => ours.components?.[id]?.name ?? theirs.components?.[id]?.name ?? id,
       ),
+      ...motions.clashing.map((id) => ours.motions?.[id]?.name ?? theirs.motions?.[id]?.name ?? id),
       ...(allLinkClashes.length > 0 ? ["links"] : []),
       ...data.clashing.map((id) => `data ${id}`),
       ...checks.clashing.map((id) => `check ${id}`),
@@ -528,11 +556,15 @@ export function mergeDocs(
       ...breakpoints.clashParts.map(labelFor),
       ...(startClash ? ["start screen"] : []),
       ...(briefClash ? ["the brief"] : []),
+      ...libraries.clashing.map(
+        (kit) => `library ${ours.libraries?.[kit]?.title ?? theirs.libraries?.[kit]?.title ?? kit}`,
+      ),
     ],
     clashParts: [
       ...screenClashes,
       ...tokens.clashing.map((name) => `token:${name}`),
       ...components.clashing.map((id) => `component:${id}`),
+      ...motions.clashing.map((id) => `motion:${id}`),
       ...allLinkClashes.map((key) => `link:${key}`),
       ...data.clashing.map((id) => `data:${id}`),
       ...checks.clashing.map((id) => `check:${id}`),
@@ -540,6 +572,7 @@ export function mergeDocs(
       ...breakpoints.clashParts,
       ...(startClash ? ["start"] : []),
       ...(briefClash ? ["brief"] : []),
+      ...libraries.clashing.map((kit) => `library:${kit}`),
     ],
   };
 }

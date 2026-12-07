@@ -20,6 +20,7 @@ export type Source = {
     readonly by: Author | null;
     readonly note: string;
     readonly kind: VersionRow["kind"];
+    readonly saved?: boolean;
     /** As stored: JSON text. */
     readonly doc: string;
   }[];
@@ -106,7 +107,8 @@ export function collectBundle(source: Source): Collected {
     }
     for (const [id, item] of staged) assets.set(id, item);
     remainingFontDecoded = budget;
-    versions.push({ ...version, doc });
+    const { saved, ...rest } = version;
+    versions.push({ ...rest, ...(saved && { saved: true as const }), doc });
   }
   const notes: { readonly n: number }[] = [];
   for (const text of source.notes) {

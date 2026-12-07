@@ -3,6 +3,7 @@
 // Plain values in and out, so Compare's rows and the clash choice are tested without a window.
 import { pageOf, screenById } from "../../../src/model/edit.js";
 import { fields, isFieldName } from "../../../src/model/fields.js";
+import { effectiveComponents, effectiveTokens } from "../../../src/model/library-view.js";
 import { linkKey } from "../../../src/model/merge.js";
 import {
   clashTitle,
@@ -144,7 +145,7 @@ function layerSide(doc: DesignFile, part: string, mode: string): Side {
       return { kind: "picture", id: node.src };
     if (node.type === "text" && typeof node.text === "string" && node.text.trim())
       return { kind: "words", words: node.text };
-    const name = layerLabel(node, node.id, { components: doc.components });
+    const name = layerLabel(node, node.id, { components: effectiveComponents(doc) });
     const count = node.children?.length ?? 0;
     return {
       kind: "words",
@@ -163,7 +164,7 @@ function layerSide(doc: DesignFile, part: string, mode: string): Side {
     if (spec.kind === "color" || spec.kind === "paint") {
       const path = tokenPath(raw);
       if (path) {
-        const resolved = tokenValue(doc.tokens, path, mode);
+        const resolved = tokenValue(effectiveTokens(doc), path, mode);
         if (typeof resolved === "string" && isColorLiteral(resolved)) {
           const shown = withMode(differsByMode(doc, path) ? mode : undefined);
           return {
@@ -197,17 +198,19 @@ function layerSide(doc: DesignFile, part: string, mode: string): Side {
 
 /** Whether a token's value differs between the file's modes, so a value needs its mode named. */
 export function differsByMode(doc: DesignFile, name: string): boolean {
-  const values = doc.tokens.modes.map((mode) => JSON.stringify(tokenValue(doc.tokens, name, mode)));
+  const tokens = effectiveTokens(doc);
+  const values = tokens.modes.map((mode) => JSON.stringify(tokenValue(tokens, name, mode)));
   return new Set(values).size > 1;
 }
 
 function tokenSide(doc: DesignFile, name: string, mode: string): Side {
-  const token = doc.tokens.set[name];
+  const tokens = effectiveTokens(doc);
+  const token = tokens.set[name];
   if (!token) return gone;
   // "light 2F5FD0": a value that differs by mode says which mode it is for.
-  const value = tokenValue(doc.tokens, name, mode);
+  const value = tokenValue(tokens, name, mode);
   const shown = withMode(value !== undefined && differsByMode(doc, name) ? mode : undefined);
-  const chain = aliasChain(doc.tokens, name, mode);
+  const chain = aliasChain(tokens, name, mode);
   const via = chain.length > 1 ? chain.slice(1).map(tokenLabel).join(" → ") : undefined;
   if (token.type === "color" && typeof value === "string")
     return { kind: "color", paint: value, words: shown(colorWords(value)), ...(via && { via }) };
@@ -325,7 +328,9 @@ export function partSide(doc: DesignFile, part: string, mode: string, other?: De
     case "token":
       return tokenSide(doc, key, mode);
     case "component":
-      return doc.components?.[key] ? { kind: "screen", screen: componentScreen(key) } : gone;
+      return effectiveComponents(doc)?.[key]
+        ? { kind: "screen", screen: componentScreen(key) }
+        : gone;
     case "link": {
       const link = (doc.links ?? []).find((item) => linkKey(item) === key);
       return link ? { kind: "words", words: linkWords(link, doc) } : gone;

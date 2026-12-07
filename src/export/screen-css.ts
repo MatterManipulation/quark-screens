@@ -1,6 +1,7 @@
 // One screen's printed stylesheet: every layer's CSS in each state and mode, from the same
 // trees and nodeCss the renderer draws, folded into rules a browser cascades back exactly.
 import { expandTree } from "../model/components.js";
+import { effectiveComponents, effectiveTokens } from "../model/library-view.js";
 import { starterPaint } from "../model/paint.js";
 import { runCss } from "../model/run-style.js";
 import { runsOf, styled } from "../model/runs.js";
@@ -33,7 +34,7 @@ import { modeVariables, variableResolver } from "./vars.js";
 /** A screen's tree in one state as every viewer draws it, before sample rows fill repeats. */
 export function exportTree(file: DesignFile, screen: Screen, state: string): Node {
   const own = stateTree(screen, state === "default" ? undefined : state);
-  return atWidth(expandTree(own, file.components), file, screen.w, screen.w);
+  return atWidth(expandTree(own, effectiveComponents(file)), file, screen.w, screen.w);
 }
 
 export const statesOf = (screen: Screen): readonly string[] => [
@@ -148,8 +149,9 @@ export type ScreenStyles = {
 export function screenStyles(file: DesignFile, screen: Screen, frame: string): ScreenStyles {
   const modes = modesOf(file, screen);
   const states = statesOf(screen);
-  const shared = variableResolver(file.tokens, modes[0] ?? "light");
-  const real = new Map(modes.map((mode) => [mode, makeResolver(file.tokens, mode)]));
+  const tokens = effectiveTokens(file);
+  const shared = variableResolver(tokens, modes[0] ?? "light");
+  const real = new Map(modes.map((mode) => [mode, makeResolver(tokens, mode)]));
   // A design's own keyboard is the device's in a real app, so the room it takes isn't printed.
   const insets = insetsOf(screen);
   const found: Collected = new Map();
@@ -182,7 +184,7 @@ export function screenStyles(file: DesignFile, screen: Screen, frame: string): S
         item.drawn[state] = { ...item.drawn[state], [mode]: decls(css) };
       });
   }
-  const vars = Object.fromEntries(modes.map((mode) => [mode, modeVariables(file.tokens, mode)]));
+  const vars = Object.fromEntries(modes.map((mode) => [mode, modeVariables(tokens, mode)]));
   const name = uniqueNames();
   const classes = new Map<string, string>();
   const rules = new Map<string, LayerRules>();

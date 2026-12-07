@@ -14,6 +14,7 @@ export const nodeTypes = [
   "switch",
   "slider",
   "segmented",
+  "canvas",
   "instance",
 ] as const;
 export type NodeType = (typeof nodeTypes)[number];
@@ -43,7 +44,9 @@ export type FieldKind =
   | "at" // { breakpoint: { field: value } }: fields that differ from a width up
   | "runs" // [words | { text, weight?, family?, size?, fill?, italic?, chip? }]: joined, the text
   | "series" // number[] | { name?, values: number[], color? }[]
-  | "labels"; // string[] axis or option labels
+  | "labels" // string[] axis or option labels
+  | "motion" // CSS keyframe loop on regular layers, or a motion ID on canvas layers
+  | "params"; // { [name]: string | number | boolean } parameters passed to a canvas motion
 
 export type FieldGroup =
   | "Layout"
@@ -78,6 +81,7 @@ const boxes: readonly NodeType[] = [
   "switch",
   "slider",
   "segmented",
+  "canvas",
   "instance",
 ];
 const texty: readonly NodeType[] = ["text", "field", "segmented"];
@@ -195,7 +199,7 @@ export const fields = {
     kind: "shadow",
     group: "Effects",
     label: "Drop shadow",
-    types: ["image", "vector", "icon", "frame", "text", "instance"],
+    types: ["image", "vector", "icon", "frame", "text", "canvas", "instance"],
   },
   opacity: {
     kind: "number",
@@ -235,15 +239,38 @@ export const fields = {
     kind: "enum",
     group: "Effects",
     label: "Blend",
-    values: ["normal", "multiply", "screen", "overlay", "soft-light", "darken", "lighten"],
+    values: [
+      "normal",
+      "multiply",
+      "screen",
+      "overlay",
+      "soft-light",
+      "darken",
+      "lighten",
+      "plus-lighter",
+    ],
     types: all,
   },
   motion: {
-    kind: "enum",
+    kind: "motion",
     group: "Effects",
     label: "Motion",
     values: ["none", "spin", "pulse", "float", "shimmer"],
     types: all,
+  },
+  params: {
+    kind: "params",
+    group: "Content",
+    label: "Parameters",
+    types: ["canvas"],
+  },
+  stillAt: {
+    kind: "number",
+    group: "Content",
+    label: "Still time",
+    min: 0,
+    max: 3600,
+    types: ["canvas"],
   },
 
   // Text

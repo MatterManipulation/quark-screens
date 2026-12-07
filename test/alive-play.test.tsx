@@ -211,4 +211,50 @@ describe("alive Try it transitions and interactive controls", () => {
     expect(base).toContain(".screens-slider-track");
     expect(base).toContain(".screens-segmented-item");
   });
+
+  test("compact switch, scaled slider, and pill-chip segmented render faithfully in Art and React export", async () => {
+    const file = twoScreenFile();
+    const page = file.pages[0];
+    const home = page?.screens[0];
+    if (!page || !home) throw new Error("missing home");
+    const styledScreen = {
+      ...home,
+      root: {
+        ...home.root,
+        children: [
+          { id: "sw", type: "switch" as const, w: 34, h: 20, pad: 3, value: "on" },
+          { id: "sl", type: "slider" as const, w: 150, h: 20, value: "50" },
+          {
+            id: "seg",
+            type: "segmented" as const,
+            fill: "transparent",
+            radius: 999,
+            labels: ["Dark", "Light"],
+            value: "Dark",
+          },
+        ],
+      },
+    };
+    const styledFile = { ...file, pages: [{ ...page, screens: [styledScreen] }] };
+    const html = renderToStaticMarkup(
+      <Art file={styledFile} screen={styledScreen} mode="light" assetUrl={() => undefined} />,
+    );
+    expect(html).toContain("height:4px");
+    expect(html).toContain("width:14px;height:14px");
+    expect(html).toContain('data-chips="true"');
+    expect(html).toContain("border-radius:999px");
+
+    const packet = await buildPacket({
+      doc: styledFile,
+      title: "Compact",
+      version: 1,
+      picture: () => undefined,
+      font: () => undefined,
+    });
+    const tsx = String(packet.files.find((f) => f.path.endsWith("Home.tsx"))?.data ?? "");
+    expect(tsx).toContain("height: 4");
+    expect(tsx).toContain("width: 14, height: 14");
+    expect(tsx).toContain('data-chips=""');
+    expect(tsx).toContain("borderRadius: 999");
+  });
 });

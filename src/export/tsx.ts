@@ -463,6 +463,12 @@ function element(
         const raw = n.fill !== undefined ? paintCss(resolve.value(n.fill)) : undefined;
         return raw ?? starterPaint.missing;
       });
+      const onThumbRaw = resolve.value("{color.on-accent}");
+      const onThumb = literal(
+        typeof onThumbRaw === "string" && !onThumbRaw.startsWith("{")
+          ? onThumbRaw
+          : starterPaint.ground,
+      );
       const checkedExpr = `(values[${literal(key)}] ?? ${initial}) === "on" || (values[${literal(key)}] ?? ${initial}) === "true"`;
       const clsAttr = `className=${literal(`${ctx.styles.classes.get(item.id) ?? ""} screens-switch`.trim())}`;
       return make(
@@ -478,7 +484,9 @@ function element(
           `style={{ background: (${checkedExpr}) ? ${onBg} : ${offBg}, justifyContent: (${checkedExpr}) ? "flex-end" : "flex-start" }}`,
           `onClick={() => { onType(${literal(key)}, (${checkedExpr}) ? "off" : "on"); ${pressed ? `onPress(${literal(item.id)});` : ""} }}`,
         ],
-        [`${pad}<span className="screens-switch-thumb" aria-hidden={true} />`],
+        [
+          `${pad}<span className="screens-switch-thumb" aria-hidden={true} style={{ background: (${checkedExpr}) ? ${onThumb} : ${literal(starterPaint.ground)} }} />`,
+        ],
       );
     }
     case "slider": {
@@ -494,16 +502,22 @@ function element(
         const raw = n.fill !== undefined ? paintCss(resolve.value(n.fill)) : undefined;
         return raw ?? starterPaint.missing;
       });
+      const trackH = byState(ctx, item, (n) =>
+        Math.max(3, Math.round((typeof n.h === "number" ? n.h : 24) * 0.2)),
+      );
+      const thumbSize = byState(ctx, item, (n) =>
+        Math.max(10, Math.min(24, Math.round((typeof n.h === "number" ? n.h : 24) * 0.72))),
+      );
       const valExpr = `Math.max(0, Math.min(100, Number.isFinite(Number(values[${literal(key)}] ?? ${initial})) ? Number(values[${literal(key)}] ?? ${initial}) : 50))`;
       const clsAttr = `className=${literal(`${ctx.styles.classes.get(item.id) ?? ""} screens-slider`.trim())}`;
       return make(
         "div",
         [clsAttr, ...motionAttr],
         [
-          `${pad}<div className="screens-slider-track" style={{ background: ${trackBg} }}>`,
+          `${pad}<div className="screens-slider-track" style={{ height: ${trackH}, background: ${trackBg} }}>`,
           `${pad}  <div className="screens-slider-fill" style={{ width: \`\${${valExpr}}%\`, background: ${accent} }} />`,
           `${pad}</div>`,
-          `${pad}<span className="screens-slider-thumb" aria-hidden={true} style={{ left: \`\${${valExpr}}%\`, borderColor: ${accent} }} />`,
+          `${pad}<span className="screens-slider-thumb" aria-hidden={true} style={{ left: \`\${${valExpr}}%\`, width: ${thumbSize}, height: ${thumbSize}, borderColor: ${accent} }} />`,
           `${pad}<input ${id} className="screens-slider-input" type="range" min={0} max={100} value={${valExpr}} aria-label={${label}} onChange={(event) => onType(${literal(key)}, event.target.value)} />`,
         ],
       );
@@ -528,30 +542,53 @@ function element(
         (n) => words(n, "label") ?? words(n, "name") ?? "Segmented control",
       );
       const resolve = variableResolver(ctx.file.tokens, ctx.file.tokens.modes[0] ?? "light");
-      const activeBgRaw = resolve.value("{color.surface}");
+      const chips = node.fill === "transparent";
+      const pickVar = (tokens: readonly string[], fallback: string) => {
+        for (const token of tokens) {
+          const v = resolve.value(token);
+          if (typeof v === "string" && !v.startsWith("{")) return v;
+        }
+        return fallback;
+      };
       const activeBg = literal(
-        typeof activeBgRaw === "string" && !activeBgRaw.startsWith("{")
-          ? activeBgRaw
-          : starterPaint.ground,
+        chips
+          ? pickVar(["{color.accent-tint}", "{color.accent-soft}"], starterPaint.fill)
+          : pickVar(["{color.surface}"], starterPaint.ground),
       );
-      const activeFg = byState(ctx, item, (n) => {
-        const raw = resolve.value(n.color ?? "{color.text}");
-        return typeof raw === "string" && !raw.startsWith("{") ? raw : starterPaint.ink;
-      });
-      const mutedFgRaw = resolve.value("{color.text-muted}");
+      const activeFg = byState(ctx, item, (n) =>
+        pickVar(
+          [typeof n.color === "string" ? n.color : "{color.text}", "{color.text}"],
+          starterPaint.ink,
+        ),
+      );
       const mutedFg = literal(
-        typeof mutedFgRaw === "string" && !mutedFgRaw.startsWith("{")
-          ? mutedFgRaw
-          : starterPaint.colour,
+        pickVar(["{color.text-muted}", "{color.text-secondary}"], starterPaint.colour),
       );
+      const itemRadius = byState(ctx, item, (n) =>
+        typeof n.radius === "number"
+          ? n.radius >= 999
+            ? 999
+            : Math.max(2, n.radius - (n.fill === "transparent" ? 0 : 3))
+          : 7,
+      );
+      const chipBorder = chips
+        ? `, border: \`1px solid \${${`(values[${literal(key)}] ?? ${initial}) === opt`} ? ${literal(pickVar(["{color.accent}"], starterPaint.accent))} : ${literal(pickVar(["{color.border}", "{color.border-subtle}"], starterPaint.stroke))}}\`, padding: "4px 12px"`
+        : "";
       const activeExpr = `(values[${literal(key)}] ?? ${initial})`;
       const clsAttr = `className=${literal(`${ctx.styles.classes.get(item.id) ?? ""} screens-segmented`.trim())}`;
       return make(
         "div",
-        [clsAttr, id, ...motionAttr, 'role="tablist"', `aria-label={${label}}`],
+        [
+          clsAttr,
+          id,
+          ...motionAttr,
+          ...(chips ? ['data-chips=""'] : []),
+          'role="tablist"',
+          `aria-label={${label}}`,
+        ],
         [
           `${pad}{(${optsByState}).map((opt) => (`,
-          `${pad}  <button key={opt} type="button" role="tab" className="screens-segmented-item" aria-selected={${activeExpr} === opt} style={{ background: ${activeExpr} === opt ? ${activeBg} : "transparent", color: ${activeExpr} === opt ? ${activeFg} : ${mutedFg}, fontWeight: ${activeExpr} === opt ? 600 : 500 }} onClick={() => { onType(${literal(key)}, opt); ${pressed ? `onPress(${literal(item.id)}, opt);` : ""} }}>{opt}</button>`,
+          `${pad}  <button key={opt} type="button" role="tab" className="screens-segmented-item" aria-selected={${activeExpr} === opt} style={{ background: ${activeExpr} === opt ? ${activeBg} : "transparent", color: ${activeExpr} === opt ? ${activeFg} : ${mutedFg}, fontWeight: ${activeExpr} === opt ? 600 : 500, borderRadius: ${itemRadius}${chipBorder} }} onClick={() => { onType(${literal(key)}, opt); ${pressed ? `onPress(${literal(item.id)}, opt);` : ""} }}>{opt}</button>`,
           `${pad}))}`,
         ],
       );

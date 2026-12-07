@@ -338,8 +338,8 @@ body {
 }
 .screens-switch-thumb {
   display: block;
-  width: 22px;
-  height: 22px;
+  height: 100%;
+  aspect-ratio: 1;
   border-radius: 999px;
   background: #ffffff;
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.16);
@@ -393,9 +393,10 @@ body {
   white-space: nowrap;
   transition:
     background-color 140ms ease,
+    border-color 140ms ease,
     color 140ms ease;
 }
-.screens-segmented-item[aria-selected="true"] {
+.screens-segmented:not([data-chips]) .screens-segmented-item[aria-selected="true"] {
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.16);
 }
 

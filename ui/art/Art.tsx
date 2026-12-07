@@ -388,11 +388,19 @@ function Layer({
           : typeof node.name === "string"
             ? node.name
             : "Switch";
+      const onThumbRaw = ctx.resolve.value("{color.on-accent}");
+      const onThumb =
+        typeof onThumbRaw === "string" && !onThumbRaw.startsWith("{")
+          ? onThumbRaw
+          : starterPaint.ground;
       const thumb = (
         <span
           className="screens-switch-thumb"
           aria-hidden="true"
-          style={{ background: starterPaint.ground, boxShadow: starterPaint.controlShadow }}
+          style={{
+            background: on ? onThumb : starterPaint.ground,
+            boxShadow: starterPaint.controlShadow,
+          }}
         />
       );
       if (ctx.play && !ctx.still) {
@@ -448,6 +456,9 @@ function Layer({
             ? node.name
             : "Slider";
       const { background: _bg, ...holderStyle } = style;
+      const sliderH = typeof node.h === "number" ? node.h : 24;
+      const trackH = Math.max(3, Math.round(sliderH * 0.2));
+      const thumbSize = Math.max(10, Math.min(24, Math.round(sliderH * 0.72)));
       return (
         <div
           data-layer={layer}
@@ -455,7 +466,10 @@ function Layer({
           className="screens-slider"
           style={css(holderStyle)}
         >
-          <div className="screens-slider-track" style={{ background: String(trackBg) }}>
+          <div
+            className="screens-slider-track"
+            style={{ height: trackH, background: String(trackBg) }}
+          >
             <div className="screens-slider-fill" style={{ width: `${num}%`, background: accent }} />
           </div>
           <span
@@ -463,6 +477,8 @@ function Layer({
             aria-hidden="true"
             style={{
               left: `${num}%`,
+              width: thumbSize,
+              height: thumbSize,
               background: starterPaint.ground,
               borderColor: accent,
               boxShadow: starterPaint.controlShadow,
@@ -494,21 +510,37 @@ function Layer({
         (typeof node.value === "string" && opts.includes(node.value)
           ? node.value
           : (opts[0] ?? ""));
-      const activeBgRaw = ctx.resolve.value("{color.surface}");
-      const activeBg =
-        typeof activeBgRaw === "string" && !activeBgRaw.startsWith("{")
-          ? activeBgRaw
-          : starterPaint.ground;
-      const activeFgRaw = ctx.resolve.value(node.color ?? "{color.text}");
-      const activeFg =
-        typeof activeFgRaw === "string" && !activeFgRaw.startsWith("{")
-          ? activeFgRaw
-          : starterPaint.ink;
-      const mutedFgRaw = ctx.resolve.value("{color.text-muted}");
-      const mutedFg =
-        typeof mutedFgRaw === "string" && !mutedFgRaw.startsWith("{")
-          ? mutedFgRaw
-          : starterPaint.colour;
+      const chips = node.fill === "transparent";
+      const pickColor = (tokens: readonly string[], fallback: string) => {
+        for (const token of tokens) {
+          const v = ctx.resolve.value(token);
+          if (typeof v === "string" && !v.startsWith("{")) return v;
+        }
+        return fallback;
+      };
+      const activeBg = chips
+        ? pickColor(["{color.accent-tint}", "{color.accent-soft}"], starterPaint.fill)
+        : pickColor(["{color.surface}"], starterPaint.ground);
+      const activeFg = pickColor(
+        [typeof node.color === "string" ? node.color : "{color.text}", "{color.text}"],
+        starterPaint.ink,
+      );
+      const mutedFg = pickColor(
+        ["{color.text-muted}", "{color.text-secondary}"],
+        starterPaint.colour,
+      );
+      const chipActiveBorder = chips
+        ? pickColor(["{color.accent}"], starterPaint.accent)
+        : undefined;
+      const chipIdleBorder = chips
+        ? pickColor(["{color.border}", "{color.border-subtle}"], starterPaint.stroke)
+        : undefined;
+      const itemRadius =
+        typeof node.radius === "number"
+          ? node.radius >= 999
+            ? 999
+            : Math.max(2, node.radius - (chips ? 0 : 3))
+          : 7;
       const live = Boolean(ctx.play && !ctx.still);
       const segLabel =
         typeof node.label === "string"
@@ -520,6 +552,7 @@ function Layer({
         <div
           data-layer={layer}
           data-motion={motion}
+          data-chips={chips || undefined}
           className="screens-segmented"
           {...(live ? { role: "tablist" as const, "aria-label": segLabel } : {})}
           style={css(style)}
@@ -530,7 +563,15 @@ function Layer({
               background: active ? activeBg : "transparent",
               color: active ? activeFg : mutedFg,
               fontWeight: active ? 600 : 500,
-              ...(active && { boxShadow: starterPaint.controlShadow }),
+              borderRadius: itemRadius,
+              ...(chips
+                ? {
+                    border: `1px solid ${active ? chipActiveBorder : chipIdleBorder}`,
+                    padding: "4px 12px",
+                  }
+                : active
+                  ? { boxShadow: starterPaint.controlShadow }
+                  : {}),
               cursor: live ? "pointer" : "default",
             };
             const selectOpt = (next: string) => {

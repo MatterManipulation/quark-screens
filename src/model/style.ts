@@ -517,8 +517,9 @@ export function nodeCss(node: Node, context: StyleContext): Css {
       css.display = "inline-flex";
       css.alignItems = "center";
       css.position = css.position ?? "relative";
-      css.padding = css.padding ?? "3px";
-      css.gap = css.gap ?? "2px";
+      const chips = node.fill === "transparent";
+      css.padding = css.padding ?? (chips ? "0px" : "3px");
+      css.gap = css.gap ?? (chips ? "6px" : "2px");
       css.borderRadius = css.borderRadius ?? "10px";
       if (css.background === undefined) {
         const raised = v("{color.raised}");

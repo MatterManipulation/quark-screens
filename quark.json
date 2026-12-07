@@ -1,7 +1,7 @@
 {
   "id": "screens",
   "title": "Screens",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "kit": "2026.12.06.08",
   "description": "Design any app's screens with your agent: real layout, tokens, states and flows you can play.",
   "guides": [

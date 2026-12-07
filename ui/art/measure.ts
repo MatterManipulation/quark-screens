@@ -19,16 +19,60 @@ const phoneWidth = 520;
 
 const rgba = (value: string) => parseColour(value);
 
+/** Split comma-separated CSS background-image layers while keeping rgb()/rgba() intact. */
+function splitBgLayers(bg: string): string[] {
+  const parts: string[] = [];
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < bg.length; i++) {
+    const ch = bg[i];
+    if (ch === "(") depth += 1;
+    else if (ch === ")" && depth > 0) depth -= 1;
+    else if (ch === "," && depth === 0) {
+      parts.push(bg.slice(start, i).trim());
+      start = i + 1;
+    }
+  }
+  const tail = bg.slice(start).trim();
+  if (tail) parts.push(tail);
+  return parts;
+}
+
+/** Parse a solid-colour layer emitted by `paintCss`: `linear-gradient(c, c)`. */
+function solidGradientLayer(layer: string): Rgba | undefined {
+  const match = /^linear-gradient\((.*)\)$/i.exec(layer);
+  if (!match) return undefined;
+  const stops = splitBgLayers(match[1] ?? "");
+  if (stops.length !== 2) return undefined;
+  const a = rgba(stops[0] ?? "");
+  const b = rgba(stops[1] ?? "");
+  if (!a || !b) return undefined;
+  return a[0] === b[0] && a[1] === b[1] && a[2] === b[2] && a[3] === b[3] ? a : undefined;
+}
+
 function ground(element: Element): Rgb | "unknown" {
   let layers: Rgba[] = [];
   for (let node: Element | null = element; node; node = node.parentElement) {
     const style = getComputedStyle(node);
-    if (style.backgroundImage !== "none") return "unknown";
-    const color = rgba(style.backgroundColor);
-    if (color && color[3] > 0) {
-      layers = [...layers, color];
-      if (color[3] >= 1) break;
+    const own: Rgba[] = [];
+    if (style.backgroundImage !== "none") {
+      for (const part of splitBgLayers(style.backgroundImage)) {
+        const solid = solidGradientLayer(part);
+        if (!solid) return "unknown";
+        if (solid[3] > 0) own.push(solid);
+      }
     }
+    const color = rgba(style.backgroundColor);
+    if (color && color[3] > 0) own.push(color);
+    let opaque = false;
+    for (const item of own) {
+      layers = [...layers, item];
+      if (item[3] >= 1) {
+        opaque = true;
+        break;
+      }
+    }
+    if (opaque) break;
     if (node.classList.contains("screens-art")) break;
   }
   let base: Rgb = [255, 255, 255];

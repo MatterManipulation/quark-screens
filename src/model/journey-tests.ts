@@ -42,10 +42,18 @@ function expectLines(file: DesignFile, want: Expectation): string[] {
     if (want.text !== undefined) {
       const screen = screenById(file, want.screen);
       const tree = screen && shownTree(file, screen, step.state);
-      const isField = tree && fieldIn(tree, want.layer)?.id === want.layer;
-      lines.push(
-        `await expect(${layer}).${isField ? "toHaveValue" : "toHaveText"}(${q(want.text)});`,
-      );
+      const target = tree && fieldIn(tree, want.layer);
+      const kind = target?.id === want.layer ? target.type : undefined;
+      if (kind === "field" || kind === "slider")
+        lines.push(`await expect(${layer}).toHaveValue(${q(want.text)});`);
+      else if (kind === "switch") {
+        const wantOn = want.text === "on" || want.text === "true";
+        lines.push(`await expect(${layer}).toHaveAttribute("aria-checked", ${q(String(wantOn))});`);
+      } else if (kind === "segmented")
+        lines.push(
+          `await expect(${layer}.getByRole("tab", { selected: true })).toHaveText(${q(want.text)});`,
+        );
+      else lines.push(`await expect(${layer}).toHaveText(${q(want.text)});`);
     }
   }
   if (want.finished) lines.push("// The flow is finished here.");
@@ -68,8 +76,19 @@ function stepLines(file: DesignFile, step: JourneyStep, here: Step): string[] {
   if ("type" in step) {
     const screen = screenById(file, here.screen);
     const tree = screen && shownTree(file, screen, here.state);
-    const field = (tree && fieldIn(tree, step.into)?.id) ?? step.into;
-    return [`await ${screenOf(here)}.getByTestId(${q(field)}).fill(${q(step.type)});`];
+    const target = tree && fieldIn(tree, step.into);
+    const id = target?.id ?? step.into;
+    const loc = `${screenOf(here)}.getByTestId(${q(id)})`;
+    if (target?.type === "switch") {
+      const wantOn = step.type === "on" || step.type === "true";
+      return [
+        `if ((await ${loc}.getAttribute("aria-checked")) !== ${q(String(wantOn))}) await ${loc}.click();`,
+      ];
+    }
+    if (target?.type === "segmented") {
+      return [`await ${loc}.getByRole("tab", { name: ${q(step.type)}, exact: true }).click();`];
+    }
+    return [`await ${loc}.fill(${q(step.type)});`];
   }
   if ("event" in step) return [fire(step.event)];
   if ("wait" in step)
@@ -86,8 +105,22 @@ export function journeyTest(file: DesignFile, journey: Journey): string {
   if (waits) body.push("await page.clock.install();");
   body.push(`await page.goto(${q(contract.open(journey.from))});`);
   body.push(`await expect(${screenOf(journey.from)}).toBeVisible();`);
+  let lastClickedControl: string | undefined;
   for (const step of journey.steps) {
+    // A switch or segmented tab's click already triggers its press link in the exported app.
+    if ("press" in step && step.press === lastClickedControl) {
+      lastClickedControl = undefined;
+      continue;
+    }
     body.push(...stepLines(file, step, here));
+    lastClickedControl = undefined;
+    if ("type" in step) {
+      const screen = screenById(file, here.screen);
+      const tree = screen && shownTree(file, screen, here.state);
+      const target = tree && fieldIn(tree, step.into);
+      if (target && (target.type === "switch" || target.type === "segmented"))
+        lastClickedControl = target.id;
+    }
     if ("expect" in step)
       here = {
         screen: step.expect.screen,

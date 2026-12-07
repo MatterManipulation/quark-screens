@@ -5,6 +5,7 @@
 import { freshCopies, namesIn, outermost, screenLayerIds } from "../../../src/model/duplicate.js";
 import type { Op } from "../../../src/model/edit.js";
 import { fieldAllowed, fields, isFieldName, type NodeType } from "../../../src/model/fields.js";
+import { customFontFamily } from "../../../src/model/font-meta.js";
 import { pictureIds } from "../../../src/model/picture-modes.js";
 import { findNode } from "../../../src/model/states.js";
 import type {
@@ -74,15 +75,22 @@ function carried(doc: DesignFile, values: readonly unknown[]): Carried {
       if (asset) assets[id] = asset;
     }
   };
+  const carryFonts = (family: unknown) => {
+    if (typeof family !== "string") return;
+    for (const [id, asset] of Object.entries(doc.assets ?? {}))
+      if (asset.type === "font/woff2" && customFontFamily(asset) === family) assets[id] = asset;
+  };
   const visitNode = (node: Node) => {
     for (const [key, value] of Object.entries(node)) {
       if (key === "children") continue;
       // One picture or one per mode: each goes with the copy.
       if (key === "src") carryPictures(value);
+      if (key === "family") carryFonts(value);
       // An instance's own pictures sit in its overrides.
       if (key === "over" && value && typeof value === "object")
         for (const inner of Object.values(value as Record<string, Record<string, unknown>>)) {
           carryPictures(inner?.src);
+          carryFonts(inner?.family);
         }
       if (key === "of" && node.type === "instance" && typeof value === "string") {
         const component = doc.components?.[value];
@@ -99,7 +107,11 @@ function carried(doc: DesignFile, values: readonly unknown[]): Carried {
   for (const value of values) {
     if (value && typeof value === "object" && "id" in value && "type" in value)
       visitNode(value as Node);
-    else refsIn(value, refs);
+    else {
+      if (value && typeof value === "object" && "family" in value)
+        carryFonts((value as { readonly family?: unknown }).family);
+      refsIn(value, refs);
+    }
   }
   // Follow aliases: a token's value may name another.
   const queue = [...refs];
@@ -108,6 +120,17 @@ function carried(doc: DesignFile, values: readonly unknown[]): Carried {
     const token = doc.tokens.set[name];
     if (!token || tokens[name]) continue;
     tokens[name] = token;
+    if (token.type === "fontFamily") {
+      carryFonts(token.value);
+      if (token.modes) for (const val of Object.values(token.modes)) carryFonts(val);
+    } else if (token.type === "typography") {
+      if (token.value && typeof token.value === "object")
+        carryFonts((token.value as { readonly family?: unknown }).family);
+      if (token.modes)
+        for (const val of Object.values(token.modes))
+          if (val && typeof val === "object")
+            carryFonts((val as { readonly family?: unknown }).family);
+    }
     const inner = new Set<string>();
     refsIn([token.value, token.modes], inner);
     queue.push(...inner);

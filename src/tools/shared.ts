@@ -6,6 +6,7 @@ import type { DesignFile } from "../model/types.js";
 import { checkFile } from "../model/validate.js";
 import { StoreFailed } from "../service.js";
 import type { Author, FileRow } from "../store.js";
+import { maxFontBytes } from "../woff2.js";
 
 export type Entry = { row: FileRow; doc: DesignFile };
 type CallAgent =
@@ -52,6 +53,13 @@ export const decodeDoc = (text: string): DesignFile | undefined => {
   return checked.ok ? checked.value : undefined;
 };
 
+const isWoff2Header = (bytes: Uint8Array) =>
+  bytes.length >= 4 &&
+  bytes[0] === 0x77 &&
+  bytes[1] === 0x4f &&
+  bytes[2] === 0x46 &&
+  bytes[3] === 0x32;
+
 /** A picture's bytes from base64, named by their content, or the words that refuse it. */
 export function readPicture(data: string):
   | { readonly refused: string }
@@ -61,6 +69,8 @@ export function readPicture(data: string):
       readonly id: string;
     } {
   const bytes = Buffer.from(data, "base64");
+  if (isWoff2Header(bytes) && bytes.length > maxFontBytes)
+    return { refused: "Use a WOFF2 font of up to 4 MB." };
   if (!bytes.length || bytes.length > maxAssetBytes)
     return { refused: "Use a picture of up to 8 MB." };
   const found = sniff(bytes);

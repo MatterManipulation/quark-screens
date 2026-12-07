@@ -5,11 +5,11 @@ description: Use when the person wants screens designed, mocked up or prototyped
 
 # Screens
 
-A design file holds pages of screens. Each screen is a tree of layers (`frame`, `text`, `icon`, `image`, `vector`, `field`, `progress`, `dots`, `instance`); states store only what differs. Tokens hold colours, type and sizes per mode (light, dark). Links move between screens and states on press, timer (`after`) or named `event`.
+A design file holds pages of screens. Each screen is a tree of layers (`frame`, `text`, `icon`, `image`, `vector`, `field`, `progress`, `dots`, `chart`, `switch`, `slider`, `segmented`, `instance`); states store only what differs. Tokens hold colours, type and sizes per mode (light, dark). Links move between screens and states on press, timer (`after`) or named `event` with optional `transition` (`instant`, `fade`, `push`, `sheet`, `modal`, `pop`).
 
 ## Order of calls
 
-1. `matter_screens_list`, or `matter_screens_create` (`title`, `start`: `neutral` | `matter` | `android` | `empty`). Starts with one blank `screen-1`.
+1. `matter_screens_list`, or `matter_screens_create` (`title`, `start`: `neutral` | `editorial` | `botanical` | `technical` | `glass` | `minimal` | `matter` | `android` | `empty`). Starts with one blank `screen-1`.
 2. `matter_screens_kit` with no topic first; then fetch only the topic you need (`ops`, `fields`, `components`, `parts`, `icons`, `fonts`, `starters`), using `query` to filter.
 3. `matter_screens_outline`, then `matter_screens_read` for one screen or subtree before editing.
 4. `matter_screens_edit`: one checked batch per change (whole screens or subtrees at once; all or nothing).
@@ -25,7 +25,7 @@ A design file holds pages of screens. Each screen is a tree of layers (`frame`, 
 - Use tokens (`{color.text}`, `{type.title}`) over raw values so every mode stays right.
 - States store deltas: add a state with `state`, then send only the changes that name it.
 - Keep layer IDs stable; target existing IDs rather than rebuilding a screen for one tweak.
-- Project assets (`op asset`) take PNG, JPEG, WebP, GIF or safe SVG; reference pictures (`refs` by `state/mode`) take PNG, JPEG or WebP.
+- Project assets (`op asset`) take PNG, JPEG, WebP, GIF, safe SVG or WOFF2 fonts; reference pictures (`refs` by `state/mode`) take PNG, JPEG or WebP. Unfilled `image` slots can carry a `prompt` brief until generated/attached.
 - Multi-outcome presses use `label` (choices); external steps use `event` links.
 - Lists use `op data` samples + `repeat` frames + `{data.field}` placeholders; check `look` with `data: "long"`.
 - Repeated parts belong in components (`kit components`); responsive screens use `breakpoints` + `widths` + `set` with `at` (`look` with `width: "all"`).

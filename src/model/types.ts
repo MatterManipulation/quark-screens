@@ -18,13 +18,20 @@ export type Run = {
   readonly chip?: string;
 };
 export type RunValue = string | Run;
+export type ChartSeries = {
+  readonly name?: string;
+  readonly values: readonly number[];
+  readonly color?: string;
+};
 /** A picture per mode name ({ light: id, dark: id }): a picture layer's `src` that follows the mode. */
 export type PictureByMode = Readonly<Record<string, string>>;
 export type FieldValue =
   | string
   | number
   | boolean
+  | readonly string[]
   | readonly (number | TokenRef)[]
+  | readonly ChartSeries[]
   | readonly RunValue[]
   | AtValue
   | PictureByMode;
@@ -212,6 +219,8 @@ export const triggers = ["press", "after", "event"] as const;
 export type Trigger = (typeof triggers)[number];
 export const outcomeKinds = ["success", "failure", "choice"] as const;
 export type OutcomeKind = (typeof outcomeKinds)[number];
+export const transitions = ["instant", "fade", "push", "sheet", "modal", "pop"] as const;
+export type Transition = (typeof transitions)[number];
 
 export type Destination = { readonly screen: string; readonly state?: string };
 
@@ -224,18 +233,32 @@ export type Link = {
   readonly event?: string;
   readonly label?: string;
   readonly kind?: OutcomeKind;
+  /** Motion between screens/states in Try it; omitted picks smart auto default. */
+  readonly transition?: Transition;
   /** A screen or state, "back" to the previous step, or null to finish. */
   readonly to: Destination | "back" | null;
 };
 
 export type Asset = {
   readonly name: string;
-  readonly type: "image/png" | "image/jpeg" | "image/webp" | "image/gif" | "image/svg+xml";
+  readonly type:
+    | "image/png"
+    | "image/jpeg"
+    | "image/webp"
+    | "image/gif"
+    | "image/svg+xml"
+    | "font/woff2";
   readonly w: number;
   readonly h: number;
   readonly bytes: number;
   /** The ID the agent chose for it: `src`, `ref` and `refs` may name it in any later batch. */
   readonly alias?: string;
+  /** Font family name (for `font/woff2` assets). */
+  readonly family?: string;
+  /** Font style (for `font/woff2` assets). */
+  readonly style?: "normal" | "italic";
+  /** Font weight descriptor, e.g. "400" or "100 900" (for `font/woff2` assets). */
+  readonly weight?: string;
 };
 
 export type PropValue = string | boolean;

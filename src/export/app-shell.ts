@@ -96,7 +96,7 @@ export function App() {
         state={play.step.state}
         mode={mode}
         values={play.values}
-        onPress={(layer: string) => setPlay((now) => press(flow, now, layer))}
+        onPress={(layer: string, label?: string) => setPlay((now) => press(flow, now, layer, label))}
         onType={(key: string, value: string) => setPlay((now) => typed(now, key, value))}
       />
       {!bare && (

@@ -1,5 +1,6 @@
 // One resolver from a layer to CSS. The editor, Try it, `look`, cards and the code
 // printer all draw from this, so a design looks the same everywhere it appears.
+import fonts from "../../assets/fonts/fonts.json" with { type: "json" };
 import { scrolls } from "./scroll.js";
 import type { Resolver } from "./tokens.js";
 import type { Node, Typography } from "./types.js";
@@ -21,14 +22,31 @@ export const artDefaults = {
   color: "#1a1a1a",
 } as const;
 
-const categories: Record<string, string> = {
-  "Instrument Sans": "sans-serif",
-  Inter: "sans-serif",
-  Roboto: "sans-serif",
-  "Space Grotesk": "sans-serif",
-  "JetBrains Mono": "monospace",
-  Fraunces: "serif",
-};
+const categories: Record<string, string> = Object.fromEntries(
+  fonts.map((face) => [face.family, face.category]),
+);
+
+const isGradient = (value: string) => /^(?:linear|radial|conic)-gradient\(/i.test(value.trim());
+
+/** A single paint or a top-to-bottom paint stack as valid CSS `background`.
+ * In CSS multi-background syntax, only the final layer may be a plain `<color>`,
+ * so every non-final solid colour is wrapped in `linear-gradient(c, c)`. */
+export function paintCss(value: unknown): string | undefined {
+  if (typeof value === "string") return value;
+  if (!Array.isArray(value)) return undefined;
+  const layers = value.filter(
+    (item): item is string => typeof item === "string" && item.trim() !== "",
+  );
+  if (!layers.length) return undefined;
+  if (layers.length === 1) return layers[0];
+  return layers
+    .map((layer, index) =>
+      index < layers.length - 1 && !isGradient(layer)
+        ? `linear-gradient(${layer}, ${layer})`
+        : layer,
+    )
+    .join(", ");
+}
 
 export function familyStack(family: string): string {
   const generic = categories[family] ?? "sans-serif";
@@ -300,8 +318,8 @@ export function nodeCss(node: Node, context: StyleContext): Css {
             : node.overlay === "full"
               ? "stretch"
               : "center";
-      const scrim = v(node.scrim);
-      if (typeof scrim === "string") css.background = scrim;
+      const scrim = paintCss(v(node.scrim));
+      if (scrim) css.background = scrim;
     }
   }
   const pad =
@@ -347,8 +365,8 @@ export function nodeCss(node: Node, context: StyleContext): Css {
   }
 
   // Surface
-  const fill = v(node.fill);
-  if (typeof fill === "string" && typeof node.overlay !== "string") css.background = fill;
+  const fill = paintCss(v(node.fill));
+  if (fill !== undefined && typeof node.overlay !== "string") css.background = fill;
   const stroke = v(node.stroke);
   if (typeof stroke === "string") {
     const width = px(v(node.strokeW) ?? 1) ?? "1px";
@@ -377,7 +395,20 @@ export function nodeCss(node: Node, context: StyleContext): Css {
   if (typeof node.rotate === "number" && node.rotate !== 0)
     css.transform = `rotate(${node.rotate}deg)`;
   const blur = v(node.blur);
-  if (typeof blur === "number" && blur > 0) css.backdropFilter = `blur(${blur}px)`;
+  const saturate = v(node.saturate);
+  const bright = v(node.bright);
+  const backdropParts: string[] = [];
+  if (typeof blur === "number" && blur > 0) backdropParts.push(`blur(${blur}px)`);
+  if (typeof saturate === "number" && saturate !== 1)
+    backdropParts.push(`saturate(${Math.round(saturate * 100)}%)`);
+  if (typeof bright === "number" && bright !== 1)
+    backdropParts.push(`brightness(${Math.round(bright * 100)}%)`);
+  if (backdropParts.length) {
+    const filter = backdropParts.join(" ");
+    css.backdropFilter = filter;
+    css.WebkitBackdropFilter = filter;
+  }
+  if (typeof node.blend === "string" && node.blend !== "normal") css.mixBlendMode = node.blend;
 
   // Content types
   switch (node.type) {
@@ -449,6 +480,51 @@ export function nodeCss(node: Node, context: StyleContext): Css {
       css.gap = `${Math.max(2, Number(v(node.size) ?? 4) * 0.75)}px`;
       const color = v(node.color);
       if (typeof color === "string") css.color = color;
+      break;
+    }
+    case "chart": {
+      const kind = typeof node.chart === "string" ? node.chart : "line";
+      css.display = "flex";
+      css.flexDirection = "column";
+      css.position = css.position ?? "relative";
+      if (node.w === undefined)
+        css.width = kind === "sparkline" ? "120px" : kind === "donut" ? "140px" : "240px";
+      if (node.h === undefined)
+        css.height = kind === "sparkline" ? "36px" : kind === "donut" ? "140px" : "160px";
+      break;
+    }
+    case "switch": {
+      css.display = "inline-flex";
+      css.alignItems = "center";
+      css.position = css.position ?? "relative";
+      css.width = css.width ?? "44px";
+      css.height = css.height ?? "26px";
+      css.borderRadius = css.borderRadius ?? "999px";
+      css.padding = css.padding ?? "2px";
+      css.flexShrink = 0;
+      break;
+    }
+    case "slider": {
+      css.display = "flex";
+      css.alignItems = "center";
+      css.position = css.position ?? "relative";
+      if (node.w === undefined) css.width = "160px";
+      if (node.h === undefined) css.height = "24px";
+      break;
+    }
+    case "segmented": {
+      textCss(node, css, resolve);
+      css.display = "inline-flex";
+      css.alignItems = "center";
+      css.position = css.position ?? "relative";
+      css.padding = css.padding ?? "3px";
+      css.gap = css.gap ?? "2px";
+      css.borderRadius = css.borderRadius ?? "10px";
+      if (css.background === undefined) {
+        const raised = v("{color.raised}");
+        css.background =
+          typeof raised === "string" && !raised.startsWith("{") ? raised : "rgba(127,127,127,0.16)";
+      }
       break;
     }
   }

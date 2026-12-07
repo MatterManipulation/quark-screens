@@ -131,12 +131,17 @@ export function checker(spec: FieldSpec): Check {
         typeof v === "string" && (tokenPath(v) || isColorLiteral(v))
           ? undefined
           : "is a colour (#rrggbb, rgb(), hsl(), transparent) or a colour token like {color.text}";
-    case "paint":
+    case "paint": {
+      const single = (item: unknown) =>
+        typeof item === "string" &&
+        (tokenPath(item) !== undefined ||
+          isColorLiteral(item) ||
+          (paintFn.test(item) && !/url/i.test(item)));
       return (v) =>
-        typeof v === "string" &&
-        (tokenPath(v) || isColorLiteral(v) || (paintFn.test(v) && !/url/i.test(v)))
+        single(v) || (Array.isArray(v) && v.length >= 1 && v.length <= 4 && v.every(single))
           ? undefined
-          : "is a colour, a colour token or a linear-, radial- or conic-gradient(…)";
+          : "is a colour, a colour token, a linear-/radial-/conic-gradient(…), or a stack of up to 4 paints";
+    }
     case "shadow":
       return (v) =>
         typeof v === "string" &&
@@ -190,6 +195,33 @@ export function checker(spec: FieldSpec): Check {
           : 'is { breakpoint: { field: value } }, like { "desk": { "dir": "row" } }';
     case "runs":
       return runsProblem;
+    case "series": {
+      const numsOk = (arr: unknown) =>
+        Array.isArray(arr) &&
+        arr.length >= 1 &&
+        arr.length <= 60 &&
+        arr.every((n) => finite(n) && Math.abs(n) <= 1e9);
+      const itemOk = (item: unknown) =>
+        record(item) &&
+        numsOk(item.values) &&
+        (item.name === undefined ||
+          (typeof item.name === "string" && [...item.name].length <= 40)) &&
+        (item.color === undefined ||
+          (typeof item.color === "string" &&
+            (tokenPath(item.color) !== undefined || isColorLiteral(item.color))));
+      return (v) =>
+        numsOk(v) || (Array.isArray(v) && v.length >= 1 && v.length <= 6 && v.every(itemOk))
+          ? undefined
+          : "is 1–60 numbers or 1–6 series [{ name?, values: number[], color? }]";
+    }
+    case "labels":
+      return (v) =>
+        Array.isArray(v) &&
+        v.length >= 1 &&
+        v.length <= 60 &&
+        v.every((item) => typeof item === "string" && [...item].length <= 40)
+          ? undefined
+          : "is a list of 1–60 short text labels";
   }
 }
 

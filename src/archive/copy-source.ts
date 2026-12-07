@@ -13,6 +13,7 @@ const types: readonly Asset["type"][] = [
   "image/webp",
   "image/gif",
   "image/svg+xml",
+  "font/woff2",
 ];
 
 const hasTable = (db: Database.Database, name: string) =>

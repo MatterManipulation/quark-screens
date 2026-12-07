@@ -1,10 +1,13 @@
 // One screen as a React component: states as a prop, presses and typing as callbacks, every
 // layer's data-testid its layer ID. Printed from the united tree, styled by the screen's CSS.
+import { buildChart } from "../model/chart.js";
 import { picksFor, sampleOf } from "../model/data.js";
+import { starterPaint } from "../model/paint.js";
 import { isPictureByMode, pictureIn } from "../model/picture-modes.js";
 import { linksAt } from "../model/routes.js";
 import { runsOf, styled } from "../model/runs.js";
 import { scrollAt, scrollAxis } from "../model/scroll.js";
+import { paintCss } from "../model/style.js";
 import type { DesignFile, Node, Run, Screen } from "../model/types.js";
 import { renderVectorSvg, vectorAspectRatio } from "../model/vector-safe.js";
 import { literal } from "./names.js";
@@ -17,6 +20,7 @@ export type Helpers =
   | "at"
   | "Icon"
   | "Dots"
+  | "Chart"
   | "copy"
   | "fill"
   | "rows"
@@ -219,6 +223,35 @@ function vectorMarkupByState(ctx: Context, item: United): string {
   return `at({ ${differ.join(", ")} }, ${base})`;
 }
 
+function chartPayloadByState(ctx: Context, item: United): string {
+  const scope = "S";
+  const modes = ctx.screen.mode ? [ctx.screen.mode] : ctx.file.tokens.modes;
+  const list = modes.length ? modes : ["light"];
+  const forNode = (node: Node) => {
+    const built = list.map(
+      (mode) => [mode, buildChart(node, variableResolver(ctx.file.tokens, mode), scope)] as const,
+    );
+    const first = built[0]?.[1];
+    if (!first) return "null";
+    const markupExpr = built.every(([, b]) => b.markup === first.markup)
+      ? literal(first.markup)
+      : `({ ${built.map(([m, b]) => `${literal(m)}: ${literal(b.markup)}`).join(", ")} } as Record<string, string>)[mode] ?? ${literal(first.markup)}`;
+    const colorExpr = built.every(([, b]) => b.labelColor === first.labelColor)
+      ? literal(first.labelColor)
+      : `({ ${built.map(([m, b]) => `${literal(m)}: ${literal(b.labelColor)}`).join(", ")} } as Record<string, string>)[mode] ?? ${literal(first.labelColor)}`;
+    return `{ kind: ${literal(first.kind)}, slots: ${first.slots}, viewBox: ${literal(first.viewBox)}, preserveAspectRatio: ${literal(first.preserveAspectRatio)}, markup: ${markupExpr}, labels: ${JSON.stringify(first.labels)}, labelColor: ${colorExpr} }`;
+  };
+  const entries = item.shown.map(({ state, node }) => ({ state, expr: forNode(node) }));
+  const [first, ...rest] = entries;
+  const base = first?.expr ?? "null";
+  const differ = rest
+    .filter(({ expr }) => expr !== base)
+    .map(({ state, expr }) => `${literal(state)}: ${expr}`);
+  if (!differ.length) return base;
+  ctx.uses.add("at");
+  return `at({ ${differ.join(", ")} }, ${base})`;
+}
+
 /** A picture layer's address in each state, from that state's own `src`. */
 function pictureByState(ctx: Context, item: United): string | undefined {
   const sources = item.shown.map(({ state, node }) => ({
@@ -336,10 +369,34 @@ function element(
     }
     case "image": {
       const src = pictureByState(ctx, item);
-      if (!src) return make(tag, own([]));
+      const scrimKey = partKey(item.id, "scrim");
+      const grainKey = partKey(item.id, "grain");
+      const scrimCls = ctx.styles.classes.get(scrimKey);
+      const grainCls = ctx.styles.classes.get(grainKey);
+      const itemStates = statesOf(item);
+      const gated = (key: string, clsName: string, kindName: string): string | undefined => {
+        const active = new Set(ctx.styles.shownIn.get(key) ?? []);
+        const shownHere = itemStates.filter((s) => active.has(s));
+        if (!shownHere.length) return undefined;
+        const span = `<span className=${literal(`${kindName} ${clsName}`)} aria-hidden={true} />`;
+        if (shownHere.length === itemStates.length) return `${pad}${span}`;
+        ctx.uses.add("is");
+        return `${pad}{is(${shownHere.map(literal).join(", ")}) && ${span}}`;
+      };
+      const overlays = [
+        ...(scrimCls ? [gated(scrimKey, scrimCls, "screens-scrim")] : []),
+        ...(grainCls ? [gated(grainKey, grainCls, "screens-grain")] : []),
+      ].filter((line): line is string => line !== undefined);
+      if (!src) return make(tag, own([]), overlays);
       ctx.uses.add("pictures");
       const alt = byState(ctx, item, (n) => words(n, "label") ?? "");
-      return make("img", [...own([]), `src={${src}}`, `alt={${alt}}`, "draggable={false}"]);
+      if (!overlays.length)
+        return make("img", [...own([]), `src={${src}}`, `alt={${alt}}`, "draggable={false}"]);
+      const fit = byState(ctx, item, (n) => words(n, "fit") ?? "cover");
+      return make(tag, own([]), [
+        `${pad}<img src={${src}} alt={${alt}} draggable={false} style={{ width: "100%", height: "100%", display: "block", objectFit: ${fit} as "cover" | "contain" | "fill", borderRadius: "inherit" }} />`,
+        ...overlays,
+      ]);
     }
     case "vector": {
       const viewBox = byState(ctx, item, (n) => words(n, "viewBox") ?? "0 0 24 24");
@@ -383,8 +440,140 @@ function element(
       const dot = ctx.styles.classes.get(partKey(item.id, "dot")) ?? "";
       return make("Dots", [cls, id, ...motionAttr, `dotClassName=${literal(dot)}`]);
     }
-    default:
-      return make(tag, own(scrollRef(ctx, item)), children(ctx, item, row, depth + 1));
+    case "chart": {
+      const payload = chartPayloadByState(ctx, item);
+      ctx.uses.add("Chart");
+      const label = byState(ctx, item, (n) => words(n, "label") ?? words(n, "name") ?? "Chart");
+      if (kind)
+        return make(tag, own([]), [
+          `${pad}<Chart data={${payload}} style={{ display: "flex", flexDirection: "column", width: "100%", height: "100%" }} />`,
+        ]);
+      return make("Chart", [cls, id, ...motionAttr, `data={${payload}}`, `label={${label}}`]);
+    }
+    case "switch": {
+      const key = typeof node.remember === "string" ? node.remember : item.id;
+      const initial = byState(ctx, item, (n) => words(n, "value") ?? "off");
+      const label = byState(ctx, item, (n) => words(n, "label") ?? words(n, "name") ?? "Switch");
+      const resolve = variableResolver(ctx.file.tokens, ctx.file.tokens.modes[0] ?? "light");
+      const onBg = byState(ctx, item, (n) => {
+        const raw = resolve.value(n.color ?? "{color.accent}");
+        return typeof raw === "string" && !raw.startsWith("{") ? raw : starterPaint.accent;
+      });
+      const offBg = byState(ctx, item, (n) => {
+        const raw = n.fill !== undefined ? paintCss(resolve.value(n.fill)) : undefined;
+        return raw ?? starterPaint.missing;
+      });
+      const checkedExpr = `(values[${literal(key)}] ?? ${initial}) === "on" || (values[${literal(key)}] ?? ${initial}) === "true"`;
+      const clsAttr = `className=${literal(`${ctx.styles.classes.get(item.id) ?? ""} screens-switch`.trim())}`;
+      return make(
+        "button",
+        [
+          clsAttr,
+          id,
+          ...motionAttr,
+          'type="button"',
+          'role="switch"',
+          `aria-checked={${checkedExpr}}`,
+          `aria-label={${label}}`,
+          `style={{ background: (${checkedExpr}) ? ${onBg} : ${offBg}, justifyContent: (${checkedExpr}) ? "flex-end" : "flex-start" }}`,
+          `onClick={() => { onType(${literal(key)}, (${checkedExpr}) ? "off" : "on"); ${pressed ? `onPress(${literal(item.id)});` : ""} }}`,
+        ],
+        [`${pad}<span className="screens-switch-thumb" aria-hidden={true} />`],
+      );
+    }
+    case "slider": {
+      const key = typeof node.remember === "string" ? node.remember : item.id;
+      const initial = byState(ctx, item, (n) => words(n, "value") ?? "50");
+      const label = byState(ctx, item, (n) => words(n, "label") ?? words(n, "name") ?? "Slider");
+      const resolve = variableResolver(ctx.file.tokens, ctx.file.tokens.modes[0] ?? "light");
+      const accent = byState(ctx, item, (n) => {
+        const raw = resolve.value(n.color ?? "{color.accent}");
+        return typeof raw === "string" && !raw.startsWith("{") ? raw : starterPaint.accent;
+      });
+      const trackBg = byState(ctx, item, (n) => {
+        const raw = n.fill !== undefined ? paintCss(resolve.value(n.fill)) : undefined;
+        return raw ?? starterPaint.missing;
+      });
+      const valExpr = `Math.max(0, Math.min(100, Number.isFinite(Number(values[${literal(key)}] ?? ${initial})) ? Number(values[${literal(key)}] ?? ${initial}) : 50))`;
+      const clsAttr = `className=${literal(`${ctx.styles.classes.get(item.id) ?? ""} screens-slider`.trim())}`;
+      return make(
+        "div",
+        [clsAttr, ...motionAttr],
+        [
+          `${pad}<div className="screens-slider-track" style={{ background: ${trackBg} }}>`,
+          `${pad}  <div className="screens-slider-fill" style={{ width: \`\${${valExpr}}%\`, background: ${accent} }} />`,
+          `${pad}</div>`,
+          `${pad}<span className="screens-slider-thumb" aria-hidden={true} style={{ left: \`\${${valExpr}}%\`, borderColor: ${accent} }} />`,
+          `${pad}<input ${id} className="screens-slider-input" type="range" min={0} max={100} value={${valExpr}} aria-label={${label}} onChange={(event) => onType(${literal(key)}, event.target.value)} />`,
+        ],
+      );
+    }
+    case "segmented": {
+      const key = typeof node.remember === "string" ? node.remember : item.id;
+      const optsByState = byState(ctx, item, (n) =>
+        Array.isArray(n.labels) && n.labels.length
+          ? n.labels.filter((l): l is string => typeof l === "string")
+          : ["First", "Second"],
+      );
+      const initial = byState(ctx, item, (n) => {
+        const opts =
+          Array.isArray(n.labels) && n.labels.length
+            ? n.labels.filter((l): l is string => typeof l === "string")
+            : ["First", "Second"];
+        return words(n, "value") ?? opts[0] ?? "";
+      });
+      const label = byState(
+        ctx,
+        item,
+        (n) => words(n, "label") ?? words(n, "name") ?? "Segmented control",
+      );
+      const resolve = variableResolver(ctx.file.tokens, ctx.file.tokens.modes[0] ?? "light");
+      const activeBgRaw = resolve.value("{color.surface}");
+      const activeBg = literal(
+        typeof activeBgRaw === "string" && !activeBgRaw.startsWith("{")
+          ? activeBgRaw
+          : starterPaint.ground,
+      );
+      const activeFg = byState(ctx, item, (n) => {
+        const raw = resolve.value(n.color ?? "{color.text}");
+        return typeof raw === "string" && !raw.startsWith("{") ? raw : starterPaint.ink;
+      });
+      const mutedFgRaw = resolve.value("{color.text-muted}");
+      const mutedFg = literal(
+        typeof mutedFgRaw === "string" && !mutedFgRaw.startsWith("{")
+          ? mutedFgRaw
+          : starterPaint.colour,
+      );
+      const activeExpr = `(values[${literal(key)}] ?? ${initial})`;
+      const clsAttr = `className=${literal(`${ctx.styles.classes.get(item.id) ?? ""} screens-segmented`.trim())}`;
+      return make(
+        "div",
+        [clsAttr, id, ...motionAttr, 'role="tablist"', `aria-label={${label}}`],
+        [
+          `${pad}{(${optsByState}).map((opt) => (`,
+          `${pad}  <button key={opt} type="button" role="tab" className="screens-segmented-item" aria-selected={${activeExpr} === opt} style={{ background: ${activeExpr} === opt ? ${activeBg} : "transparent", color: ${activeExpr} === opt ? ${activeFg} : ${mutedFg}, fontWeight: ${activeExpr} === opt ? 600 : 500 }} onClick={() => { onType(${literal(key)}, opt); ${pressed ? `onPress(${literal(item.id)}, opt);` : ""} }}>{opt}</button>`,
+          `${pad}))}`,
+        ],
+      );
+    }
+    default: {
+      const grainKey = partKey(item.id, "grain");
+      const grainCls = ctx.styles.classes.get(grainKey);
+      const itemStates = statesOf(item);
+      const grainLine = grainCls
+        ? (() => {
+            const active = new Set(ctx.styles.shownIn.get(grainKey) ?? []);
+            const shownHere = itemStates.filter((s) => active.has(s));
+            if (!shownHere.length) return undefined;
+            const span = `<span className=${literal(`screens-grain ${grainCls}`)} aria-hidden={true} />`;
+            if (shownHere.length === itemStates.length) return `${pad}${span}`;
+            ctx.uses.add("is");
+            return `${pad}{is(${shownHere.map(literal).join(", ")}) && ${span}}`;
+          })()
+        : undefined;
+      const inner = [...children(ctx, item, row, depth + 1), ...(grainLine ? [grainLine] : [])];
+      return make(tag, own(scrollRef(ctx, item)), inner);
+    }
   }
 }
 
@@ -485,12 +674,21 @@ export function nestedPresses(
   pressable: ReadonlySet<string>,
 ): Set<string> {
   const nested = new Set<string>();
+  const hasInteractive = (item: United) =>
+    item.shown.some(
+      ({ node }) =>
+        node.type === "switch" ||
+        node.type === "slider" ||
+        node.type === "segmented" ||
+        node.type === "field",
+    );
   const visit = (item: United, around: boolean): boolean => {
     const own = pressable.has(item.id);
+    const interactive = own || hasInteractive(item);
     let inside = false;
     for (const child of item.children) inside = visit(child, around || own) || inside;
     if (own && (around || inside)) nested.add(item.id);
-    return own || inside;
+    return interactive || inside;
   };
   for (const item of tree) visit(item, false);
   return nested;

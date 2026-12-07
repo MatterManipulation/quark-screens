@@ -17,6 +17,7 @@ import {
   FileGone,
   Library,
 } from "../service.js";
+import { fallbackFontFamily } from "../woff2.js";
 import type { Carry } from "./carry.js";
 import type { Core } from "./core.js";
 import { authorOf, encode, type InputOf, json, oneLine, readPicture, store } from "./shared.js";
@@ -102,14 +103,25 @@ export function libraryFiles(core: Core) {
       library.set(file, { ...entry, row: { ...entry.row, archived } });
       yield* announce(file);
     }, lane.withPermit),
-    addAsset: Effect.fn(function* ({ data }: LibraryIn<"addAsset">) {
+    addAsset: Effect.fn(function* ({ name, data }: LibraryIn<"addAsset">) {
       const picture = readPicture(data);
       if ("refused" in picture) return yield* new AssetRefused({ reason: picture.refused });
       const { bytes, found, id } = picture;
       yield* store(() =>
         db.putAsset(id, found.type, found.w, found.h, bytes, assetExtensions[found.type]),
       );
-      return { id, type: found.type, w: found.w, h: found.h, bytes: bytes.length };
+      const family =
+        found.type === "font/woff2" ? (found.family ?? fallbackFontFamily(name)) : undefined;
+      return {
+        id,
+        type: found.type,
+        w: found.w,
+        h: found.h,
+        bytes: bytes.length,
+        ...(family && { family }),
+        ...(found.style && { style: found.style }),
+        ...(found.weight && { weight: found.weight }),
+      };
     }),
   };
 }
@@ -191,7 +203,7 @@ function makeCreateBlank(core: Core) {
               ...page,
               screens: page.screens.map((screen) => ({
                 ...screen,
-                root: { ...screen.root, fill: "#ffffff" },
+                root: { ...screen.root, pad: 24, gap: 16, fill: "#ffffff" },
               })),
             })),
           }

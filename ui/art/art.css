@@ -24,6 +24,115 @@
 .screens-art * {
   box-sizing: border-box;
 }
+.screens-grain {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background-repeat: repeat;
+  background-size: 64px 64px;
+  mix-blend-mode: overlay;
+}
+.screens-scrim {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+}
+.screens-chart-svg {
+  display: block;
+  width: 100%;
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: visible;
+}
+.screens-chart-labels {
+  display: flex;
+  justify-content: space-between;
+  gap: 4px;
+  padding-top: 6px;
+  font-size: 11px;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+.screens-chart-labels[data-kind="bar"] {
+  display: grid;
+  text-align: center;
+}
+.screens-switch {
+  transition: background-color 140ms ease;
+}
+.screens-switch-thumb {
+  display: block;
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  pointer-events: none;
+}
+.screens-slider-track {
+  position: relative;
+  width: 100%;
+  height: 5px;
+  border-radius: 999px;
+  overflow: hidden;
+  pointer-events: none;
+}
+.screens-slider-fill {
+  height: 100%;
+  border-radius: inherit;
+}
+.screens-slider-thumb {
+  position: absolute;
+  top: 50%;
+  width: 18px;
+  height: 18px;
+  border: 2px solid transparent;
+  border-radius: 999px;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+.screens-slider-input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.screens-slider:has(.screens-slider-input:focus-visible) .screens-slider-thumb {
+  outline: 2px solid var(--matter-accent);
+  outline-offset: 2px;
+}
+.screens-segmented-item {
+  all: unset;
+  box-sizing: border-box;
+  flex: 1 1 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 5px 10px;
+  border-radius: 7px;
+  font: inherit;
+  white-space: nowrap;
+  transition:
+    background-color 140ms ease,
+    color 140ms ease;
+}
+.screens-image-brief {
+  position: absolute;
+  inset: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  font-size: 11px;
+  line-height: 1.35;
+  pointer-events: none;
+  overflow: hidden;
+  padding: 4px;
+}
 .screens-art ::-webkit-scrollbar {
   display: none;
 }

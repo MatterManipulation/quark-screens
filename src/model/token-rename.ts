@@ -53,7 +53,7 @@ function swapFields<T extends Readonly<Record<string, unknown>>>(record: T, swap
   for (const [key, value] of Object.entries(record)) {
     let swapped: unknown = value;
     if (kept.has(key)) continue;
-    if (key === "over" && typeof value === "object" && value !== null)
+    if ((key === "over" || key === "at") && typeof value === "object" && value !== null)
       swapped = swapOver(value, swap);
     else if (key === "props" && typeof value === "object" && value !== null)
       swapped = swapFields(value as Readonly<Record<string, unknown>>, swap);

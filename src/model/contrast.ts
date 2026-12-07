@@ -25,11 +25,25 @@ export const isDisabled = (node: Node): boolean =>
 function groundOf(node: Node, behind: Rgb | undefined, resolve: Resolver): Rgb | undefined {
   const fill = resolve.value(node.fill);
   if (fill === undefined) return behind;
-  if (typeof fill !== "string") return undefined;
-  const rgba = parseColour(fill);
-  if (!rgba) return undefined;
-  if (rgba[3] >= 1) return [rgba[0], rgba[1], rgba[2]];
-  return behind && over(rgba, behind);
+  if (typeof fill === "string") {
+    const rgba = parseColour(fill);
+    if (!rgba) return undefined;
+    if (rgba[3] >= 1) return [rgba[0], rgba[1], rgba[2]];
+    return behind && over(rgba, behind);
+  }
+  if (Array.isArray(fill)) {
+    // Paint stacks are ordered top-to-bottom: composite bottom-to-top over `behind`.
+    let current = behind;
+    for (let i = fill.length - 1; i >= 0; i--) {
+      const layer = fill[i];
+      if (typeof layer !== "string") return undefined;
+      const rgba = parseColour(layer);
+      if (!rgba) return undefined;
+      current = rgba[3] >= 1 ? [rgba[0], rgba[1], rgba[2]] : current && over(rgba, current);
+    }
+    return current;
+  }
+  return undefined;
 }
 
 function textContrast(node: Node, ground: Rgb, resolve: Resolver): ContrastIssue | undefined {
@@ -58,9 +72,23 @@ export function contrastIssues(tree: Node, tokens: Tokens, mode: string): Contra
     if (typeof node.overlay === "string") {
       // An overlay lies on its scrim over the whole screen, not on its parent.
       const scrim = resolve.value(node.scrim);
-      const rgba = typeof scrim === "string" ? parseColour(scrim) : undefined;
-      ground =
-        scrim === undefined ? screenGround : rgba && screenGround && over(rgba, screenGround);
+      if (scrim === undefined) ground = screenGround;
+      else if (Array.isArray(scrim)) {
+        let next = screenGround;
+        for (let i = scrim.length - 1; i >= 0; i--) {
+          const item = scrim[i];
+          const rgba = typeof item === "string" ? parseColour(item) : undefined;
+          if (!rgba || !next) {
+            next = undefined;
+            break;
+          }
+          next = over(rgba, next);
+        }
+        ground = next;
+      } else {
+        const rgba = typeof scrim === "string" ? parseColour(scrim) : undefined;
+        ground = rgba && screenGround ? over(rgba, screenGround) : undefined;
+      }
     } else ground = groundOf(node, behind, resolve);
     if (
       !disabled &&

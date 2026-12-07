@@ -100,6 +100,14 @@
   max-height: 100%;
   object-fit: contain;
 }
+.screens-asset-thumb[data-font] {
+  background: color-mix(in srgb, var(--matter-text) 4%, transparent);
+}
+.screens-asset-font {
+  color: var(--matter-text-strong);
+  font-size: 26px;
+  line-height: 1;
+}
 .screens-asset-name {
   overflow: hidden;
   color: var(--matter-text-strong);

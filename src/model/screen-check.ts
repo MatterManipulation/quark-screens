@@ -5,7 +5,15 @@ import { drawnProblem } from "./component-check.js";
 import { idPattern, normalizeNode } from "./field-check.js";
 import { checkNode, checkState } from "./node-check.js";
 import { checkRefNotes } from "./ref-notes-check.js";
-import { limits, type Node, outcomeKinds, type Screen, type Tokens, triggers } from "./types.js";
+import {
+  limits,
+  type Node,
+  outcomeKinds,
+  type Screen,
+  type Tokens,
+  transitions,
+  triggers,
+} from "./types.js";
 import { checkScreenWidths, checkStateKeyboard } from "./width-check.js";
 
 /** Each page and its screens; answers the screens that read, by ID, for the links. */
@@ -86,8 +94,13 @@ export function checkPages(
         report(context, at, "root: a screen's root is a frame.");
       if (screen.mode !== undefined && !(tokens?.modes.includes(String(screen.mode)) ?? false))
         report(context, at, `mode: ${String(screen.mode)} isn't one of the file's modes.`);
-      if (screen.ref !== undefined && !Object.hasOwn(assets, String(screen.ref)))
-        report(context, at, "ref: that picture isn't in the file.");
+      if (screen.ref !== undefined) {
+        const refId = String(screen.ref);
+        if (!Object.hasOwn(assets, refId))
+          report(context, at, "ref: that picture isn't in the file.");
+        else if ((assets[refId] as { readonly type?: unknown } | undefined)?.type === "font/woff2")
+          report(context, at, "ref: that asset is a font, not a picture.");
+      }
       checkPictures(context, at, screen, assets, tokens?.modes ?? []);
       checkRefNotes(context, at, screen, tokens?.modes ?? []);
       checkScreenWidths(screen, (message) => report(context, at, message));
@@ -168,6 +181,11 @@ function checkLink(context: Context, link: unknown, index: number, screens: Map<
     report(context, at, "event: name the outside event, like Code read.");
   if (link.kind !== undefined && !(outcomeKinds as readonly unknown[]).includes(link.kind))
     report(context, at, `kind: use ${outcomeKinds.join(", ")}.`);
+  if (
+    link.transition !== undefined &&
+    !(transitions as readonly unknown[]).includes(link.transition)
+  )
+    report(context, at, `transition: use ${transitions.join(", ")}.`);
   if (link.label !== undefined && !(typeof link.label === "string" && [...link.label].length <= 80))
     report(context, at, "label: up to 80 characters.");
   const to = link.to;
@@ -207,5 +225,7 @@ function checkPictures(
       );
     else if (typeof asset !== "string" || !Object.hasOwn(assets, asset))
       report(context, at, `refs: the picture for ${key} isn't in the file.`);
+    else if ((assets[asset] as { readonly type?: unknown } | undefined)?.type === "font/woff2")
+      report(context, at, `refs: the asset for ${key} is a font, not a picture.`);
   }
 }

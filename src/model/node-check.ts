@@ -39,6 +39,7 @@ const tokenKinds: Partial<Record<FieldSpec["kind"], readonly Token["type"][]>> =
   weight: ["fontWeight", "number"],
   number: ["number", "dimension"],
   svg: ["color", "dimension", "number"],
+  series: ["color"],
 };
 
 /** Tokens a shadow string may hold inside it: its colour per mode, and its lengths. */
@@ -62,7 +63,13 @@ function checkRefs(
   if (!tokens) return;
   const spec: FieldSpec = fields[name];
   const refs = Array.isArray(value)
-    ? value.map(tokenPath)
+    ? value.flatMap((item) =>
+        typeof item === "string"
+          ? [...item.matchAll(/\{([^}]+)\}/g)].map((m) => m[1])
+          : record(item) && typeof item.color === "string"
+            ? [...item.color.matchAll(/\{([^}]+)\}/g)].map((m) => m[1])
+            : [tokenPath(item)],
+      )
     : typeof value === "string"
       ? [...value.matchAll(/\{([^}]+)\}/g)].map((m) => m[1])
       : [];
@@ -216,9 +223,14 @@ function checkSrc(context: Context, at: string, src: unknown) {
     if (problem) report(context, at, problem);
   }
   if (!context.assets) return;
-  for (const id of pictureIds(src))
-    if (!Object.hasOwn(context.assets, id))
+  for (const id of pictureIds(src)) {
+    if (!Object.hasOwn(context.assets, id)) {
       report(context, at, `src: picture ${id} isn't in the file; add it with edit op "asset".`);
+    } else {
+      const asset = context.assets[id] as { readonly type?: unknown } | undefined;
+      if (asset?.type === "font/woff2") report(context, at, `src: ${id} is a font, not a picture.`);
+    }
+  }
 }
 
 /** A layer's width changes: known breakpoints, and fields that may differ by width. */

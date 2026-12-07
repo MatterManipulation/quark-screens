@@ -5,12 +5,15 @@ import {
   memo,
   type ReactNode,
   useEffect,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
 } from "react";
+import { buildChart } from "../../src/model/chart.js";
 import { templateOf } from "../../src/model/data.js";
 import { screenById } from "../../src/model/edit.js";
+import { GRAIN_DATA_URI } from "../../src/model/grain.js";
 import { starterPaint } from "../../src/model/paint.js";
 import { runCss } from "../../src/model/run-style.js";
 import { runsOf } from "../../src/model/runs.js";
@@ -19,6 +22,7 @@ import {
   type Css,
   childAxis,
   nodeCss,
+  paintCss,
   progressBarCss,
   rootCss,
   screenCss,
@@ -27,7 +31,7 @@ import { makeResolver, type Resolver } from "../../src/model/tokens.js";
 import type { DesignFile, Node, Screen } from "../../src/model/types.js";
 import { underChain } from "../../src/model/under.js";
 import { insetsOf, isPhone, keyboardHeight, keyboardIn, shownAt } from "../../src/model/widths.js";
-import { registerFonts } from "./fonts.js";
+import { registerDocFonts, registerFonts } from "./fonts.js";
 import { Dots, Icon, Vector } from "./Glyphs.js";
 import { Keyboard } from "./Keyboard.js";
 import { scrollAttrs, useScrolls } from "./scroll.js";
@@ -37,11 +41,13 @@ export type Play = {
   readonly pressable: ReadonlySet<string>;
   /** A pressable layer's link label, its name when nothing inside it reads as one. */
   readonly labels?: ReadonlyMap<string, string>;
-  readonly onPress: (layer: string) => void;
+  readonly onPress: (layer: string, label?: string) => void;
   readonly values: Readonly<Record<string, string>>;
   readonly onType: (layer: string, remember: string | undefined, value: string) => void;
   /** A field took or lost the focus: a phone shows its keyboard meanwhile. */
   readonly onFocusField?: (layer: string | undefined) => void;
+  /** Clicking outside an overlay or on its scrim dismisses it back. */
+  readonly onDismiss?: () => void;
 };
 
 export type ArtProps = {
@@ -61,6 +67,10 @@ export type ArtProps = {
   readonly tree?: Node;
   /** The field being typed in while playing: on a phone the keyboard comes up for it. */
   readonly typing?: string;
+  /** Suppress `under` screens while Player stages a live outgoing backdrop beneath an overlay. */
+  readonly hideUnder?: boolean;
+  /** Decorative outgoing transition snapshot: omits `data-layer` so live queries hit the incoming screen. */
+  readonly outgoing?: boolean;
 };
 
 type Ctx = {
@@ -182,24 +192,90 @@ function Layer({
       // A picture per mode draws the one for the mode it is drawn in.
       const id = ctx.resolve.picture(node.src);
       const src = id === undefined ? undefined : ctx.assetUrl(id);
-      return src ? (
-        <img
-          data-layer={layer}
-          data-motion={motion}
-          src={src}
-          alt={typeof node.label === "string" ? node.label : ""}
-          draggable={false}
-          style={css(style)}
-          {...press}
-        />
-      ) : (
+      const scrim = node.scrim !== undefined ? paintCss(ctx.resolve.value(node.scrim)) : undefined;
+      const grain = typeof node.grain === "number" && node.grain > 0 ? node.grain : 0;
+      const brief = typeof node.prompt === "string" && node.prompt.trim() ? node.prompt.trim() : "";
+      if (src && !scrim && !grain)
+        return (
+          <img
+            data-layer={layer}
+            data-motion={motion}
+            src={src}
+            alt={typeof node.label === "string" ? node.label : ""}
+            draggable={false}
+            style={css(style)}
+            {...press}
+          />
+        );
+      if (src) {
+        const { objectFit, ...wrapStyle } = style;
+        return (
+          <div
+            data-layer={layer}
+            data-motion={motion}
+            className="screens-image-wrap"
+            style={css({
+              ...wrapStyle,
+              position: wrapStyle.position ?? "relative",
+              overflow: "hidden",
+            })}
+            {...press}
+          >
+            <img
+              src={src}
+              alt={typeof node.label === "string" ? node.label : ""}
+              draggable={false}
+              style={{
+                width: "100%",
+                height: "100%",
+                display: "block",
+                objectFit: (objectFit as CSSProperties["objectFit"]) ?? "cover",
+                borderRadius: "inherit",
+              }}
+            />
+            {scrim && (
+              <span className="screens-scrim" aria-hidden="true" style={{ background: scrim }} />
+            )}
+            {grain > 0 && <GrainOverlay opacity={grain} />}
+          </div>
+        );
+      }
+      return (
         <div
           data-layer={layer}
           data-motion={motion}
           className="screens-missing-picture"
-          style={css({ ...style, background: style.background ?? starterPaint.missing })}
+          style={css({
+            ...style,
+            ...(scrim || grain > 0 || brief
+              ? { position: style.position ?? "relative", overflow: "hidden" }
+              : {}),
+            background: style.background ?? starterPaint.missing,
+          })}
           {...press}
-        />
+        >
+          {scrim && (
+            <span className="screens-scrim" aria-hidden="true" style={{ background: scrim }} />
+          )}
+          {grain > 0 && <GrainOverlay opacity={grain} />}
+          {brief && (
+            <span
+              className="screens-image-brief"
+              aria-hidden="true"
+              style={{
+                color: starterPaint.briefText,
+                fontFamily: (() => {
+                  const sans = ctx.resolve.value("{font.sans}");
+                  return typeof sans === "string" && !sans.startsWith("{")
+                    ? sans
+                    : starterPaint.font;
+                })(),
+              }}
+            >
+              {brief}
+            </span>
+          )}
+        </div>
       );
     }
     case "field": {
@@ -235,6 +311,7 @@ function Layer({
         <div
           data-layer={layer}
           data-motion={motion}
+          data-overlay={typeof node.overlay === "string" ? node.overlay : undefined}
           style={css(style)}
           aria-invalid={node.invalid === true || undefined}
           {...press}
@@ -250,6 +327,7 @@ function Layer({
         <div
           data-layer={layer}
           data-motion={motion}
+          data-overlay={typeof node.overlay === "string" ? node.overlay : undefined}
           style={css(style)}
           {...(press.role
             ? press
@@ -274,23 +352,357 @@ function Layer({
           press={press}
         />
       );
-    default: {
-      const inner = childAxis(node);
+    case "chart":
+      return (
+        <ChartLayer
+          node={node}
+          layer={layer}
+          motion={motion}
+          style={style}
+          resolve={ctx.resolve}
+          press={press}
+        />
+      );
+    case "switch": {
+      const remember = typeof node.remember === "string" ? node.remember : undefined;
+      const raw =
+        ctx.play?.values[remember ?? node.id] ??
+        (typeof node.value === "string" ? node.value : "off");
+      const on = raw === "on" || raw === "true";
+      const accentRaw = ctx.resolve.value(node.color ?? "{color.accent}");
+      const accent =
+        typeof accentRaw === "string" && !accentRaw.startsWith("{")
+          ? accentRaw
+          : starterPaint.accent;
+      const offBg = style.background ?? starterPaint.missing;
+      const trackStyle: Css = {
+        ...style,
+        background: on ? accent : offBg,
+        justifyContent: on ? "flex-end" : "flex-start",
+        border: style.border ?? "none",
+        ...(ctx.play && !ctx.still && { cursor: "pointer" }),
+      };
+      const label =
+        typeof node.label === "string"
+          ? node.label
+          : typeof node.name === "string"
+            ? node.name
+            : "Switch";
+      const thumb = (
+        <span
+          className="screens-switch-thumb"
+          aria-hidden="true"
+          style={{ background: starterPaint.ground, boxShadow: starterPaint.controlShadow }}
+        />
+      );
+      if (ctx.play && !ctx.still) {
+        return (
+          <button
+            type="button"
+            role="switch"
+            aria-checked={on}
+            aria-label={label}
+            data-layer={layer}
+            data-motion={motion}
+            data-pressable=""
+            className="screens-switch"
+            style={css(trackStyle)}
+            onClick={(event) => {
+              event.stopPropagation();
+              ctx.play?.onType(node.id, remember, on ? "off" : "on");
+              if (press.role) ctx.play?.onPress(templateOf(node.id));
+            }}
+          >
+            {thumb}
+          </button>
+        );
+      }
       return (
         <div
           data-layer={layer}
           data-motion={motion}
+          className="screens-switch"
+          style={css(trackStyle)}
+          {...press}
+        >
+          {thumb}
+        </div>
+      );
+    }
+    case "slider": {
+      const remember = typeof node.remember === "string" ? node.remember : undefined;
+      const raw =
+        ctx.play?.values[remember ?? node.id] ??
+        (typeof node.value === "string" ? node.value : "50");
+      const num = Math.max(0, Math.min(100, Number.isFinite(Number(raw)) ? Number(raw) : 50));
+      const accentRaw = ctx.resolve.value(node.color ?? "{color.accent}");
+      const accent =
+        typeof accentRaw === "string" && !accentRaw.startsWith("{")
+          ? accentRaw
+          : starterPaint.accent;
+      const trackBg = style.background ?? starterPaint.missing;
+      const label =
+        typeof node.label === "string"
+          ? node.label
+          : typeof node.name === "string"
+            ? node.name
+            : "Slider";
+      const { background: _bg, ...holderStyle } = style;
+      return (
+        <div
+          data-layer={layer}
+          data-motion={motion}
+          className="screens-slider"
+          style={css(holderStyle)}
+        >
+          <div className="screens-slider-track" style={{ background: String(trackBg) }}>
+            <div className="screens-slider-fill" style={{ width: `${num}%`, background: accent }} />
+          </div>
+          <span
+            className="screens-slider-thumb"
+            aria-hidden="true"
+            style={{
+              left: `${num}%`,
+              background: starterPaint.ground,
+              borderColor: accent,
+              boxShadow: starterPaint.controlShadow,
+            }}
+          />
+          {ctx.play && !ctx.still && (
+            <input
+              type="range"
+              className="screens-slider-input"
+              aria-label={label}
+              min={0}
+              max={100}
+              value={num}
+              onClick={(event) => event.stopPropagation()}
+              onChange={(event) => ctx.play?.onType(node.id, remember, event.target.value)}
+            />
+          )}
+        </div>
+      );
+    }
+    case "segmented": {
+      const remember = typeof node.remember === "string" ? node.remember : undefined;
+      const opts =
+        Array.isArray(node.labels) && node.labels.length > 0
+          ? node.labels.filter((l): l is string => typeof l === "string")
+          : ["First", "Second"];
+      const current =
+        ctx.play?.values[remember ?? node.id] ??
+        (typeof node.value === "string" && opts.includes(node.value)
+          ? node.value
+          : (opts[0] ?? ""));
+      const activeBgRaw = ctx.resolve.value("{color.surface}");
+      const activeBg =
+        typeof activeBgRaw === "string" && !activeBgRaw.startsWith("{")
+          ? activeBgRaw
+          : starterPaint.ground;
+      const activeFgRaw = ctx.resolve.value(node.color ?? "{color.text}");
+      const activeFg =
+        typeof activeFgRaw === "string" && !activeFgRaw.startsWith("{")
+          ? activeFgRaw
+          : starterPaint.ink;
+      const mutedFgRaw = ctx.resolve.value("{color.text-muted}");
+      const mutedFg =
+        typeof mutedFgRaw === "string" && !mutedFgRaw.startsWith("{")
+          ? mutedFgRaw
+          : starterPaint.colour;
+      const live = Boolean(ctx.play && !ctx.still);
+      const segLabel =
+        typeof node.label === "string"
+          ? node.label
+          : typeof node.name === "string"
+            ? node.name
+            : "Segmented control";
+      return (
+        <div
+          data-layer={layer}
+          data-motion={motion}
+          className="screens-segmented"
+          {...(live ? { role: "tablist" as const, "aria-label": segLabel } : {})}
+          style={css(style)}
+        >
+          {opts.map((opt, index) => {
+            const active = opt === current;
+            const itemStyle: CSSProperties = {
+              background: active ? activeBg : "transparent",
+              color: active ? activeFg : mutedFg,
+              fontWeight: active ? 600 : 500,
+              ...(active && { boxShadow: starterPaint.controlShadow }),
+              cursor: live ? "pointer" : "default",
+            };
+            const selectOpt = (next: string) => {
+              ctx.play?.onType(node.id, remember, next);
+              if (press.role) ctx.play?.onPress(templateOf(node.id), next);
+            };
+            return live ? (
+              <button
+                key={opt}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                tabIndex={active ? 0 : -1}
+                data-pressable=""
+                className="screens-segmented-item"
+                data-active={active || undefined}
+                style={itemStyle}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  selectOpt(opt);
+                }}
+                onKeyDown={(event) => {
+                  const delta =
+                    event.key === "ArrowRight"
+                      ? 1
+                      : event.key === "ArrowLeft"
+                        ? -1
+                        : event.key === "Home"
+                          ? -index
+                          : event.key === "End"
+                            ? opts.length - 1 - index
+                            : 0;
+                  if (!delta) return;
+                  event.preventDefault();
+                  event.stopPropagation();
+                  const nextIndex = (index + delta + opts.length) % opts.length;
+                  const nextOpt = opts[nextIndex];
+                  if (nextOpt !== undefined) selectOpt(nextOpt);
+                  const tabs =
+                    event.currentTarget.parentElement?.querySelectorAll<HTMLElement>(
+                      '[role="tab"]',
+                    );
+                  tabs?.[nextIndex]?.focus();
+                }}
+              >
+                {opt}
+              </button>
+            ) : (
+              <span
+                key={opt}
+                className="screens-segmented-item"
+                data-active={active || undefined}
+                style={itemStyle}
+              >
+                {opt}
+              </span>
+            );
+          })}
+        </div>
+      );
+    }
+    default: {
+      const inner = childAxis(node);
+      const grain = typeof node.grain === "number" && node.grain > 0 ? node.grain : 0;
+      const dismissOverlay =
+        typeof node.overlay === "string" && !press.role && ctx.play?.onDismiss && !ctx.still;
+      return (
+        <div
+          data-layer={layer}
+          data-motion={motion}
+          data-overlay={typeof node.overlay === "string" ? node.overlay : undefined}
           style={css(style)}
           {...scrollAttrs(node, false)}
           {...press}
+          {...(dismissOverlay && {
+            onClick: (event: MouseEvent) => {
+              if (event.target === event.currentTarget) {
+                event.stopPropagation();
+                ctx.play?.onDismiss?.();
+              }
+            },
+          })}
         >
           {(node.children ?? []).map((child) => (
             <Layer key={child.id} node={child} parent={inner} ctx={ctx} />
           ))}
+          {grain > 0 && <GrainOverlay opacity={grain} />}
         </div>
       );
     }
   }
+}
+
+/** Procedural film-grain texture overlay — keeps parent backgroundImage clear for contrast checks. */
+function GrainOverlay({ opacity }: { readonly opacity: number }) {
+  return (
+    <span
+      className="screens-grain"
+      aria-hidden="true"
+      style={{ opacity, backgroundImage: `url("${GRAIN_DATA_URI}")` }}
+    />
+  );
+}
+
+/** Editable SVG chart layer with scoped gradient IDs and crisp HTML X-axis labels. */
+function ChartLayer({
+  node,
+  layer,
+  motion,
+  style,
+  resolve,
+  press,
+}: {
+  readonly node: Node;
+  readonly layer: string | undefined;
+  readonly motion: string | undefined;
+  readonly style: Css;
+  readonly resolve: Resolver;
+  readonly press: Press;
+}) {
+  const scope = useId();
+  const built = buildChart(node, resolve, `${node.id}-${scope}`);
+  const roleAttrs = press.role
+    ? press
+    : {
+        role: "img" as const,
+        "aria-label":
+          typeof node.label === "string"
+            ? node.label
+            : typeof node.name === "string"
+              ? node.name
+              : "Chart",
+      };
+  return (
+    <div
+      data-layer={layer}
+      data-motion={motion}
+      className="screens-chart"
+      style={css(style)}
+      {...roleAttrs}
+    >
+      <svg
+        className="screens-chart-svg"
+        viewBox={built.viewBox}
+        preserveAspectRatio={built.preserveAspectRatio}
+        aria-hidden="true"
+        // biome-ignore lint/security/noDangerouslySetInnerHtml: deterministic internal SVG generated by buildChart
+        dangerouslySetInnerHTML={{ __html: built.markup }}
+      />
+      {built.labels.length > 0 && (
+        <div
+          className="screens-chart-labels"
+          data-kind={built.kind}
+          style={{
+            color: built.labelColor,
+            fontFamily: (() => {
+              const sans = resolve.value("{font.sans}");
+              return typeof sans === "string" && !sans.startsWith("{") ? sans : starterPaint.font;
+            })(),
+            ...(built.kind === "bar" && {
+              gridTemplateColumns: `repeat(${Math.max(built.slots, built.labels.length)}, minmax(0, 1fr))`,
+            }),
+          }}
+        >
+          {built.labels.map((label, index) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: axis labels are positional
+            <span key={index}>{label}</span>
+          ))}
+        </div>
+      )}
+    </div>
+  );
 }
 
 /** Where typing goes in a still picture of a focused field. */
@@ -387,6 +799,7 @@ function Body({
       <div
         ref={holder}
         data-layer={beneath ? undefined : root.id}
+        data-root=""
         data-motion={
           !still && typeof root.motion === "string" && root.motion !== "none"
             ? root.motion
@@ -397,10 +810,23 @@ function Body({
         )}
         {...scrollAttrs(root, true)}
         {...pressHandlers(root, ctx)}
+        {...(!beneath &&
+          !still &&
+          root.fill === undefined &&
+          play?.onDismiss &&
+          !pressHandlers(root, ctx).role && {
+            onClick: (event: MouseEvent) => {
+              if (event.target === event.currentTarget) {
+                event.stopPropagation();
+                play.onDismiss?.();
+              }
+            },
+          })}
       >
         {(root.children ?? []).map((child) => (
           <Layer key={child.id} node={child} parent={inner} ctx={ctx} />
         ))}
+        {typeof root.grain === "number" && root.grain > 0 && <GrainOverlay opacity={root.grain} />}
       </div>
       {keyboard && <Keyboard height={keys} bottom={insets.bottom} mode={screen.mode ?? mode} />}
     </>
@@ -428,12 +854,17 @@ export const Art = memo(function Art({
   inert = false,
   tree,
   typing,
+  hideUnder = false,
+  outgoing = false,
 }: ArtProps) {
   // Every place a design is drawn (board, Try it, card, review) uses Screens' own fonts:
   // registered once per window, so a fresh home doesn't fall back to Matter's.
   useEffect(() => {
     void registerFonts();
   }, []);
+  useEffect(() => {
+    void registerDocFonts(file, assetUrl);
+  }, [file, assetUrl]);
   // A sheet or menu over another screen: the screens beneath, bottom first, never pressable.
   const beneath = useMemo(
     () => [...underChain((id) => screenById(file, id), screen, state)].reverse(),
@@ -447,7 +878,7 @@ export const Art = memo(function Art({
       style={css(screenCss(drawnWidth, screen.h))}
       inert={inert || undefined}
     >
-      {beneath.length > 0 && (
+      {!hideUnder && beneath.length > 0 && (
         <div className="screens-under" aria-hidden="true" inert style={{ ...underCss, zIndex: 0 }}>
           {beneath.map((item) => (
             <div key={`${item.screen.id}:${item.state ?? ""}`} style={underCss}>
@@ -476,7 +907,7 @@ export const Art = memo(function Art({
         still={still}
         tree={tree}
         typing={typing}
-        beneath={false}
+        beneath={outgoing}
       />
     </div>
   );

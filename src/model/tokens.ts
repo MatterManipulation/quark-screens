@@ -114,7 +114,22 @@ export function tokenUses(
     const record = node as Record<string, unknown>;
     for (const [key, field] of Object.entries(record)) {
       if (key === "children") continue;
-      const text = typeof field === "string" ? field : Array.isArray(field) ? field.join(" ") : "";
+      const text =
+        typeof field === "string"
+          ? field
+          : Array.isArray(field)
+            ? field
+                .map((item) =>
+                  typeof item === "string"
+                    ? item
+                    : item &&
+                        typeof item === "object" &&
+                        typeof (item as { color?: unknown }).color === "string"
+                      ? (item as { color: string }).color
+                      : "",
+                )
+                .join(" ")
+            : "";
       for (const match of text.matchAll(/\{([^}]+)\}/g)) {
         const name = match[1] ?? "";
         const list = uses.get(name) ?? [];

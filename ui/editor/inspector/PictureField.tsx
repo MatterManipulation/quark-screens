@@ -149,7 +149,9 @@ export function PictureField({ t, pictures }: { t: Target; pictures?: Pictures }
   const [problem, setProblem] = useState<Problem | undefined>();
   const runRef = useRef(0);
 
-  const assets = Object.entries(t.doc.assets ?? {});
+  const assets = Object.entries(t.doc.assets ?? {}).filter(
+    ([, asset]) => asset.type !== "font/woff2",
+  );
   const value = t.get("src");
   const mixed = isMixed(value);
   // A screen that always shows one mode draws one picture; so does a file of one mode.

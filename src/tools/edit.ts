@@ -4,6 +4,7 @@ import * as Effect from "effect/Effect";
 import { changes } from "../changes.js";
 import { applyOps, type Op, screenById } from "../model/edit.js";
 import { assetExtensions } from "../model/files.js";
+import { sanitizeFontFamily } from "../model/font-meta.js";
 import { isIcon } from "../model/icons.js";
 import { mergeDocs } from "../model/merge.js";
 import { boundaryProblem, brokenBoundary, targetOption } from "../model/options.js";
@@ -11,6 +12,7 @@ import { splitRestore } from "../model/restore.js";
 import type { Asset } from "../model/types.js";
 import { checkFile } from "../model/validate.js";
 import { type Design, EditRejected, FileChanged } from "../service.js";
+import { fallbackFontFamily } from "../woff2.js";
 import { type PathFiles, pictureOf, readPaths } from "./asset-paths.js";
 import type { Core } from "./core.js";
 import {
@@ -70,15 +72,25 @@ const prepareAssets = (ops: readonly unknown[], offset: number, files: PathFiles
         bytes,
         ...(alias && { alias }),
       });
+      const cleanName = oneLine(name, 120) || (found.type === "font/woff2" ? "font" : "picture");
+      const family =
+        found.type === "font/woff2"
+          ? typeof op.family === "string" && sanitizeFontFamily(op.family)
+            ? sanitizeFontFamily(op.family)
+            : (found.family ?? fallbackFontFamily(cleanName))
+          : undefined;
       out.push({
         op: "asset",
         id,
         ...(alias && { alias }),
-        name: oneLine(name, 120) || "picture",
+        name: cleanName,
         type: found.type,
         w: found.w,
         h: found.h,
         bytes: bytes.length,
+        ...(family && { family }),
+        ...(found.style && { style: found.style }),
+        ...(found.weight && { weight: found.weight }),
       });
     }
     // Each chosen name stands for its picture in this batch and later ones (applyOps).

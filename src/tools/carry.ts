@@ -33,6 +33,7 @@ const types: readonly Asset["type"][] = [
   "image/webp",
   "image/gif",
   "image/svg+xml",
+  "font/woff2",
 ];
 /** A store step with its answer typed; a failure is Screens' coded StoreFailed. */
 export const kept = <A>(action: () => A) =>

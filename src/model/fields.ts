@@ -10,6 +10,10 @@ export const nodeTypes = [
   "field",
   "progress",
   "dots",
+  "chart",
+  "switch",
+  "slider",
+  "segmented",
   "instance",
 ] as const;
 export type NodeType = (typeof nodeTypes)[number];
@@ -37,7 +41,9 @@ export type FieldKind =
   | "safe" // true | "top" | "bottom": pads by the device's safe areas
   | "scroll" // true | false | px | "end": scrolls, shown that far along (or at its end)
   | "at" // { breakpoint: { field: value } }: fields that differ from a width up
-  | "runs"; // [words | { text, weight?, family?, size?, fill?, italic?, chip? }]: joined, the text
+  | "runs" // [words | { text, weight?, family?, size?, fill?, italic?, chip? }]: joined, the text
+  | "series" // number[] | { name?, values: number[], color? }[]
+  | "labels"; // string[] axis or option labels
 
 export type FieldGroup =
   | "Layout"
@@ -63,8 +69,18 @@ export type FieldSpec = {
 };
 
 const all = undefined;
-const boxes: readonly NodeType[] = ["frame", "field", "image", "progress", "instance"];
-const texty: readonly NodeType[] = ["text", "field"];
+const boxes: readonly NodeType[] = [
+  "frame",
+  "field",
+  "image",
+  "progress",
+  "chart",
+  "switch",
+  "slider",
+  "segmented",
+  "instance",
+];
+const texty: readonly NodeType[] = ["text", "field", "segmented"];
 /** An instance lays out its component's root over again with its own layout fields. */
 const layouts: readonly NodeType[] = ["frame", "instance"];
 
@@ -114,7 +130,7 @@ export const fields = {
     values: ["center", "top", "bottom", "full"],
     types: ["frame"],
   },
-  scrim: { kind: "color", group: "Layout", label: "Scrim", types: ["frame"] },
+  scrim: { kind: "paint", group: "Layout", label: "Scrim", types: ["frame", "image"] },
   safe: { kind: "safe", group: "Layout", label: "Safe area", types: ["frame"] },
 
   // Size
@@ -191,6 +207,37 @@ export const fields = {
     types: all,
   },
   blur: { kind: "dim", group: "Effects", label: "Background blur", types: ["frame"] },
+  saturate: {
+    kind: "number",
+    group: "Effects",
+    label: "Backdrop saturate",
+    min: 0,
+    max: 3,
+    types: ["frame"],
+  },
+  bright: {
+    kind: "number",
+    group: "Effects",
+    label: "Backdrop brightness",
+    min: 0,
+    max: 2,
+    types: ["frame"],
+  },
+  grain: {
+    kind: "number",
+    group: "Effects",
+    label: "Grain",
+    min: 0,
+    max: 1,
+    types: ["frame", "image"],
+  },
+  blend: {
+    kind: "enum",
+    group: "Effects",
+    label: "Blend",
+    values: ["normal", "multiply", "screen", "overlay", "soft-light", "darken", "lighten"],
+    types: all,
+  },
   motion: {
     kind: "enum",
     group: "Effects",
@@ -212,7 +259,18 @@ export const fields = {
     kind: "color",
     group: "Text",
     label: "Colour",
-    types: ["text", "field", "icon", "vector", "progress", "dots"],
+    types: [
+      "text",
+      "field",
+      "icon",
+      "vector",
+      "progress",
+      "dots",
+      "chart",
+      "switch",
+      "slider",
+      "segmented",
+    ],
   },
   textAlign: {
     kind: "enum",
@@ -256,6 +314,7 @@ export const fields = {
   // Content of the other primitives
   icon: { kind: "icon", group: "Content", label: "Icon", types: ["icon"] },
   src: { kind: "asset", group: "Content", label: "Picture", types: ["image"] },
+  prompt: { kind: "text", group: "Content", label: "Image brief", types: ["image"] },
   svg: { kind: "svg", group: "Content", label: "Vector SVG", types: ["vector"] },
   viewBox: { kind: "viewBox", group: "Content", label: "View box", types: ["vector"] },
   fit: {
@@ -266,12 +325,39 @@ export const fields = {
     types: ["image", "vector"],
   },
   placeholder: { kind: "text", group: "Content", label: "Placeholder", types: ["field"] },
-  value: { kind: "text", group: "Content", label: "Value", types: ["field", "progress"] },
+  value: {
+    kind: "text",
+    group: "Content",
+    label: "Value",
+    types: ["field", "progress", "switch", "slider", "segmented"],
+  },
   invalid: { kind: "bool", group: "Content", label: "Invalid", types: ["field"] },
-  remember: { kind: "text", group: "Content", label: "Remember as", types: ["field"] },
+  remember: {
+    kind: "text",
+    group: "Content",
+    label: "Remember as",
+    types: ["field", "switch", "slider", "segmented"],
+  },
   shows: { kind: "text", group: "Content", label: "Show remembered", types: ["text"] },
   of: { kind: "text", group: "Content", label: "Component", types: ["instance"] },
   repeat: { kind: "text", group: "Content", label: "Repeat for", types: ["frame"] },
+  chart: {
+    kind: "enum",
+    group: "Content",
+    label: "Chart type",
+    values: ["line", "area", "bar", "donut", "sparkline"],
+    types: ["chart"],
+  },
+  series: { kind: "series", group: "Content", label: "Data", types: ["chart"] },
+  labels: { kind: "labels", group: "Content", label: "Labels", types: ["chart", "segmented"] },
+  grid: { kind: "bool", group: "Content", label: "Grid lines", types: ["chart"] },
+  curve: {
+    kind: "enum",
+    group: "Content",
+    label: "Curve",
+    values: ["smooth", "linear", "step"],
+    types: ["chart"],
+  },
 
   // Access
   label: { kind: "text", group: "Access", label: "Accessible name", types: all },

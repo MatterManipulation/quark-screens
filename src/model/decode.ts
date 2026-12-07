@@ -121,6 +121,7 @@ const shapes: Readonly<Record<string, Shape>> = {
     event: may(text),
     label: may(text),
     kind: may(text),
+    transition: may(text),
     to: need(destination),
   },
   unlink: { from: need(from), on: may(text), event: may(text), label: may(text) },
@@ -170,6 +171,9 @@ const shapes: Readonly<Record<string, Shape>> = {
     w: need(number),
     h: need(number),
     bytes: need(number),
+    family: may(text),
+    style: may(text),
+    weight: may(text),
   },
 };
 

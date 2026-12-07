@@ -36,10 +36,13 @@ function shownLayer(tree: Node, id: string): Node | undefined {
   return path && !path.some((node) => node.hidden === true) ? path.at(-1) : undefined;
 }
 
-/** The field a journey types into: by what it remembers words as, or its own ID. */
+const interactiveControl = (type: Node["type"]) =>
+  type === "field" || type === "switch" || type === "slider" || type === "segmented";
+
+/** The field or interactive control a journey updates: by what it remembers as, or its own ID. */
 export function fieldIn(tree: Node, into: string): Node | undefined {
   const walk = (node: Node): Node | undefined => {
-    if (node.type === "field" && (node.remember === into || node.id === into)) return node;
+    if (interactiveControl(node.type) && (node.remember === into || node.id === into)) return node;
     for (const child of node.children ?? []) {
       const found = walk(child);
       if (found) return found;
@@ -49,11 +52,21 @@ export function fieldIn(tree: Node, into: string): Node | undefined {
   return walk(tree);
 }
 
-/** The words a layer shows while playing: typed words for a field or a text that shows them. */
+/** The words a layer shows while playing: typed/toggled value for a control, or text. */
 function wordsOf(node: Node, values: Readonly<Record<string, string>>): string {
-  if (node.type === "field") {
+  if (interactiveControl(node.type)) {
     const key = typeof node.remember === "string" ? node.remember : node.id;
-    return values[key] ?? (typeof node.value === "string" ? node.value : "");
+    if (values[key] !== undefined) return values[key];
+    if (typeof node.value === "string") return node.value;
+    if (node.type === "switch") return "off";
+    if (node.type === "slider") return "50";
+    if (
+      node.type === "segmented" &&
+      Array.isArray(node.labels) &&
+      typeof node.labels[0] === "string"
+    )
+      return node.labels[0];
+    return "";
   }
   const shown = typeof node.shows === "string" ? values[node.shows] : undefined;
   return shown ?? (typeof node.text === "string" ? node.text : "");
@@ -112,7 +125,10 @@ export type Namer = (step: Step, id: string) => string;
 const byId: Namer = (_step, id) => id;
 
 function pressStep(file: DesignFile, state: PlayState, id: string, name: Namer): Done {
-  const next = press(file, state, id);
+  const currentTree = tree(file, state.step);
+  const node = currentTree ? findNode(currentTree, id) : undefined;
+  const label = node?.type === "segmented" ? wordsOf(node, state.values) : undefined;
+  const next = press(file, state, id, undefined, label);
   if (next !== state) return { state: next };
   const here = stepName(file, state.step);
   const layer = name(state.step, id);

@@ -1,6 +1,7 @@
 // A drawn screen as a picture: its computed styles frozen into a standalone copy, drawn
 // through an SVG image. The same input gives the same pixels, however many pictures came
 // before it (see svgOf).
+import type { DesignFile } from "../../src/model/types.js";
 import { embeddedFontCss } from "./fonts.js";
 
 export function dataUrl(blob: Blob): Promise<string> {
@@ -27,7 +28,13 @@ export async function settlePictures(surfaces: readonly HTMLElement[]): Promise<
 }
 
 /** Freeze computed styles and embed pictures and fonts so the rasterizer needs nothing outside. */
-export async function freeze(surface: HTMLElement): Promise<{ markup: string; fonts: string[] }> {
+export async function freeze(
+  surface: HTMLElement,
+  custom?: {
+    readonly file: DesignFile;
+    readonly assetUrl: (id: string) => string | undefined;
+  },
+): Promise<{ markup: string; fonts: string[] }> {
   const copy = surface.cloneNode(true) as HTMLElement;
   const original = [surface, ...surface.querySelectorAll<Element>("*")];
   const duplicate = [copy, ...copy.querySelectorAll<Element>("*")];
@@ -58,7 +65,10 @@ export async function freeze(surface: HTMLElement): Promise<{ markup: string; fo
       clone.setAttribute("value", node.value);
   }
   keepScroll(original, duplicate);
-  const [fonts] = await Promise.all([embeddedFontCss(families), Promise.all(images)]);
+  const [fonts] = await Promise.all([
+    embeddedFontCss(families, custom?.file, custom?.assetUrl),
+    Promise.all(images),
+  ]);
   const style = document.createElement("style");
   style.textContent = fonts.css;
   copy.prepend(style);

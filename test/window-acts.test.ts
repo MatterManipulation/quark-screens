@@ -36,7 +36,9 @@ describe("window acts", () => {
                 data: Buffer.from("<svg/>").toString("base64"),
               }),
             );
-            expect(refused).toMatchObject({ message: "Use PNG, JPEG, WebP, GIF or safe SVG." });
+            expect(refused).toMatchObject({
+              message: "Use PNG, JPEG, WebP, GIF, safe SVG or a WOFF2 font.",
+            });
             const tooLarge = new Uint8Array(8 * 1024 * 1024 + 1);
             tooLarge.set(Buffer.from(png(390, 844), "base64"));
             const heavy = yield* Effect.flip(

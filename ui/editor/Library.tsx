@@ -29,6 +29,7 @@ import { LibraryNotice } from "./LibraryNotice.js";
 import { LibrarySafety } from "./LibrarySafety.js";
 import "./library.css";
 import { NameDialog } from "./NameDialog.js";
+import { NewFileDialog } from "./NewFileDialog.js";
 import { RowMenu } from "./RowMenu.js";
 import { SaveVersionDialog } from "./SaveVersion.js";
 import { ScreenList } from "./ScreenList.js";
@@ -438,18 +439,15 @@ function ComputerLibrary({
         own={own}
       />
       {creating && !away && (
-        <NameDialog
+        <NewFileDialog
           title={named ? `New file on ${name}` : "New file"}
-          label="File name"
-          action="Create"
-          name="Untitled"
           busy={create.busy}
           problem={create.problem}
           onCancel={onCancelCreate}
-          onDone={async (title) => {
+          onDone={async (title, start) => {
             if (away) return;
             const startedOwn = ownRef.current;
-            const result = await create.run({ title, start: "neutral" });
+            const result = await create.run({ title, start });
             if (result.ok) {
               const made = result.value as { file: string; screen: string };
               onCancelCreate();

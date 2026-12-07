@@ -7,6 +7,8 @@ import { checksProblems } from "./check-shape.js";
 import { checkComponents } from "./component-check.js";
 import { dataProblems } from "./data-check.js";
 import { normalizeNode } from "./field-check.js";
+import { assetExtensions } from "./files.js";
+import { isValidFontFamily, isValidFontStyle, isValidFontWeight } from "./font-meta.js";
 import { journeysProblems } from "./journey-ops.js";
 import { checkNode, checkState } from "./node-check.js";
 import { checkLinks, checkPages } from "./screen-check.js";
@@ -57,6 +59,30 @@ export function checkFile(
       if (problem) report(context, `tokens/${name}`, problem);
     }
   const assets = record(value.assets) ? value.assets : {};
+  if (value.assets !== undefined) {
+    if (!record(value.assets)) report(context, "assets", "assets: give an object of assets.");
+    else {
+      for (const [assetId, entry] of Object.entries(value.assets)) {
+        if (
+          !record(entry) ||
+          typeof entry.name !== "string" ||
+          typeof entry.type !== "string" ||
+          !Object.hasOwn(assetExtensions, entry.type)
+        ) {
+          report(context, `assets/${assetId}`, "type: give a valid asset name and type.");
+          continue;
+        }
+        if (entry.type === "font/woff2") {
+          if (entry.family !== undefined && !isValidFontFamily(entry.family))
+            report(context, `assets/${assetId}`, "family: use letters, digits, spaces or -.");
+          if (entry.style !== undefined && !isValidFontStyle(entry.style))
+            report(context, `assets/${assetId}`, 'style: use "normal" or "italic".');
+          if (entry.weight !== undefined && !isValidFontWeight(entry.weight))
+            report(context, `assets/${assetId}`, 'weight: give 100–1000 or "min max".');
+        }
+      }
+    }
+  }
   const components = record(value.components) ? value.components : {};
   const known: Context = { ...context, tokens, assets, components, breakpoints };
   const checkWith = (ctx: Context) =>

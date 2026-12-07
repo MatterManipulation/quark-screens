@@ -1,11 +1,12 @@
 // Gathers one design file whole from a store (the live one or a safety copy): its design,
 // every saved Version, its notes, and every picture any of them uses.
+import { sniff } from "../assets.js";
 import { readNote } from "../model/comments.js";
 import { isIcon } from "../model/icons.js";
 import type { DesignFile } from "../model/types.js";
 import { checkFile } from "../model/validate.js";
 import type { Author, VersionRow } from "../store.js";
-import type { Bundle, BundleAsset, BundleVersion } from "./format.js";
+import { archiveLimits, type Bundle, type BundleAsset, type BundleVersion } from "./format.js";
 
 /** What a store gives for one file. */
 export type Source = {
@@ -41,36 +42,77 @@ function parse(text: string): unknown {
 
 export function collectBundle(source: Source): Collected {
   const assets = new Map<string, BundleAsset>();
-  for (const [id, asset] of Object.entries(source.doc.assets ?? {})) {
+  let remainingFontDecoded = archiveLimits.fontDecodedBytes;
+  const takeAsset = (id: string): { ok: true } | { ok: false; reason: string } => {
+    if (assets.has(id)) return { ok: true };
     const found = source.asset(id);
-    if (!found) return { ok: false, reason: `A picture it uses is missing: ${asset.name}.` };
+    if (!found) return { ok: false, reason: "missing" };
+    if (found.type === "font/woff2") {
+      const checked = sniff(found.bytes, { maxFontDecodedBytes: remainingFontDecoded });
+      if (checked?.type !== "font/woff2") return { ok: false, reason: "font-budget" };
+      remainingFontDecoded -= checked.decompressedBytes ?? 0;
+    }
     assets.set(id, found);
+    return { ok: true };
+  };
+  for (const [id, asset] of Object.entries(source.doc.assets ?? {})) {
+    const taken = takeAsset(id);
+    if (!taken.ok) {
+      return {
+        ok: false,
+        reason:
+          taken.reason === "font-budget"
+            ? "This file holds more font data than an archive can carry."
+            : `A picture it uses is missing: ${asset.name}.`,
+      };
+    }
   }
   // Versions and notes may name pictures the design no longer draws: carried when kept.
   // What an archive can't carry whole is left out and named, so every archive Screens
   // writes is one it opens (src/archive/unpack.ts checks the same).
   const notCarried: string[] = [];
-  const carried = (id: string) => {
-    if (assets.has(id)) return true;
-    const found = source.asset(id);
-    if (found) assets.set(id, found);
-    return found !== undefined;
-  };
   const versions: BundleVersion[] = [];
   for (const version of source.versions) {
     const doc = parse(version.doc);
     const design = checkFile(doc, { icon: isIcon });
-    if (!design.ok || !Object.keys(design.value.assets ?? {}).every(carried)) {
+    if (!design.ok) {
       notCarried.push(`Version ${version.rev}`);
       continue;
     }
+    // Check all assets of this version atomically against the remaining font budget before committing.
+    const staged: [string, BundleAsset][] = [];
+    let budget = remainingFontDecoded;
+    let fit = true;
+    for (const id of Object.keys(design.value.assets ?? {})) {
+      if (assets.has(id) || staged.some(([k]) => k === id)) continue;
+      const found = source.asset(id);
+      if (!found) {
+        fit = false;
+        break;
+      }
+      if (found.type === "font/woff2") {
+        const checked = sniff(found.bytes, { maxFontDecodedBytes: budget });
+        if (checked?.type !== "font/woff2") {
+          fit = false;
+          break;
+        }
+        budget -= checked.decompressedBytes ?? 0;
+      }
+      staged.push([id, found]);
+    }
+    if (!fit) {
+      notCarried.push(`Version ${version.rev}`);
+      continue;
+    }
+    for (const [id, item] of staged) assets.set(id, item);
+    remainingFontDecoded = budget;
     versions.push({ ...version, doc });
   }
   const notes: { readonly n: number }[] = [];
   for (const text of source.notes) {
     const note = readNote(parse(text));
     if (!note) continue;
-    if (note.crop === undefined || carried(note.crop)) notes.push(note);
+    if (note.crop === undefined || takeAsset(note.crop).ok) notes.push(note);
     else {
       // The note keeps its words and place; only its still is gone.
       const { crop: _gone, ...rest } = note;

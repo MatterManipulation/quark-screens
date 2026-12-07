@@ -18,6 +18,7 @@ export type PrintedScreen = {
 const fromUi: readonly Helpers[] = [
   "Icon",
   "Dots",
+  "Chart",
   "copy",
   "fill",
   "rows",

@@ -10,6 +10,7 @@ import {
   type Css,
   childAxis,
   nodeCss,
+  paintCss,
   progressBarCss,
   rootCss,
   screenCss,
@@ -43,8 +44,9 @@ export const statesOf = (screen: Screen): readonly string[] => [
 export const modesOf = (file: DesignFile, screen: Screen): readonly string[] =>
   screen.mode ? [screen.mode] : file.tokens.modes;
 
-/** A part of a layer that has its own rule: the bar inside a progress, a working dot. */
-export const partKey = (layer: string, part: "bar" | "dot" | `run${number}`) => `${layer}::${part}`;
+/** A part of a layer that has its own rule: the bar inside a progress, a working dot, scrim/grain. */
+export const partKey = (layer: string, part: "bar" | "dot" | "scrim" | "grain" | `run${number}`) =>
+  `${layer}::${part}`;
 
 type Found = { shared: Record<string, Decls>; drawn: Record<string, Record<string, Decls>> };
 type Collected = Map<string, Found>;
@@ -56,30 +58,40 @@ function layerCss(
   insets: Insets,
   root: boolean,
   h: Screen["h"],
+  wrappedImage: boolean,
 ): Css {
   const context = { resolve, parent, insets };
   const css = root ? rootCss(node, context, h) : nodeCss(node, context);
   // A picture the file doesn't hold draws as a quiet box, as in the renderer.
-  if (
-    node.type === "image" &&
-    css.background === undefined &&
-    resolve.picture(node.src) === undefined
-  )
-    return { ...css, background: starterPaint.missing };
+  // When any state wraps the image for scrim/grain, keep position/overflow on every state.
+  if (node.type === "image") {
+    const extra: Css = {};
+    if (css.background === undefined && resolve.picture(node.src) === undefined)
+      extra.background = starterPaint.missing;
+    if (wrappedImage) {
+      if (!css.position) extra.position = "relative";
+      extra.overflow = "hidden";
+    }
+    return Object.keys(extra).length ? { ...css, ...extra } : css;
+  }
+  // Slider draws its background on the inner track, not the outer container (matching Art.tsx).
+  if (node.type === "slider" && css.background !== undefined) {
+    const { background: _bg, ...rest } = css;
+    return rest;
+  }
   return css;
 }
 
 function parts(node: Node, resolve: Resolver): [string, Css][] {
-  if (node.type === "progress") return [[partKey(node.id, "bar"), progressBarCss(node, resolve)]];
+  const out: [string, Css][] = [];
+  if (node.type === "progress") out.push([partKey(node.id, "bar"), progressBarCss(node, resolve)]);
   // Each styled stretch of words is a span with its own class, in every state that has it.
   if (node.type === "text")
-    return (runsOf(node) ?? []).flatMap((run, index): [string, Css][] =>
-      styled(run) ? [[partKey(node.id, `run${index}`), runCss(run, resolve)]] : [],
-    );
-  if (node.type !== "dots") return [];
-  const size = typeof node.size === "number" ? node.size : 4;
-  return [
-    [
+    for (const [index, run] of (runsOf(node) ?? []).entries())
+      if (styled(run)) out.push([partKey(node.id, `run${index}`), runCss(run, resolve)]);
+  if (node.type === "dots") {
+    const size = typeof node.size === "number" ? node.size : 4;
+    out.push([
       partKey(node.id, "dot"),
       {
         width: size,
@@ -88,8 +100,19 @@ function parts(node: Node, resolve: Resolver): [string, Css][] {
         background: "currentColor",
         display: "block",
       },
-    ],
-  ];
+    ]);
+  }
+  if (node.type === "image" && node.scrim !== undefined) {
+    const scrim = paintCss(resolve.value(node.scrim));
+    if (scrim) out.push([partKey(node.id, "scrim"), { background: scrim }]);
+  }
+  if (
+    (node.type === "frame" || node.type === "image") &&
+    typeof node.grain === "number" &&
+    node.grain > 0
+  )
+    out.push([partKey(node.id, "grain"), { opacity: node.grain }]);
+  return out;
 }
 
 /** Walks one state's tree in one way of resolving, keeping each shown layer's CSS. */
@@ -98,11 +121,12 @@ function collect(
   resolve: Resolver,
   insets: Insets,
   h: Screen["h"],
+  wrappedImages: ReadonlySet<string>,
   keep: (key: string, css: Css) => void,
 ): void {
   const visit = (node: Node, parent: Axis | undefined, root: boolean) => {
     if (node.hidden === true) return;
-    keep(node.id, layerCss(node, resolve, parent, insets, root, h));
+    keep(node.id, layerCss(node, resolve, parent, insets, root, h, wrappedImages.has(node.id)));
     for (const [key, css] of parts(node, resolve)) keep(key, css);
     const inner = childAxis(node);
     for (const child of node.children ?? []) visit(child, inner, false);
@@ -136,13 +160,24 @@ export function screenStyles(file: DesignFile, screen: Screen, frame: string): S
     found.set(key, made);
     return made;
   };
-  for (const state of states) {
-    const tree = exportTree(file, screen, state);
-    collect(tree, shared, insets, screen.h, (key, css) => {
+  const trees = states.map((state) => ({ state, tree: exportTree(file, screen, state) }));
+  const wrappedImages = new Set<string>();
+  const scanWrapped = (node: Node) => {
+    if (node.hidden === true) return;
+    if (
+      node.type === "image" &&
+      (node.scrim !== undefined || (typeof node.grain === "number" && node.grain > 0))
+    )
+      wrappedImages.add(node.id);
+    for (const child of node.children ?? []) scanWrapped(child);
+  };
+  for (const { tree } of trees) scanWrapped(tree);
+  for (const { state, tree } of trees) {
+    collect(tree, shared, insets, screen.h, wrappedImages, (key, css) => {
       entry(key).shared[state] = decls(css);
     });
     for (const [mode, resolve] of real)
-      collect(tree, resolve, insets, screen.h, (key, css) => {
+      collect(tree, resolve, insets, screen.h, wrappedImages, (key, css) => {
         const item = entry(key);
         item.drawn[state] = { ...item.drawn[state], [mode]: decls(css) };
       });

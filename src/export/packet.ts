@@ -3,6 +3,7 @@
 import fonts from "../../assets/fonts/fonts.json" with { type: "json" };
 import { allScreens } from "../model/edit.js";
 import { assetExtensions } from "../model/files.js";
+import { customFontFamily, fontFaceRule } from "../model/font-meta.js";
 import { iconMarkup } from "../model/icons.js";
 import type { DesignFile } from "../model/types.js";
 import { baseCss, runtimeTs, uiTsx } from "./app-runtime.js";
@@ -45,7 +46,13 @@ export type Packet = {
 
 const licenceOf = (family: string) => `${slug(family.toLowerCase())}-OFL.txt`;
 
-function fontFiles(families: ReadonlySet<string>, read: PacketInput["font"], missing: string[]) {
+function fontFiles(
+  doc: DesignFile,
+  families: ReadonlySet<string>,
+  read: PacketInput["font"],
+  readPicture: PacketInput["picture"],
+  missing: string[],
+) {
   const faces = fonts.filter((face) => families.has(face.family));
   const files: PacketFile[] = [];
   const rules: string[] = [];
@@ -65,6 +72,28 @@ function fontFiles(families: ReadonlySet<string>, read: PacketInput["font"], mis
     if (licence) files.push({ path: `assets/fonts/${licenceOf(family)}`, data: licence });
   }
   const bundled = new Set(faces.map((face) => face.family));
+  for (const [id, asset] of Object.entries(doc.assets ?? {})) {
+    if (asset.type !== "font/woff2") continue;
+    const family = customFontFamily(asset);
+    if (!families.has(family)) continue;
+    const data = readPicture(id, "woff2");
+    if (!data) {
+      missing.push(`${family} (${asset.name})`);
+      continue;
+    }
+    const file = `${id}.woff2`;
+    files.push({ path: `assets/fonts/${file}`, data });
+    rules.push(
+      fontFaceRule({
+        family,
+        style: asset.style,
+        weight: asset.weight,
+        srcUrl: `../../../assets/fonts/${file}`,
+        display: "swap",
+      }),
+    );
+    bundled.add(family);
+  }
   const system = [...families].filter((family) => !bundled.has(family));
   return { files, css: `${rules.join("\n\n")}\n`, bundled: [...bundled], system };
 }
@@ -92,7 +121,7 @@ export async function buildPacket(input: PacketInput): Promise<Packet> {
 
   const families = new Set(printed.flatMap((item) => [...item.families]));
   const missingFonts: string[] = [];
-  const font = fontFiles(families, input.font, missingFonts);
+  const font = fontFiles(doc, families, input.font, input.picture, missingFonts);
   if (font.system.length)
     notCarried.push(`Fonts Screens doesn't bundle, left to the system: ${font.system.join(", ")}.`);
   if (missingFonts.length)

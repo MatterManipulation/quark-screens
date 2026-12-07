@@ -20,11 +20,37 @@ export const pictureBlank = "#ffffff";
 /** Neutral starting paints for layers a person adds by hand. */
 export const starterPaint = {
   ground: "#ffffff",
+  ink: "#111111",
+  accent: "#2563eb",
+  accentGlow: "rgba(59,130,246,0.35)",
+  clear: "rgba(0,0,0,0)",
   fill: "rgba(127,127,127,0.12)",
   stroke: "rgba(127,127,127,0.5)",
   colour: "#888888",
   missing: "rgba(127,127,127,0.18)",
+  sheenFill: "linear-gradient(180deg, rgba(255,255,255,0.14) 0%, rgba(255,255,255,0) 100%)",
+  dropShadow: "0 6 16 rgba(0,0,0,0.18)",
+  controlShadow: "0 1px 2px rgba(0,0,0,0.16)",
+  briefText: "rgba(127,127,127,0.78)",
+  font: "Inter, sans-serif",
 } as const;
+
+/** Curated elevation and glow presets for the Effects Shadow menu. */
+export const shadowPresetList = [
+  { id: "preset:subtle", label: "Subtle", value: "0 1 2 0 rgba(0,0,0,0.06)" },
+  {
+    id: "preset:card",
+    label: "Card",
+    value: "0 2 8 -1 rgba(0,0,0,0.08), 0 1 2 0 rgba(0,0,0,0.04)",
+  },
+  {
+    id: "preset:floating",
+    label: "Floating",
+    value: "0 12 32 -4 rgba(0,0,0,0.16), 0 4 8 -2 rgba(0,0,0,0.06)",
+  },
+  { id: "preset:dramatic", label: "Dramatic", value: "0 24 48 -8 rgba(0,0,0,0.28)" },
+  { id: "preset:inset", label: "Inset", value: "inset 0 1 2 0 rgba(0,0,0,0.12)" },
+] as const;
 
 /** The drawn on-screen keyboard: a plain set of keys, light or dark with the mode. */
 export const keyboardPaint = {

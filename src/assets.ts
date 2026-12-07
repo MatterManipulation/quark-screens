@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { Asset } from "./model/types.js";
 import { sanitizeSvgFile } from "./model/vector-safe.js";
+import { sniffWoff2 } from "./woff2.js";
 
 export { maxAssetBytes } from "./model/files.js";
 
@@ -10,6 +11,10 @@ type Sniffed = {
   readonly h: number;
   /** Canonical sanitized bytes when an upload is normalized (SVG). */
   readonly clean?: Uint8Array;
+  readonly family?: string;
+  readonly style?: "normal" | "italic";
+  readonly weight?: string;
+  readonly decompressedBytes?: number;
 };
 
 function png(bytes: Uint8Array): Sniffed | undefined {
@@ -78,13 +83,38 @@ function svg(bytes: Uint8Array): Sniffed | undefined {
   return { type: "image/svg+xml", w: safe.w, h: safe.h, clean: safe.bytes };
 }
 
-/** What a refused upload is told. SVG passes only through the strict AST allowlist sanitizer. */
-export const assetRefusal = "Use PNG, JPEG, WebP, GIF or safe SVG.";
+function woff2(bytes: Uint8Array, fontBudget?: number): Sniffed | undefined {
+  const meta = sniffWoff2(bytes, fontBudget);
+  if (!meta) return;
+  return {
+    type: "font/woff2",
+    w: 0,
+    h: 0,
+    ...(meta.family && { family: meta.family }),
+    style: meta.style,
+    weight: meta.weight,
+    decompressedBytes: meta.decompressedBytes,
+  };
+}
 
-/** A supported picture's type and size (and canonical safe bytes for SVG), or undefined to refuse. */
-export function sniff(bytes: Uint8Array): Sniffed | undefined {
-  const found = png(bytes) ?? jpeg(bytes) ?? webp(bytes) ?? gif(bytes) ?? svg(bytes);
-  if (!found || found.w < 1 || found.h < 1 || found.w > 16384 || found.h > 16384) return;
+/** What a refused upload is told. SVG passes only through the strict AST allowlist sanitizer. */
+export const assetRefusal = "Use PNG, JPEG, WebP, GIF, safe SVG or a WOFF2 font.";
+
+/** A supported asset's type and metadata (and canonical safe bytes for SVG), or undefined to refuse. */
+export function sniff(
+  bytes: Uint8Array,
+  options?: { readonly maxFontDecodedBytes?: number },
+): Sniffed | undefined {
+  const found =
+    png(bytes) ??
+    jpeg(bytes) ??
+    webp(bytes) ??
+    gif(bytes) ??
+    svg(bytes) ??
+    woff2(bytes, options?.maxFontDecodedBytes);
+  if (!found) return;
+  if (found.type === "font/woff2") return found;
+  if (found.w < 1 || found.h < 1 || found.w > 16384 || found.h > 16384) return;
   return found;
 }
 

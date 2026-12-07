@@ -27,7 +27,7 @@ describe("pictures", () => {
   });
 
   test("the refusal names the formats to use", () => {
-    expect(assetRefusal).toBe("Use PNG, JPEG, WebP, GIF or safe SVG.");
+    expect(assetRefusal).toBe("Use PNG, JPEG, WebP, GIF, safe SVG or a WOFF2 font.");
   });
 });
 

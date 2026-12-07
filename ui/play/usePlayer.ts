@@ -24,7 +24,7 @@ export type Player = {
   readonly direction: "forward" | "back";
   /** Whether a timer at this step is counting down now. */
   readonly counting: boolean;
-  readonly press: (layer: string) => void;
+  readonly press: (layer: string, label?: string) => void;
   readonly event: (name: string) => void;
   readonly follow: (link: Link) => void;
   /** Take the soonest timer at once (auto-play off). */
@@ -138,9 +138,9 @@ export function usePlayer(
       now,
       direction,
       counting,
-      press: (layer) =>
+      press: (layer, label) =>
         move(
-          (f, s) => press(f, s, layer, picked),
+          (f, s) => press(f, s, layer, picked, label),
           () => ({ press: layer }),
         ),
       event: (name) =>

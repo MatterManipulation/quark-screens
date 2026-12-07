@@ -46,6 +46,7 @@
   position: relative;
   flex-shrink: 0;
   margin: auto;
+  overflow: hidden;
   box-shadow:
     0 0 0 1px var(--matter-glass-edge),
     var(--matter-shadow-small);
@@ -55,24 +56,139 @@
   top: 0;
   left: 0;
   transform-origin: 0 0;
-  animation: screens-player-in var(--matter-motion-move) var(--matter-ease-move) both;
 }
 .screens-player-art:focus {
   outline: none;
 }
-.screens-player-art[data-dir="back"] {
-  animation-name: screens-player-back;
+.screens-player-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: color-mix(in srgb, var(--matter-scrim, currentColor) 42%, transparent);
+  pointer-events: none;
+  animation: screens-fade-in 180ms ease-out both;
 }
-@keyframes screens-player-in {
+.screens-player-incoming {
+  z-index: 2;
+}
+.screens-player-outgoing {
+  z-index: 0;
+  pointer-events: none;
+}
+/* Forward transitions */
+.screens-player-incoming[data-transition="fade"] {
+  animation: screens-fade-in 180ms ease-out both;
+}
+.screens-player-incoming[data-transition="push"][data-dir="forward"] {
+  animation: screens-push-in 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.screens-player-outgoing[data-transition="push"][data-dir="forward"] {
+  animation: screens-push-out 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.screens-player-incoming[data-transition="sheet"][data-dir="forward"]:not([data-overlay-only]) {
+  animation: screens-sheet-in 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.screens-player-incoming[data-transition="modal"][data-dir="forward"]:not([data-overlay-only]),
+.screens-player-incoming[data-transition="pop"][data-dir="forward"]:not([data-overlay-only]) {
+  animation: screens-modal-in 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+/* Back (reverse) transitions: outgoing layer animates away on top while incoming rests underneath */
+.screens-player-incoming[data-transition="push"][data-dir="back"] {
+  z-index: 1;
+  animation: screens-push-back-in 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.screens-player-outgoing[data-transition="push"][data-dir="back"] {
+  z-index: 3;
+  animation: screens-push-back-out 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.screens-player-outgoing[data-transition="sheet"][data-dir="back"]:not([data-overlay-only]) {
+  z-index: 3;
+  animation: screens-sheet-out 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.screens-player-outgoing[data-transition="sheet"][data-dir="back"][data-overlay-only],
+.screens-player-outgoing[data-transition="modal"][data-dir="back"][data-overlay-only],
+.screens-player-outgoing[data-transition="pop"][data-dir="back"][data-overlay-only] {
+  z-index: 3;
+}
+.screens-player-outgoing[data-transition="modal"][data-dir="back"]:not([data-overlay-only]),
+.screens-player-outgoing[data-transition="pop"][data-dir="back"]:not([data-overlay-only]) {
+  z-index: 3;
+  animation: screens-modal-out 180ms ease-in both;
+}
+
+@keyframes screens-fade-in {
   from {
     opacity: 0;
-    translate: 12px 0;
   }
 }
-@keyframes screens-player-back {
+@keyframes screens-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes screens-push-in {
+  from {
+    translate: 100% 0;
+  }
+}
+@keyframes screens-push-out {
+  to {
+    translate: -24% 0;
+    opacity: 0.72;
+  }
+}
+@keyframes screens-push-back-in {
+  from {
+    translate: -24% 0;
+    opacity: 0.78;
+  }
+}
+@keyframes screens-push-back-out {
+  to {
+    translate: 100% 0;
+  }
+}
+@keyframes screens-sheet-in {
+  from {
+    translate: 0 100%;
+  }
+}
+@keyframes screens-sheet-out {
+  to {
+    translate: 0 100%;
+  }
+}
+@keyframes screens-modal-in {
   from {
     opacity: 0;
-    translate: -12px 0;
+    scale: 0.94;
+  }
+}
+@keyframes screens-modal-out {
+  to {
+    opacity: 0;
+    scale: 0.94;
+  }
+}
+
+/* Tactile press feedback on non-root interactive controls */
+.screens-player-art [data-pressable]:not([data-root]) {
+  transition:
+    outline-color var(--matter-motion-quick) var(--matter-ease-out),
+    transform 80ms ease-out;
+}
+.screens-player-art [data-pressable]:not([data-root]):active {
+  transform: scale(0.975);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .screens-player-art.screens-player-incoming[data-transition][data-dir],
+  .screens-player-art.screens-player-outgoing[data-transition][data-dir],
+  .screens-player-backdrop {
+    animation: none;
+  }
+  .screens-player-art [data-pressable]:not([data-root]):active {
+    transform: none;
   }
 }
 
@@ -265,5 +381,54 @@
 @media (max-height: 500px) {
   .screens-player[data-variant="window"] .screens-player-room {
     padding: 8px 16px 4px;
+  }
+}
+
+/* Same-screen overlay transitions: animate only [data-overlay] so base content stays steady. */
+.screens-player-incoming[data-transition="sheet"][data-dir="forward"][data-overlay-only]
+  [data-overlay],
+.screens-player-incoming[data-transition="modal"][data-dir="forward"][data-overlay-only]
+  [data-overlay],
+.screens-player-incoming[data-transition="pop"][data-dir="forward"][data-overlay-only]
+  [data-overlay] {
+  animation: screens-fade-in 180ms ease-out both;
+}
+.screens-player-incoming[data-transition="sheet"][data-dir="forward"][data-overlay-only]
+  [data-overlay]
+  > * {
+  animation: screens-sheet-in 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.screens-player-incoming[data-transition="modal"][data-dir="forward"][data-overlay-only]
+  [data-overlay]
+  > *,
+.screens-player-incoming[data-transition="pop"][data-dir="forward"][data-overlay-only]
+  [data-overlay]
+  > * {
+  animation: screens-modal-in 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.screens-player-outgoing[data-transition="sheet"][data-dir="back"][data-overlay-only]
+  [data-overlay],
+.screens-player-outgoing[data-transition="modal"][data-dir="back"][data-overlay-only]
+  [data-overlay],
+.screens-player-outgoing[data-transition="pop"][data-dir="back"][data-overlay-only] [data-overlay] {
+  animation: screens-fade-out 180ms ease-in both;
+}
+.screens-player-outgoing[data-transition="sheet"][data-dir="back"][data-overlay-only]
+  [data-overlay]
+  > * {
+  animation: screens-sheet-out 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.screens-player-outgoing[data-transition="modal"][data-dir="back"][data-overlay-only]
+  [data-overlay]
+  > *,
+.screens-player-outgoing[data-transition="pop"][data-dir="back"][data-overlay-only]
+  [data-overlay]
+  > * {
+  animation: screens-modal-out 180ms ease-in both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .screens-player-art[data-overlay-only] [data-overlay],
+  .screens-player-art[data-overlay-only] [data-overlay] > * {
+    animation: none;
   }
 }

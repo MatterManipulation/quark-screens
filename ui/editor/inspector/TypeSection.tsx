@@ -4,7 +4,7 @@ import { MenuField } from "@matter/ui";
 import { tokenValue } from "../../../src/model/tokens.js";
 import type { Typography } from "../../../src/model/types.js";
 import { tokenPath } from "../../../src/model/validate.js";
-import { fontFamilies } from "../../art/fonts.js";
+import { customFontFamily, fontFamilies } from "../../art/fonts.js";
 import { ColorField } from "./ColorField.js";
 import { NumberField } from "./NumberField.js";
 import { GlyphButton, GlyphChoice, Row, Section } from "./parts.js";
@@ -41,6 +41,13 @@ export function TypeSection({ t: own }: { t: Target }) {
   const weight = t.get("weight");
   const styles = typeTokens(t.doc.tokens, t.mode);
   const familyTokens = tokensOfType(t.doc.tokens, "fontFamily");
+  const customFonts = [
+    ...new Set(
+      Object.values(t.doc.assets ?? {})
+        .filter((asset) => asset.type === "font/woff2")
+        .map((asset) => customFontFamily(asset)),
+    ),
+  ];
   const familyPath = tokenPath(family);
   const familyValue = isMixed(family)
     ? "mixed"
@@ -93,6 +100,12 @@ export function TypeSection({ t: own }: { t: Target }) {
               description: String(tokenValue(t.doc.tokens, name, t.mode) ?? ""),
               group: "Tokens",
               face: `"${String(tokenValue(t.doc.tokens, name, t.mode) ?? "")}"`,
+            })),
+            ...customFonts.map((name) => ({
+              value: name,
+              label: name,
+              face: `"${name}"`,
+              group: "Project fonts",
             })),
             ...fontFamilies.map((name) => ({
               value: name,

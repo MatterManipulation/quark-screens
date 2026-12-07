@@ -4,7 +4,7 @@
 import "./links.css";
 import { MenuField, TextField } from "@matter/ui";
 import { useId, useState } from "react";
-import type { DesignFile, Link, Screen, Trigger } from "../../../src/model/types.js";
+import type { DesignFile, Link, Screen, Transition, Trigger } from "../../../src/model/types.js";
 import { Glyph } from "../glyph.js";
 import {
   addLinkOps,
@@ -202,6 +202,31 @@ function LinkItem({
               onChange={(next) => onChange({ to: destinationOf(next) }, "Change link destination")}
             />
           </Row>
+          {link.to !== null && link.to !== "back" && (
+            <Row label="Motion">
+              <MenuField
+                size="sm"
+                label="Transition"
+                className="screens-insp-menu"
+                value={link.transition ?? ""}
+                options={[
+                  { value: "", label: "Auto" },
+                  { value: "push", label: "Push" },
+                  { value: "fade", label: "Fade" },
+                  { value: "sheet", label: "Sheet" },
+                  { value: "modal", label: "Modal" },
+                  { value: "pop", label: "Pop" },
+                  { value: "instant", label: "Instant" },
+                ]}
+                onChange={(next) =>
+                  onChange(
+                    { transition: next ? (next as Transition) : null },
+                    "Change link transition",
+                  )
+                }
+              />
+            </Row>
+          )}
           {inherited && stateName && (
             <p className="screens-insp-note">
               Set in Default. A new place applies to {stateName} only.

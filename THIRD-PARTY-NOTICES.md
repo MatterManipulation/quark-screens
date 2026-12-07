@@ -14,6 +14,13 @@ Bundled as subset variable WOFF2 files in `assets/fonts/`, each with its licence
 | JetBrains Mono | 2020 The JetBrains Mono Project Authors | https://github.com/JetBrains/JetBrainsMono |
 | Fraunces | 2018 The Fraunces Project Authors | https://github.com/undercasetype/Fraunces |
 | Space Grotesk | 2020 The Space Grotesk Project Authors | https://github.com/floriankarsten/space-grotesk |
+| Instrument Serif | 2022 The Instrument Serif Project Authors | https://github.com/Instrument/instrument-serif |
+| Newsreader | 2020 The Newsreader Project Authors | https://github.com/productiontype/Newsreader |
+| Bricolage Grotesque | 2022 The Bricolage Grotesque Project Authors | https://github.com/ateliertriay/bricolage |
+| Plus Jakarta Sans | 2020 The Plus Jakarta Sans Project Authors | https://github.com/tokotype/PlusJakartaSans |
+| DM Sans | 2014 The DM Sans Project Authors | https://github.com/googlefonts/dm-fonts |
+| Outfit | 2021 The Outfit Project Authors | https://github.com/Outfitio/Outfit-Fonts |
+| Geist Mono | 2024 The Geist Project Authors | https://github.com/vercel/geist-font |
 
 ## Lucide icons (ISC; parts MIT)
 

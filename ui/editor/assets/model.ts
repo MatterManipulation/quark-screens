@@ -1,6 +1,7 @@
-// Project asset metadata and usage counts across layers, states, components, and screen refs.
-import type { Asset, DesignFile } from "../../../src/model/types.js";
+// Project asset metadata and usage counts across layers, states, components, tokens, and refs.
+import type { Asset, DesignFile, Node, Typography } from "../../../src/model/types.js";
 import { findUses } from "../../../src/model/uses.js";
+import { customFontFamily } from "../../art/fonts.js";
 
 export type AssetEntry = {
   readonly id: string;
@@ -21,9 +22,31 @@ export function assetKindLabel(mime: string): string {
       return "WebP";
     case "image/jpeg":
       return "JPEG";
+    case "font/woff2":
+      return "Font";
     default:
       return "PNG";
   }
+}
+
+function countFontUses(doc: DesignFile, family: string): number {
+  let count = 0;
+  for (const token of Object.values(doc.tokens.set)) {
+    const vals = token.modes ? Object.values(token.modes) : [token.value];
+    if (token.type === "fontFamily" && vals.some((v) => v === family)) count += 1;
+    if (
+      token.type === "typography" &&
+      vals.some((v) => typeof v === "object" && v !== null && (v as Typography).family === family)
+    )
+      count += 1;
+  }
+  const visit = (node: Node) => {
+    if (node.family === family) count += 1;
+    for (const child of node.children ?? []) visit(child);
+  };
+  for (const page of doc.pages) for (const screen of page.screens) visit(screen.root);
+  for (const comp of Object.values(doc.components ?? {})) visit(comp.root);
+  return count;
 }
 
 /** Counts layer uses (via the shared reference index) and reference pins for every asset. */
@@ -38,14 +61,20 @@ export function assetCatalog(doc: DesignFile): AssetEntry[] {
   }
 
   return Object.entries(doc.assets ?? {})
-    .map(([id, asset]) => ({
-      id,
-      asset,
-      label: asset.alias ?? asset.name,
-      kind: assetKindLabel(asset.type),
-      uses: findUses(doc, { kind: "picture", key: id }).length,
-      refs: refCounts.get(id) ?? 0,
-    }))
+    .map(([id, asset]) => {
+      const isFont = asset.type === "font/woff2";
+      const label = asset.alias ?? (isFont ? customFontFamily(asset) : asset.name);
+      return {
+        id,
+        asset,
+        label,
+        kind: assetKindLabel(asset.type),
+        uses: isFont
+          ? countFontUses(doc, customFontFamily(asset))
+          : findUses(doc, { kind: "picture", key: id }).length,
+        refs: isFont ? 0 : (refCounts.get(id) ?? 0),
+      };
+    })
     .sort((a, b) => {
       // Art assets used on layers first, then unused art, then reference-only pictures.
       const rank = (e: AssetEntry) => (e.uses > 0 ? 0 : e.refs === 0 ? 1 : 2);

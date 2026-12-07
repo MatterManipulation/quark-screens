@@ -10,9 +10,17 @@ import { assetId, assetRefusal, maxAssetBytes, sniff } from "../assets.js";
 import { plainBytes } from "../export/still.js";
 import { expandHome } from "../export/write.js";
 import { EditRejected } from "../service.js";
+import { maxFontBytes } from "../woff2.js";
 
 /** The most one batch reads from files. */
 export const MAX_BATCH_BYTES = 256 * 1024 * 1024;
+
+const isWoff2Header = (bytes: Uint8Array) =>
+  bytes.length >= 4 &&
+  bytes[0] === 0x77 &&
+  bytes[1] === 0x4f &&
+  bytes[2] === 0x46 &&
+  bytes[3] === 0x32;
 
 /** A picture's bytes named by their content, or the words that refuse it. */
 export function pictureOf(bytes: Buffer):
@@ -22,6 +30,8 @@ export function pictureOf(bytes: Buffer):
       readonly found: NonNullable<ReturnType<typeof sniff>>;
       readonly id: string;
     } {
+  if (isWoff2Header(bytes) && bytes.length > maxFontBytes)
+    return { refused: "Use a WOFF2 font of up to 4 MB." };
   if (!bytes.length || bytes.length > maxAssetBytes)
     return { refused: "Use a picture of up to 8 MB." };
   const found = sniff(bytes);

@@ -21,6 +21,8 @@ export const archiveLimits = {
   fileBytes: 512 * 1024 * 1024,
   /** Everything inside it, unpacked. */
   unpackedBytes: 1024 * 1024 * 1024,
+  /** Aggregate decoded WOFF2 font bytes carried in one archive. */
+  fontDecodedBytes: 32 * 1024 * 1024,
   entries: 20_000,
   versions: 5_000,
   notes: 10_000,
@@ -86,6 +88,7 @@ export const extensionOf: Readonly<Record<Asset["type"], string>> = {
   "image/webp": "webp",
   "image/gif": "gif",
   "image/svg+xml": "svg",
+  "font/woff2": "woff2",
 };
 
 export const sha256 = (bytes: Uint8Array | string): string =>

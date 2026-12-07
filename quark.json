@@ -1,7 +1,7 @@
 {
   "id": "screens",
   "title": "Screens",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "kit": "2026.12.06.08",
   "description": "Design any app's screens with your agent: real layout, tokens, states and flows you can play.",
   "guides": [
@@ -38,12 +38,30 @@
     "assets/fonts/fraunces.woff2",
     "assets/fonts/fraunces-italic.woff2",
     "assets/fonts/space-grotesk.woff2",
+    "assets/fonts/instrument-serif.woff2",
+    "assets/fonts/instrument-serif-italic.woff2",
+    "assets/fonts/newsreader.woff2",
+    "assets/fonts/newsreader-italic.woff2",
+    "assets/fonts/bricolage-grotesque.woff2",
+    "assets/fonts/plus-jakarta-sans.woff2",
+    "assets/fonts/plus-jakarta-sans-italic.woff2",
+    "assets/fonts/dm-sans.woff2",
+    "assets/fonts/dm-sans-italic.woff2",
+    "assets/fonts/outfit.woff2",
+    "assets/fonts/geist-mono.woff2",
     "assets/fonts/fraunces-OFL.txt",
     "assets/fonts/instrument-sans-OFL.txt",
     "assets/fonts/inter-OFL.txt",
     "assets/fonts/jetbrains-mono-OFL.txt",
     "assets/fonts/roboto-OFL.txt",
-    "assets/fonts/space-grotesk-OFL.txt"
+    "assets/fonts/space-grotesk-OFL.txt",
+    "assets/fonts/instrument-serif-OFL.txt",
+    "assets/fonts/newsreader-OFL.txt",
+    "assets/fonts/bricolage-grotesque-OFL.txt",
+    "assets/fonts/plus-jakarta-sans-OFL.txt",
+    "assets/fonts/dm-sans-OFL.txt",
+    "assets/fonts/outfit-OFL.txt",
+    "assets/fonts/geist-mono-OFL.txt"
   ],
   "permissions": [
     {

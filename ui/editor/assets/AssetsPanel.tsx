@@ -9,10 +9,11 @@ import type { Op } from "../../../src/model/edit.js";
 import { assetPath, maxAssetBytes } from "../../../src/model/files.js";
 import type { Asset, DesignFile } from "../../../src/model/types.js";
 import { Library } from "../../../src/service.js";
+import { customFontFamily, registerDocFonts } from "../../art/fonts.js";
 import { Glyph } from "../glyph.js";
 import { GlyphButton } from "../inspector/parts.js";
 import type { Pictures } from "../inspector/ReferenceSection.js";
-import { assetExtensions, baseName, toBase64 } from "../inspector/references.js";
+import { baseName, projectAssetExtensions, toBase64 } from "../inspector/references.js";
 import { assetCatalog, filterAssets } from "./model.js";
 
 type Problem = { readonly code?: string; readonly message: string; readonly guidance?: string };
@@ -69,7 +70,7 @@ export function useAssetUpload(
         try {
           const path = await pic.client.pickFile({
             title: "Add project asset",
-            extensions: [...assetExtensions],
+            extensions: [...projectAssetExtensions],
           });
           if (!path || stale()) return;
           const answer = await fetch(pic.client.fileUrl(path));
@@ -128,6 +129,14 @@ export function AssetsPanel({
     if (entries.length === 0 && query) setQuery("");
   }, [entries.length, query]);
 
+  useEffect(() => {
+    if (!pictures) return;
+    void registerDocFonts(doc, (id) => {
+      const asset = doc.assets?.[id];
+      return asset ? pictures.client.fileUrl(assetPath(pictures.dir, id, asset.type)) : undefined;
+    });
+  }, [doc, pictures]);
+
   const showSearch = entries.length >= SEARCH_FROM || query.length > 0;
   const shown = useMemo(
     () => (showSearch ? filterAssets(entries, query) : entries),
@@ -159,7 +168,7 @@ export function AssetsPanel({
         </button>
         {pictures && upload && (
           <GlyphButton
-            label="Upload picture or SVG"
+            label="Upload picture or font"
             glyph="upload"
             busy={upload.sending}
             onPress={() => upload.upload(() => setOpen(true))}
@@ -184,31 +193,55 @@ export function AssetsPanel({
           {shown.length === 0 ? (
             <p className="screens-assets-empty">
               {entries.length === 0
-                ? "No assets yet. Upload PNG, JPEG, WebP, GIF or SVG."
+                ? "No assets yet. Upload PNG, JPEG, WebP, GIF, SVG or WOFF2 font."
                 : "No assets match that filter."}
             </p>
           ) : (
             <ul className="screens-assets-grid">
               {shown.map((entry) => {
+                const isFont = entry.asset.type === "font/woff2";
+                const family = isFont ? customFontFamily(entry.asset) : undefined;
                 const url = pictures
                   ? pictures.client.fileUrl(assetPath(pictures.dir, entry.id, entry.asset.type))
                   : undefined;
-                const usage =
-                  entry.uses > 0
+                const usage = isFont
+                  ? entry.uses > 0
+                    ? `${entry.uses} ${entry.uses === 1 ? "use" : "uses"}`
+                    : "Unused"
+                  : entry.uses > 0
                     ? `${entry.uses} ${entry.uses === 1 ? "layer" : "layers"}`
                     : entry.refs > 0
                       ? "Reference"
                       : "Unused";
+                const sizeLabel = isFont
+                  ? entry.asset.style === "italic"
+                    ? `${entry.asset.weight ?? "400"} italic`
+                    : (entry.asset.weight ?? "400")
+                  : `${entry.asset.w}×${entry.asset.h}`;
                 return (
                   <li key={entry.id}>
                     <button
                       type="button"
                       className="screens-asset-card"
-                      title={`${entry.label} · ${entry.kind} ${entry.asset.w}×${entry.asset.h} · ${usage}`}
+                      title={`${entry.label} · ${entry.kind} ${sizeLabel} · ${usage}`}
                       onClick={() => openFile(entry.id, entry.asset.type)}
                     >
-                      <span className="screens-asset-thumb" aria-hidden="true">
-                        {url ? (
+                      <span
+                        className="screens-asset-thumb"
+                        data-font={isFont || undefined}
+                        aria-hidden="true"
+                      >
+                        {isFont ? (
+                          <span
+                            className="screens-asset-font"
+                            style={{
+                              fontFamily: `"${family}"`,
+                              fontStyle: entry.asset.style ?? "normal",
+                            }}
+                          >
+                            Aa
+                          </span>
+                        ) : url ? (
                           <img src={url} alt="" draggable={false} />
                         ) : (
                           <Glyph name="image" size={16} />
@@ -216,7 +249,7 @@ export function AssetsPanel({
                       </span>
                       <span className="screens-asset-name">{entry.label}</span>
                       <span className="screens-asset-meta">
-                        {entry.kind} · {entry.asset.w}×{entry.asset.h} · {usage}
+                        {entry.kind} · {sizeLabel} · {usage}
                       </span>
                     </button>
                   </li>

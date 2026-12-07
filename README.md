@@ -2,14 +2,14 @@
 
 Design an app's screens with your agent, in any visual style, play them, review them and hand them over as code.
 
-Ask your agent for a flow ("the sign-in for my plant-watering app, light and dark") or point it at a picture to match. It writes real layout — flexbox, CSS Grid, inline safe vectors, bundled fonts, light/dark tokens and subtle motion. You see every screen on one board, change anything by hand, and press **Try it** to use the flow as a person would: buttons lead on, timed steps move by themselves, and a step waiting for something outside shows how to go on.
+Ask your agent for a flow ("the sign-in for my plant-watering app, light and dark") or point it at a picture to match. It writes real layout — flexbox, CSS Grid, stacked fills and gradients, procedural grain, inline safe vectors, editable charts, bundled and custom WOFF2 fonts, light/dark tokens and subtle motion. You see every screen on one board, change anything by hand, and press **Try it** to use the flow as a person would: animated transitions (fade, push, sheet, modal, pop), live toggles/sliders/segmented controls, timed steps and external events.
 
 ![The board: every screen of a plant-watering app side by side, with the inspector on the right](screenshots/board.png)
 
 ## What you can do
 
 - **Work together on one file.** Pages of screens, each with its states (empty, loading, failed) kept as small differences, and screens that adapt across breakpoints. Routine agent edits land directly on the board (with **Undo** while open and automatic **Versions** always); when an agent offers multiple directions (`option`), declares a `boundary`, or edits a layer you changed concurrently, **Compare** shows now and proposed side by side so you can keep all of it, tick individual parts, or choose between clashing values.
-- **Edit by hand.** Click a layer to drag, resize, rotate, nudge with arrow keys, double-click words to type in place, or style runs with Ctrl+B / Ctrl+I. Copy, paste, duplicate, reparent layers in the sidebar, and move screens between pages. The inspector covers layout, grid, size, fills, strokes, corners, effects, motion and type; with nothing selected, the right panel shows the file's **Brief**, **Assets** grid (upload and browse PNG, JPEG, WebP, GIF and SVG), and **Tokens**. **Inspect** shows distances, token chains and copyable CSS.
+- **Edit by hand.** Start from eight curated design directions (`neutral`, `editorial`, `botanical`, `technical`, `glass`, `minimal`, `matter`, `android`) and tune Palette, Font pairing, Corners and Density live in one undoable step. Click any layer to drag, resize, rotate, nudge with arrow keys, double-click words to type in place, or style runs with Ctrl+B / Ctrl+I. The inspector covers layout, grid, size, multi-layer fills and visual gradients, strokes, corners, shadow presets, drop shadows, glass blur/saturation, grain, blend modes, charts, controls, motion and type; with nothing selected, the right panel shows **Style** dials, **Brief**, **Assets** grid (upload PNG, JPEG, WebP, GIF, SVG and custom WOFF2 fonts), and **Tokens**. **Inspect** shows distances, token chains and copyable CSS.
 - **Build a system.** Reusable components with slots, variants, text/icon/toggle props and overrides; per-mode pictures and shadows; sample data for repeating lists (none, one, many, long); and custom checks ("the Retry button is visible when the load failed") that **Try it** runs.
 - **Match a reference.** Pin a picture to a screen and state; the agent's `look` sets the design beside it, measures per-layer offsets and colours, distinguishes layout/colour defects from font rasterization differences, and flags contrast or clipping issues.
 - **Review anywhere.** Leave a note on a layer, a region or a played step — on the board, in the chat card, or on your phone from a shared review. Your agent reads the notes, replies, and resolves them.
@@ -27,7 +27,7 @@ Screens gives an agent fourteen tools: `list`, `create`, `outline`, `read`, `kit
 
 ## What's inside
 
-- Fonts: Instrument Sans, Inter, Roboto, JetBrains Mono, Fraunces and Space Grotesk (SIL Open Font License 1.1).
+- Fonts: Instrument Sans, Instrument Serif, Inter, DM Sans, Plus Jakarta Sans, Newsreader, Outfit, Bricolage Grotesque, Roboto, Geist Mono, JetBrains Mono, Fraunces and Space Grotesk (SIL Open Font License 1.1).
 - Icons: Lucide (ISC / Feather MIT) and Matter's own glyphs (MIT).
 - Archives: fflate (MIT).
 - Token files for web, Android and iOS: Style Dictionary (Apache-2.0).

@@ -13,7 +13,7 @@ import { Capture } from "../../src/service.js";
 import { Art } from "./Art.js";
 import { layerBoxes } from "./boxes.js";
 import { compare, setFileUrl } from "./compare.js";
-import { registerFonts } from "./fonts.js";
+import { registerDocFonts, registerFonts } from "./fonts.js";
 import { measure } from "./measure.js";
 import { dataUrl, freeze, rasterize, settlePictures } from "./raster.js";
 import { applyScrolls } from "./scroll.js";
@@ -47,11 +47,13 @@ function caseLabel(file: DesignFile, item: PictureCase) {
 async function draw(
   job: Job,
   surfaces: HTMLElement[],
+  assetUrl: (id: string) => string | undefined,
 ): Promise<{ png: string; report: PictureReport }> {
+  const file = job.file as DesignFile;
   await registerFonts();
+  await registerDocFonts(file, assetUrl);
   await document.fonts.ready;
   await settlePictures(surfaces);
-  const file = job.file as DesignFile;
   // Fonts and pictures are in: a frame shown scrolled to its end ends where they end it.
   for (const surface of surfaces) applyScrolls(surface);
   const frames = await Promise.all(
@@ -73,7 +75,7 @@ async function draw(
       // Our layers' boxes: each is looked for in the reference (the whole screen, even when
       // the picture is cropped to one layer).
       const boxes = item.ref ? layerBoxes(surface) : undefined;
-      const frozen = await freeze(surface);
+      const frozen = await freeze(surface, { file, assetUrl });
       return { item, rect, problems, crop, frozen, boxes };
     }),
   );
@@ -203,12 +205,16 @@ function Drawing({ job, fileUrl }: { job: Job; fileUrl: (path: string) => string
   const holder = useRef<HTMLDivElement>(null);
   const { run } = useCall(Capture.done);
   const file = job.file as DesignFile;
+  const assetUrl = useMemo(
+    () => assetUrlIn(file, job.assets, fileUrl),
+    [file, job.assets, fileUrl],
+  );
   useLayoutEffect(() => {
     let live = true;
     const surfaces = [
       ...(holder.current?.querySelectorAll<HTMLElement>(":scope > .screens-art") ?? []),
     ];
-    draw(job, surfaces).then(
+    draw(job, surfaces, assetUrl).then(
       ({ png, report }) => live && void run({ id: job.id, png, report: report as never }),
       (error: unknown) =>
         live &&
@@ -220,8 +226,7 @@ function Drawing({ job, fileUrl }: { job: Job; fileUrl: (path: string) => string
     return () => {
       live = false;
     };
-  }, [job, run]);
-  const assetUrl = assetUrlIn(file, job.assets, fileUrl);
+  }, [job, run, assetUrl]);
   // Laid out at exactly 1×, whatever Matter's zoom, density or screen: the picture lays the
   // frozen copy out again at 1×, so a layout made at another zoom wraps words differently.
   const zoom = cancelZoom(window.devicePixelRatio);

@@ -307,7 +307,7 @@ const kindNotes: Record<FieldSpec["kind"], string> = {
   margin: "like pad; negative pulls into the neighbours' room",
   radius: "px | [tl,tr,br,bl]",
   color: "#hex|rgb()|{color}",
-  paint: "colour | gradient | {color}",
+  paint: "colour | gradient | {color} | up to 4 stacked [top, …, bottom]",
   shadow: '"x y blur spread colour, …" (colour may be {color.x}, per mode) | {shadow}',
   font: "{typography token}",
   family: "font name | {fontFamily}",
@@ -322,11 +322,21 @@ const kindNotes: Record<FieldSpec["kind"], string> = {
     'true|false|px|"end": the frame scrolls; px or "end" shows it scrolled that far (a state of a long page)',
   at: '{"desk":{"dir":"row"}}: fields from a breakpoint up',
   runs: 'words in more than one style: ["plain words",{"text":"bold","weight":600},{"text":".pptx","family":"JetBrains Mono","chip":"{color.raised}"}]; style keys weight, family, size, fill (the words\' colour), italic, chip (a ground with a radius); joined they are text, so give runs alone and text follows (up to 200)',
+  series:
+    '1–60 numbers [12,24,18] or 1–6 named series [{"name":"In","values":[12,24],"color":"{color.accent}"}]',
+  labels: 'short text labels ["Mon","Tue","Wed"] (up to 60)',
 };
 
 /** Fields whose effect their kind doesn't say. */
 const fieldNotes: Readonly<Record<string, string>> = {
   blur: "px or {token}; backdrop blur (frosted glass behind a translucent fill)",
+  saturate: "0–3; backdrop saturation multiplier (e.g. 1.8 for vibrant glass, composes with blur)",
+  bright: "0–2; backdrop brightness multiplier (composes with blur)",
+  grain: "0–1; subtle procedural film-grain overlay (0.04–0.12 for tactile cards)",
+  blend: "normal|multiply|screen|overlay|soft-light|darken|lighten; CSS mix-blend-mode",
+  scrim:
+    "colour | gradient | {color}; backdrop behind an overlay frame or readability scrim over an image",
+  prompt: "short image brief for an unfilled picture slot (shown until src is supplied)",
   motion:
     "none|spin|pulse|float|shimmer; gentle CSS keyframe loop (paused in look/stills and reduced motion)",
   cols: "1–12 equal grid columns (sets CSS Grid with gap)",
@@ -403,7 +413,7 @@ const opsAnswer = {
     state:
       '{"op":"state","screen":"pair","id":"failed","name":"Failed","from"?:"other-state","ends"?:true,"keyboard"?:true|"field-id","under"?:{"screen","state"?}|null}',
     remove_state: '{"op":"remove_state","screen":"pair","id":"failed"}',
-    link: '{"op":"link","from":{"screen":"pair","state"?,"layer"?:"scan"},"on"?:"press"|"after"|"event","after"?:ms,"event"?:"Code read","label"?,"kind"?:"success"|"failure"|"choice","to":{"screen":"scanner","state"?}|"back"|null} — null finishes',
+    link: '{"op":"link","from":{"screen":"pair","state"?,"layer"?:"scan"},"on"?:"press"|"after"|"event","after"?:ms,"event"?:"Code read","label"?,"kind"?:"success"|"failure"|"choice","transition"?:"instant"|"fade"|"push"|"sheet"|"modal"|"pop","to":{"screen":"scanner","state"?}|"back"|null} — null finishes',
     unlink: '{"op":"unlink","from":{"screen":"pair","layer"?:"scan"},"on"?,"event"?,"label"?}',
     tokens:
       '{"op":"tokens","modes"?:["light","dark"],"set":{"color.text":{"type":"color","modes":{"light":"#000","dark":"#c0caf5"}},"space.4":{"type":"dimension","value":16},"old.name":null}} — types: color, dimension, number, fontFamily, fontWeight, typography {family,size,weight,leading,tracking}, shadow "x y blur spread colour, …"',
@@ -724,7 +734,7 @@ export function kitAnswer(topic?: string, query?: string) {
             starters: Object.fromEntries(
               starterNames.map((name) => [
                 name,
-                `${starters[name].label}: ${Object.keys(starters[name].tokens.set).length} tokens, light and dark`,
+                `${starters[name].label} (${starters[name].tagline}): ${Object.keys(starters[name].tokens.set).length} tokens, light and dark`,
               ]),
             ),
           };

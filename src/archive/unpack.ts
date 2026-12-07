@@ -33,6 +33,7 @@ const types: readonly Asset["type"][] = [
   "image/webp",
   "image/gif",
   "image/svg+xml",
+  "font/woff2",
 ];
 const kinds: readonly VersionRow["kind"][] = ["create", "person", "agent", "keep", "restore"];
 
@@ -102,6 +103,7 @@ function assetsOf(
   entries: Record<string, Uint8Array>,
 ): Map<string, BundleAsset> | string {
   const out = new Map<string, BundleAsset>();
+  let remainingFontDecoded = archiveLimits.fontDecodedBytes;
   for (const item of manifest.assets as readonly unknown[]) {
     if (!record(item) || typeof item.id !== "string" || !assetIdPattern.test(item.id))
       return DAMAGED;
@@ -110,8 +112,17 @@ function assetsOf(
     const bytes = entries[assetPathIn(item.id, type)];
     if (!bytes) return "A picture it lists is missing.";
     if (sha256(bytes) !== item.sha256) return "A picture in it is damaged.";
-    const found = sniff(bytes);
-    if (found?.type !== type) return "A picture in it isn't the kind it says.";
+    if (type === "font/woff2" && remainingFontDecoded <= 0)
+      return "This file holds more font data than Screens opens at once.";
+    const found = sniff(
+      bytes,
+      type === "font/woff2" ? { maxFontDecodedBytes: remainingFontDecoded } : undefined,
+    );
+    if (found?.type !== type)
+      return type === "font/woff2"
+        ? "A font in it isn't valid or exceeds Screens' font size limit."
+        : "A picture in it isn't the kind it says.";
+    if (type === "font/woff2") remainingFontDecoded -= found.decompressedBytes ?? 0;
     if (found.clean && sha256(found.clean) !== sha256(bytes))
       return "A picture in it isn't a safe canonical SVG.";
     // A picture's ID is its content's hash everywhere Screens keeps one: an ID that names
@@ -122,9 +133,12 @@ function assetsOf(
   return out;
 }
 
-/** The first picture a design names that the archive doesn't carry. */
+/** The first asset a design names that the archive doesn't carry or whose type disagrees. */
 const missingPicture = (doc: DesignFile, assets: ReadonlyMap<string, BundleAsset>) =>
-  Object.entries(doc.assets ?? {}).find(([id]) => !assets.has(id))?.[1];
+  Object.entries(doc.assets ?? {}).find(([id, meta]) => {
+    const carried = assets.get(id);
+    return !carried || carried.type !== meta.type;
+  })?.[1];
 
 function versionOf(value: unknown, rev: number): BundleVersion | undefined {
   if (!record(value) || value.rev !== rev || !whole(value.at) || typeof value.note !== "string")

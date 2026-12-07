@@ -39,15 +39,25 @@ export function linksAt(file: DesignFile, step: Step, view: LinkView = {}): Link
   const state = step.state && step.state !== "default" ? step.state : undefined;
   const all = (file.links ?? []).filter((link) => link.from.screen === step.screen);
   const own = all.filter((link) => (link.from.state ?? undefined) === state && state !== undefined);
-  const trigger = (link: Link) =>
+  const baseAll = all.filter((link) => link.from.state === undefined);
+  const baseTrigger = (link: Link) =>
     `${link.from.layer ?? ""}|${link.on ?? "press"}|${link.event ?? ""}`;
-  const overridden = new Set(own.map(trigger));
-  const base = all.filter(
-    (link) => link.from.state === undefined && !overridden.has(trigger(link)),
-  );
+  // Multi-choice layers (e.g. segmented tabs with distinct labels per option) override per label;
+  // single-link layers override the whole trigger so a state's "Save" cleanly replaces Default's "Continue".
+  const baseCounts = new Map<string, number>();
+  for (const link of baseAll) {
+    const k = baseTrigger(link);
+    baseCounts.set(k, (baseCounts.get(k) ?? 0) + 1);
+  }
+  const keyOf = (link: Link) => {
+    const k = baseTrigger(link);
+    return (baseCounts.get(k) ?? 0) > 1 && link.label !== undefined ? `${k}|${link.label}` : k;
+  };
+  const overridden = new Set(own.map(keyOf));
+  const base = baseAll.filter((link) => !overridden.has(keyOf(link)));
   const tree =
     view.tree ?? shownAt(file, screen, { state, width: view.width, choice: view.choice });
-  return [...base, ...own].filter(
+  return [...own, ...base].filter(
     (link) =>
       link.from.layer === undefined ||
       ((link.on ?? "press") === "press" ? visible(tree, link.from.layer) : true),

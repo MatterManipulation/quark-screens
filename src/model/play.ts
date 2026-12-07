@@ -2,7 +2,15 @@
 // Pure: the player's window and the in-chat card both drive this state machine.
 import { allScreens, screenById } from "./edit.js";
 import { endsAt, linksAt, type Step, startOf, stepKey } from "./routes.js";
-import type { DesignFile, Link, Screen } from "./types.js";
+import { stateTree } from "./states.js";
+import type { DesignFile, Link, Node, Screen, Transition } from "./types.js";
+import { underOf } from "./under.js";
+
+export type PlayTransition = {
+  readonly kind: Transition;
+  readonly dir: "forward" | "back";
+  readonly from: Step;
+};
 
 export type PlayState = {
   /** Where playing began; Restart goes back here. */
@@ -10,7 +18,11 @@ export type PlayState = {
   readonly step: Step;
   /** The steps before this one, the latest last. */
   readonly history: readonly Step[];
-  /** What the person typed, by the name a field remembers it as. */
+  /** Parallel stack of transitions taken to reach each step, for exact reverse on Back. */
+  readonly via?: readonly Transition[];
+  /** The motion that brought us to `step`, for dual-layer staging in Player. */
+  readonly transition?: PlayTransition;
+  /** What the person typed or toggled, by the name a control remembers it as. */
   readonly values: Readonly<Record<string, string>>;
   /** A link to `null` was followed: the journey is over. */
   readonly finished: boolean;
@@ -100,14 +112,62 @@ function usable(file: DesignFile, state: PlayState, picked?: number): Link[] {
   );
 }
 
+export function findOverlayInfo(
+  node: Node,
+): { readonly kind: string; readonly scrim: boolean } | undefined {
+  if (node.hidden === true) return undefined;
+  if (typeof node.overlay === "string")
+    return { kind: node.overlay, scrim: node.scrim !== undefined };
+  for (const child of node.children ?? []) {
+    const found = findOverlayInfo(child);
+    if (found) return found;
+  }
+  return undefined;
+}
+
+function findOverlayKind(node: Node): string | undefined {
+  return findOverlayInfo(node)?.kind;
+}
+
+/** Smart transition default when a link omits `transition`. */
+export function resolveTransition(
+  file: DesignFile,
+  from: Step,
+  to: Step,
+  explicit?: Transition,
+): Transition {
+  if (explicit) return explicit;
+  const target = screenById(file, to.screen);
+  if (target) {
+    const under = underOf(target, to.state);
+    const toOverlay = findOverlayKind(stateTree(target, to.state));
+    if (under && under.screen === from.screen) {
+      return toOverlay === "center" ? "modal" : "sheet";
+    }
+    if (from.screen === to.screen) {
+      const fromOverlay = findOverlayKind(stateTree(target, from.state));
+      if (toOverlay && !fromOverlay) {
+        if (toOverlay === "bottom") return "sheet";
+        if (toOverlay === "center") return "modal";
+      }
+      return "fade";
+    }
+  }
+  return from.screen === to.screen ? "fade" : "push";
+}
+
 export function follow(file: DesignFile, state: PlayState, link: Link): PlayState {
   if (state.finished || !leads(file, state, link)) return state;
   if (link.to === null) return { ...state, finished: true };
   if (link.to === "back") return back(state);
+  const next = plain(link.to);
+  const kind = resolveTransition(file, state.step, next, link.transition);
   return {
     ...state,
-    step: plain(link.to),
+    step: next,
     history: [...state.history, state.step],
+    via: [...(state.via ?? []), kind],
+    transition: { kind, dir: "forward", from: state.step },
     visit: state.visit + 1,
   };
 }
@@ -118,10 +178,16 @@ export function press(
   state: PlayState,
   layer: string,
   picked?: number,
+  label?: string,
 ): PlayState {
-  const link = usable(file, state, picked).find(
+  const candidates = usable(file, state, picked).filter(
     (item) => onOf(item) === "press" && item.from.layer === layer,
   );
+  const link =
+    label !== undefined
+      ? (candidates.find((item) => item.label === label) ??
+        candidates.find((item) => item.label === undefined))
+      : candidates[0];
   return link ? follow(file, state, link) : state;
 }
 
@@ -155,10 +221,14 @@ export function back(state: PlayState): PlayState {
   if (state.finished) return { ...state, finished: false, visit: state.visit + 1 };
   const previous = state.history.at(-1);
   if (!previous) return state;
+  const kind: Transition =
+    state.via?.at(-1) ?? (previous.screen === state.step.screen ? "fade" : "push");
   return {
     ...state,
     step: previous,
     history: state.history.slice(0, -1),
+    via: state.via ? state.via.slice(0, -1) : [],
+    transition: { kind, dir: "back", from: state.step },
     finished: false,
     visit: state.visit + 1,
   };
@@ -169,6 +239,7 @@ export function restart(state: PlayState): PlayState {
     start: state.start,
     step: state.start,
     history: [],
+    via: [],
     values: {},
     finished: false,
     visit: state.visit + 1,
@@ -183,6 +254,8 @@ export function goTo(file: DesignFile, state: PlayState, screen: string, at?: st
     ...state,
     step,
     history: [...state.history, state.step],
+    via: [...(state.via ?? []), "fade"],
+    transition: { kind: "fade", dir: "forward", from: state.step },
     finished: false,
     visit: state.visit + 1,
   };

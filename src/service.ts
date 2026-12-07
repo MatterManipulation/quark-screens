@@ -68,7 +68,17 @@ const exportPath = Schema.String.check(Schema.isMinCodePoints(1), Schema.isMaxCo
 const stillScale = Schema.Literals([1, 2]);
 const stillFormat = Schema.Literals(["png", "webp"]);
 
-export const starterChoice = Schema.Literals(["neutral", "matter", "android", "empty"]);
+export const starterChoice = Schema.Literals([
+  "neutral",
+  "editorial",
+  "botanical",
+  "technical",
+  "glass",
+  "minimal",
+  "matter",
+  "android",
+  "empty",
+]);
 
 const FileSummary = Schema.Struct({
   id,
@@ -283,10 +293,14 @@ export const Library = defineService("library", {
         "image/webp",
         "image/gif",
         "image/svg+xml",
+        "font/woff2",
       ]),
       w: Schema.Int,
       h: Schema.Int,
       bytes: Schema.Int,
+      family: optional(Schema.String),
+      style: optional(Schema.Literals(["normal", "italic"])),
+      weight: optional(Schema.String),
     }),
     errors: [AssetRefused, StoreFailed],
   },

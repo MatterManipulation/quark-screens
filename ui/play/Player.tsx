@@ -9,9 +9,11 @@ import {
   useState,
 } from "react";
 import { screenById } from "../../src/model/edit.js";
-import { playWidth } from "../../src/model/play.js";
+import { findOverlayInfo, playWidth } from "../../src/model/play.js";
 import type { Step } from "../../src/model/routes.js";
+import { stateTree } from "../../src/model/states.js";
 import type { DesignFile } from "../../src/model/types.js";
+import { underOf } from "../../src/model/under.js";
 import { extraWidths, widthLabel } from "../../src/model/widths.js";
 import { Art, type Play } from "../art/Art.js";
 import { Glyph } from "../editor/glyph.js";
@@ -139,6 +141,73 @@ export function Player({
     if (to instanceof Node && !event.currentTarget.contains(to)) focused.current = false;
   };
 
+  // Track active outgoing layer during dual-layer transitions (cleared once motion settles).
+  const activeTransition = state?.transition;
+  const reducedMotion =
+    typeof window !== "undefined" &&
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const [settledVisit, setSettledVisit] = useState(-1);
+  const currentVisit = state?.visit ?? -1;
+  useEffect(() => {
+    if (reducedMotion || !activeTransition || activeTransition.kind === "instant") return;
+    const timer = setTimeout(() => setSettledVisit(currentVisit), 280);
+    return () => clearTimeout(timer);
+  }, [activeTransition, currentVisit, reducedMotion]);
+  const animating =
+    !reducedMotion &&
+    Boolean(activeTransition) &&
+    activeTransition?.kind !== "instant" &&
+    settledVisit !== currentVisit;
+  const isOverlayKind =
+    activeTransition?.kind === "sheet" ||
+    activeTransition?.kind === "modal" ||
+    activeTransition?.kind === "pop";
+  const targetTree = screen ? stateTree(screen, state?.step.state) : undefined;
+  const overlayInfo = targetTree ? findOverlayInfo(targetTree) : undefined;
+  const targetUnder = screen ? underOf(screen, state?.step.state) : undefined;
+  const targetIsOverlay = Boolean(
+    activeTransition &&
+      (targetUnder?.screen === activeTransition.from.screen ||
+        (overlayInfo && targetTree?.fill === undefined)),
+  );
+  // Same-screen overlay state (root has fill): animate only [data-overlay] so base content stays steady.
+  const incomingOverlayOnly = Boolean(
+    isOverlayKind &&
+      activeTransition?.dir === "forward" &&
+      overlayInfo &&
+      targetTree?.fill !== undefined,
+  );
+  const fromScreen =
+    activeTransition &&
+    (animating || (isOverlayKind && targetIsOverlay && activeTransition.dir === "forward"))
+      ? screenById(file, activeTransition.from.screen)
+      : undefined;
+  const fromTree =
+    fromScreen && activeTransition ? stateTree(fromScreen, activeTransition.from.state) : undefined;
+  const fromOverlayInfo = fromTree ? findOverlayInfo(fromTree) : undefined;
+  const fromUnder =
+    fromScreen && activeTransition ? underOf(fromScreen, activeTransition.from.state) : undefined;
+  const outgoingOverlayOnly = Boolean(
+    isOverlayKind &&
+      activeTransition?.dir === "back" &&
+      fromOverlayInfo &&
+      fromTree?.fill !== undefined,
+  );
+  const holdBackdrop =
+    Boolean(fromScreen) &&
+    isOverlayKind &&
+    targetIsOverlay &&
+    activeTransition?.dir === "forward" &&
+    !now?.finished;
+  const canDismissOverlay =
+    Boolean(state?.history.length) &&
+    !now?.finished &&
+    (Boolean(overlayInfo || targetUnder) ||
+      (isOverlayKind && activeTransition?.dir === "forward" && targetIsOverlay));
+  const showOutgoing =
+    Boolean(fromScreen) && !incomingOverlayOnly && (animating || holdBackdrop) && Boolean(screen);
+
   // Finished keeps what was typed on screen; nothing can be pressed (the screen is inert too).
   const play = useMemo<Play | undefined>(
     () =>
@@ -150,16 +219,17 @@ export function Player({
             values: state.values,
             onType: player.type,
             onFocusField: setTyping,
+            ...(canDismissOverlay && { onDismiss: player.back }),
           }
         : undefined,
-    [state, now, player.press, player.type],
+    [state, now, player.press, player.type, player.back, canDismissOverlay],
   );
   // A new step starts with the keyboard down.
   useEffect(() => setTyping(undefined), [now?.key]);
 
   // A press that reached the room missed every pressable part: light them up.
   const missed = (event: MouseEvent) => {
-    if ((event.target as HTMLElement).closest("input, textarea")) return;
+    if ((event.target as HTMLElement).closest("input, textarea, [role=switch], [role=tab]")) return;
     if (now && !now.finished && now.pressable.size) setHinting((n) => n + 1);
   };
 
@@ -209,18 +279,49 @@ export function Player({
         ) : (
           <div
             className="screens-player-device"
+            data-transitioning={animating || undefined}
             style={{
               width: (width ?? screen.w) * scale,
               height: height === undefined ? undefined : height * scale,
             }}
           >
+            {showOutgoing && fromScreen && activeTransition && (
+              <div
+                aria-hidden="true"
+                inert
+                className="screens-player-art screens-player-outgoing"
+                data-transition={activeTransition.kind}
+                data-dir={activeTransition.dir}
+                data-overlay-only={outgoingOverlayOnly || undefined}
+                data-settled={!animating || undefined}
+                style={scale === 1 ? undefined : { transform: `scale(${scale})` }}
+              >
+                <Art
+                  file={file}
+                  screen={fromScreen}
+                  state={activeTransition.from.state}
+                  mode={shown ?? "light"}
+                  width={playWidth(fromScreen, pickedWidth)}
+                  assetUrl={assetUrl}
+                  still
+                  inert
+                  outgoing
+                  hideUnder={Boolean(fromUnder && activeTransition.dir === "back")}
+                />
+              </div>
+            )}
+            {holdBackdrop && !overlayInfo?.scrim && (
+              <div className="screens-player-backdrop" aria-hidden="true" />
+            )}
             <section
               key={now.key}
               ref={art}
               tabIndex={-1}
               aria-label={title}
-              className="screens-player-art"
-              data-dir={player.direction}
+              className="screens-player-art screens-player-incoming"
+              data-transition={reducedMotion ? "instant" : (activeTransition?.kind ?? "instant")}
+              data-dir={activeTransition?.dir ?? player.direction}
+              data-overlay-only={incomingOverlayOnly || undefined}
               style={scale === 1 ? undefined : { transform: `scale(${scale})` }}
             >
               <Art
@@ -233,6 +334,7 @@ export function Player({
                 play={play}
                 inert={now.finished}
                 typing={typing}
+                hideUnder={holdBackdrop}
               />
             </section>
             {notes.overlay}

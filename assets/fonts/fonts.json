@@ -97,5 +97,104 @@
     "category": "sans",
     "source": "https://github.com/floriankarsten/space-grotesk",
     "licence": "OFL-1.1"
+  },
+  {
+    "family": "Instrument Serif",
+    "file": "instrument-serif.woff2",
+    "style": "normal",
+    "weight": [400, 400],
+    "category": "serif",
+    "source": "https://github.com/Instrument/instrument-serif",
+    "licence": "OFL-1.1"
+  },
+  {
+    "family": "Instrument Serif",
+    "file": "instrument-serif-italic.woff2",
+    "style": "italic",
+    "weight": [400, 400],
+    "category": "serif",
+    "source": "https://github.com/Instrument/instrument-serif",
+    "licence": "OFL-1.1"
+  },
+  {
+    "family": "Newsreader",
+    "file": "newsreader.woff2",
+    "style": "normal",
+    "weight": [200, 800],
+    "category": "serif",
+    "source": "https://github.com/productiontype/Newsreader",
+    "licence": "OFL-1.1"
+  },
+  {
+    "family": "Newsreader",
+    "file": "newsreader-italic.woff2",
+    "style": "italic",
+    "weight": [200, 800],
+    "category": "serif",
+    "source": "https://github.com/productiontype/Newsreader",
+    "licence": "OFL-1.1"
+  },
+  {
+    "family": "Bricolage Grotesque",
+    "file": "bricolage-grotesque.woff2",
+    "style": "normal",
+    "weight": [200, 800],
+    "category": "sans",
+    "source": "https://github.com/ateliertriay/bricolage",
+    "licence": "OFL-1.1"
+  },
+  {
+    "family": "Plus Jakarta Sans",
+    "file": "plus-jakarta-sans.woff2",
+    "style": "normal",
+    "weight": [200, 800],
+    "category": "sans",
+    "source": "https://github.com/tokotype/PlusJakartaSans",
+    "licence": "OFL-1.1"
+  },
+  {
+    "family": "Plus Jakarta Sans",
+    "file": "plus-jakarta-sans-italic.woff2",
+    "style": "italic",
+    "weight": [200, 800],
+    "category": "sans",
+    "source": "https://github.com/tokotype/PlusJakartaSans",
+    "licence": "OFL-1.1"
+  },
+  {
+    "family": "DM Sans",
+    "file": "dm-sans.woff2",
+    "style": "normal",
+    "weight": [100, 1000],
+    "category": "sans",
+    "source": "https://github.com/googlefonts/dm-fonts",
+    "licence": "OFL-1.1"
+  },
+  {
+    "family": "DM Sans",
+    "file": "dm-sans-italic.woff2",
+    "style": "italic",
+    "weight": [100, 1000],
+    "category": "sans",
+    "source": "https://github.com/googlefonts/dm-fonts",
+    "licence": "OFL-1.1"
+  },
+  {
+    "family": "Outfit",
+    "file": "outfit.woff2",
+    "style": "normal",
+    "weight": [100, 900],
+    "category": "sans",
+    "source": "https://github.com/Outfitio/Outfit-Fonts",
+    "licence": "OFL-1.1"
+  },
+  {
+    "family": "Geist Mono",
+    "file": "geist-mono.woff2",
+    "style": "normal",
+    "weight": [100, 900],
+    "category": "mono",
+    "source": "https://github.com/vercel/geist-font",
+    "licence": "OFL-1.1"
   }
 ]

@@ -36,7 +36,9 @@ function baselineOf(element: Element, top: number, zoom: number): number | undef
 
 /** What a leaf draws: its own words, an icon, a picture, or a shape (a fill, a line, a field). */
 function kindOf(element: Element, baseline: number | undefined): LayerKind {
-  if (element.tagName === "IMG") return "picture";
+  if (element.classList.contains("screens-chart")) return "shape";
+  if (element.tagName === "IMG" || element.classList.contains("screens-image-wrap"))
+    return "picture";
   if (baseline !== undefined) return "text";
   if (element.tagName.toLowerCase() === "svg" || element.querySelector("svg")) return "icon";
   return "shape";

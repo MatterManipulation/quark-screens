@@ -1,5 +1,6 @@
 // The packet app's own code, the same for every file: how a flow plays (presses, timers,
 // outside events, back), the small parts the screens use, and the page around them.
+import { GRAIN_DATA_URI } from "../model/grain.js";
 
 export const runtimeTs = `// How the flow plays: the links printed in flow.ts, followed as Screens' Try it follows them.
 export type Step = { readonly screen: string; readonly state: string };
@@ -64,8 +65,11 @@ export function back(play: Play): Play {
   return { ...play, step: previous, history: play.history.slice(0, -1), visit: play.visit + 1 };
 }
 
-export function press(flow: Flow, play: Play, layer: string): Play {
-  const link = usable(flow, play).find((item) => onOf(item) === "press" && item.from.layer === layer);
+export function press(flow: Flow, play: Play, layer: string, label?: string): Play {
+  const candidates = usable(flow, play).filter((item) => onOf(item) === "press" && item.from.layer === layer);
+  const link = label !== undefined
+    ? (candidates.find((item) => item.label === label) ?? candidates.find((item) => item.label === undefined))
+    : candidates[0];
   return link ? follow(play, link) : play;
 }
 
@@ -95,7 +99,7 @@ export const ends = (flow: Flow, play: Play) => play.finished || flow.ends.inclu
 `;
 
 export const uiTsx = `// Small parts the printed screens share.
-import type { KeyboardEvent } from "react";
+import { type KeyboardEvent, useId } from "react";
 import fixtures from "./fixtures.json";
 import { icons } from "./icons";
 
@@ -104,8 +108,8 @@ export type ScreenProps<State extends string> = {
   readonly mode?: string;
   /** What was typed, by the name a field remembers it as. */
   readonly values?: Readonly<Record<string, string>>;
-  /** A layer with a link was pressed, by its layer ID. */
-  readonly onPress?: (layer: string) => void;
+  /** A layer with a link was pressed, by its layer ID (and optional tab label). */
+  readonly onPress?: (layer: string, label?: string) => void;
   readonly onType?: (key: string, value: string) => void;
 };
 
@@ -151,6 +155,62 @@ export function Dots({ className, dotClassName, ...rest }: { readonly className:
       <span className={dotClassName} />
       <span className={dotClassName} />
     </span>
+  );
+}
+
+/** A chart layer with per-instance scoped gradient IDs and crisp HTML axis labels. */
+export function Chart({
+  data,
+  label,
+  ...rest
+}: {
+  readonly data: {
+    readonly kind: string;
+    readonly slots: number;
+    readonly viewBox: string;
+    readonly preserveAspectRatio: string;
+    readonly markup: string;
+    readonly labels: readonly string[];
+    readonly labelColor: string;
+  } | null;
+  readonly label?: string;
+} & Record<string, unknown>) {
+  const scope = useId().replace(/[^A-Za-z0-9_-]/g, "_");
+  if (!data) return null;
+  const scoped = data.markup.replaceAll("ch-S-", \`ch-\${scope}-\`);
+  return (
+    <div {...rest} role={label ? "img" : undefined} aria-label={label}>
+      <svg
+        viewBox={data.viewBox}
+        preserveAspectRatio={data.preserveAspectRatio}
+        aria-hidden={true}
+        style={{ width: "100%", flex: "1 1 0", minHeight: 0, display: "block", overflow: "visible" }}
+        dangerouslySetInnerHTML={{ __html: scoped }}
+      />
+      {data.labels.length > 0 && (
+        <div
+          style={{
+            display: data.kind === "bar" ? "grid" : "flex",
+            ...(data.kind === "bar"
+              ? {
+                  gridTemplateColumns: \`repeat(\${Math.max(data.slots, data.labels.length)}, minmax(0, 1fr))\`,
+                  textAlign: "center",
+                }
+              : { justifyContent: "space-between" }),
+            gap: 4,
+            paddingTop: 6,
+            fontFamily: "var(--font-sans, Inter, sans-serif)",
+            fontSize: 11,
+            fontVariantNumeric: "tabular-nums",
+            color: data.labelColor,
+          }}
+        >
+          {data.labels.map((item, i) => (
+            <span key={i}>{item}</span>
+          ))}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -255,6 +315,88 @@ body {
 .screens-app :focus-visible {
   outline: 2px solid var(--color-accent, Highlight);
   outline-offset: 2px;
+}
+.screens-grain {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  background-image: url("${GRAIN_DATA_URI}");
+  background-repeat: repeat;
+  background-size: 64px 64px;
+  mix-blend-mode: overlay;
+}
+.screens-scrim {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+}
+.screens-switch {
+  transition: background-color 140ms ease;
+}
+.screens-switch-thumb {
+  display: block;
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.16);
+  pointer-events: none;
+}
+.screens-slider-track {
+  position: relative;
+  width: 100%;
+  height: 5px;
+  border-radius: 999px;
+  overflow: hidden;
+  pointer-events: none;
+}
+.screens-slider-fill {
+  height: 100%;
+  border-radius: inherit;
+}
+.screens-slider-thumb {
+  position: absolute;
+  top: 50%;
+  width: 18px;
+  height: 18px;
+  border: 2px solid transparent;
+  border-radius: 999px;
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.16);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+.screens-slider-input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.screens-slider:has(.screens-slider-input:focus-visible) .screens-slider-thumb {
+  outline: 2px solid var(--color-accent, Highlight);
+  outline-offset: 2px;
+}
+.screens-segmented-item {
+  flex: 1 1 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 5px 10px;
+  border-radius: 7px;
+  font: inherit;
+  white-space: nowrap;
+  transition:
+    background-color 140ms ease,
+    color 140ms ease;
+}
+.screens-segmented-item[aria-selected="true"] {
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.16);
 }
 
 .screens-dots > span {

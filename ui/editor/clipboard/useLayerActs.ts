@@ -226,9 +226,22 @@ export function useLayerActs(inputs: Inputs): LayerActs {
     const where = { screen: screen.id, ...(chosen && state && { state }) };
     const node = newLayer(kind, screen, tree, doc.tokens);
     const first = chosen ? [...layers][0] : undefined;
-    const label = { frame: "Add frame", text: "Add text", icon: "Add icon", field: "Add field" }[
-      kind
-    ];
+    const label = {
+      frame: "Add frame",
+      text: "Add text",
+      icon: "Add icon",
+      image: "Add picture",
+      field: "Add field",
+      card: "Add card",
+      pill: "Add pill",
+      divider: "Add divider",
+      circle: "Add circle",
+      progress: "Add progress",
+      switch: "Add switch",
+      slider: "Add slider",
+      segmented: "Add segmented tabs",
+      chart: "Add chart",
+    }[kind];
     run(insertOps(tree, where, first, node), label, new Set([node.id]), screen.id);
   };
 

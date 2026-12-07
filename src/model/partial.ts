@@ -2,6 +2,7 @@
 // page and file-wide setting it changes), what each part needs to stand on its own, and the
 // file with only the chosen parts laid over it. The merge does the work (mergeDocs `only`).
 import { allScreens, screenById } from "./edit.js";
+import { customFontFamily } from "./font-meta.js";
 import { linkKey, mergeDocs } from "./merge.js";
 import { parsePartId } from "./merge-parts.js";
 import { planExpandedKeep } from "./partial-layers.js";
@@ -40,6 +41,16 @@ type Refs = { tokens: Set<string>; components: Set<string>; pictures: Set<string
 function refsIn(value: unknown, file: DesignFile): Refs {
   const refs: Refs = { tokens: new Set(), components: new Set(), pictures: new Set() };
   const assets = file.assets ?? {};
+  const fontsByFamily = new Map<string, string[]>();
+  for (const [id, asset] of Object.entries(assets)) {
+    if (asset.type !== "font/woff2") continue;
+    const fam = customFontFamily(asset);
+    fontsByFamily.set(fam, [...(fontsByFamily.get(fam) ?? []), id]);
+  }
+  const addFont = (family: unknown) => {
+    if (typeof family !== "string") return;
+    for (const id of fontsByFamily.get(family) ?? []) refs.pictures.add(id);
+  };
   const walk = (item: unknown) => {
     if (typeof item === "string") {
       for (const match of item.matchAll(tokenRefs)) refs.tokens.add(match[1] ?? "");
@@ -49,6 +60,12 @@ function refsIn(value: unknown, file: DesignFile): Refs {
       const record = item as Record<string, unknown>;
       if (record.type === "instance" && typeof record.of === "string")
         refs.components.add(record.of);
+      if (typeof record.family === "string") addFont(record.family);
+      if (record.type === "fontFamily") {
+        addFont(record.value);
+        if (record.modes && typeof record.modes === "object")
+          for (const val of Object.values(record.modes as Record<string, unknown>)) addFont(val);
+      }
       for (const inner of Object.values(record)) walk(inner);
     }
   };

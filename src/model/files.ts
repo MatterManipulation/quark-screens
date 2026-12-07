@@ -10,6 +10,7 @@ export const assetExtensions: Readonly<Record<Asset["type"], string>> = {
   "image/webp": "webp",
   "image/gif": "gif",
   "image/svg+xml": "svg",
+  "font/woff2": "woff2",
 };
 
 export function assetPath(dir: string, id: string, type: Asset["type"]): string {

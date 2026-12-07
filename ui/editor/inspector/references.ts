@@ -89,8 +89,11 @@ export function slotWords(row: RefRow, slot: RefSlot): string {
 /** The pictures a person may pin as references, by the name's ending, for the chooser. */
 export const pictureExtensions = ["png", "jpg", "jpeg", "webp"] as const;
 
-/** The project assets a person may upload onto a picture layer (includes animated GIF and safe SVG). */
+/** The project pictures a person may upload onto a picture layer (includes animated GIF and safe SVG). */
 export const assetExtensions = ["png", "jpg", "jpeg", "webp", "gif", "svg"] as const;
+
+/** All project assets the Assets panel accepts (pictures plus custom WOFF2 fonts). */
+export const projectAssetExtensions = [...assetExtensions, "woff2"] as const;
 
 /** Bytes as base64, in slices so a large picture never overflows the call stack. */
 export function toBase64(bytes: Uint8Array): string {

@@ -24,7 +24,27 @@ export function insertPlace(tree: Node, picked: string | undefined, beside = fal
   return { parent: parent.id, at: index + 1 };
 }
 
-export type LayerKind = "frame" | "text" | "icon" | "field";
+export type LayerKind =
+  | "frame"
+  | "text"
+  | "icon"
+  | "image"
+  | "field"
+  | "card"
+  | "pill"
+  | "divider"
+  | "circle"
+  | "progress"
+  | "switch"
+  | "slider"
+  | "segmented"
+  | "chart";
+
+const tokenOr = <T extends string | number>(
+  tokens: Tokens,
+  name: string,
+  fallback: T,
+): TokenRef | T => (tokens.set[name] ? (`{${name}}` as TokenRef) : fallback);
 
 /** The type style words start in: the file's body style, else its first type style. */
 export function bodyStyle(tokens: Tokens): TokenRef | undefined {
@@ -46,8 +66,8 @@ export function newLayer(kind: LayerKind, screen: Screen, tree: Node, tokens: To
         id,
         type: "frame",
         name: freeName(tree, "Frame"),
-        pad: 16,
-        gap: 8,
+        pad: tokenOr(tokens, "space.4", 16),
+        gap: tokenOr(tokens, "space.2", 8),
         align: "start",
         children: [],
       };
@@ -62,16 +82,158 @@ export function newLayer(kind: LayerKind, screen: Screen, tree: Node, tokens: To
       };
     }
     case "icon":
-      return { id, type: "icon", icon: "star", size: 24 };
+      return {
+        id,
+        type: "icon",
+        icon: "star",
+        size: 24,
+        ...(tokens.set["color.text"] && { color: "{color.text}" }),
+      };
+    case "image":
+      return {
+        id,
+        type: "image",
+        name: freeName(tree, "Picture"),
+        w: "fill",
+        h: 180,
+        radius: tokenOr(tokens, "radius.md", 12),
+        fit: "cover",
+      };
+    case "card":
+      return {
+        id,
+        type: "frame",
+        name: freeName(tree, "Card"),
+        w: "fill",
+        pad: tokenOr(tokens, "space.4", 16),
+        gap: tokenOr(tokens, "space.2", 8),
+        radius: tokenOr(tokens, "radius.lg", 16),
+        fill: tokenOr(tokens, "color.surface", starterPaint.fill),
+        stroke: tokenOr(tokens, "color.border", starterPaint.stroke),
+        ...(tokens.set["shadow.card"] && { shadow: "{shadow.card}" }),
+        children: [],
+      };
+    case "pill": {
+      const font = bodyStyle(tokens);
+      return {
+        id,
+        type: "frame",
+        name: freeName(tree, "Pill"),
+        dir: "row",
+        align: "center",
+        justify: "center",
+        pad: [6, 14],
+        radius: 999,
+        fill: tokenOr(
+          tokens,
+          "color.accent-soft",
+          tokenOr(tokens, "color.surface", starterPaint.fill),
+        ),
+        children: [
+          {
+            id: freeId("label", screenLayerIds(screen)),
+            type: "text",
+            text: "Badge",
+            ...(font && { font }),
+            size: 12,
+            weight: 600,
+            color: tokenOr(tokens, "color.accent", tokenOr(tokens, "color.text", starterPaint.ink)),
+          },
+        ],
+      };
+    }
+    case "divider":
+      return {
+        id,
+        type: "frame",
+        name: freeName(tree, "Divider"),
+        w: "fill",
+        h: 1,
+        fill: tokenOr(tokens, "color.border", starterPaint.stroke),
+        children: [],
+      };
+    case "circle":
+      return {
+        id,
+        type: "frame",
+        name: freeName(tree, "Circle"),
+        w: 48,
+        h: 48,
+        radius: 999,
+        align: "center",
+        justify: "center",
+        fill: tokenOr(
+          tokens,
+          "color.accent-soft",
+          tokenOr(tokens, "color.surface", starterPaint.fill),
+        ),
+        children: [],
+      };
     case "field":
       return {
         id,
         type: "field",
         placeholder: "Type here",
+        w: "fill",
         h: 44,
         pad: [0, 12],
-        radius: 8,
-        stroke: starterPaint.stroke,
+        radius: tokenOr(tokens, "radius.md", 8),
+        stroke: tokenOr(tokens, "color.border", starterPaint.stroke),
+      };
+    case "progress":
+      return {
+        id,
+        type: "progress",
+        name: freeName(tree, "Progress"),
+        w: "fill",
+        h: 6,
+        radius: 999,
+        fill: tokenOr(tokens, "color.surface", starterPaint.missing),
+        color: tokenOr(tokens, "color.accent", starterPaint.accent),
+        value: "60",
+      };
+    case "switch":
+      return {
+        id,
+        type: "switch",
+        name: freeName(tree, "Switch"),
+        value: "on",
+        color: tokenOr(tokens, "color.accent", starterPaint.accent),
+      };
+    case "slider":
+      return {
+        id,
+        type: "slider",
+        name: freeName(tree, "Slider"),
+        w: "fill",
+        value: "65",
+        color: tokenOr(tokens, "color.accent", starterPaint.accent),
+      };
+    case "segmented": {
+      const font = bodyStyle(tokens);
+      return {
+        id,
+        type: "segmented",
+        name: freeName(tree, "Tabs"),
+        labels: ["Day", "Week", "Month"],
+        value: "Week",
+        ...(font && { font }),
+        size: 13,
+      };
+    }
+    case "chart":
+      return {
+        id,
+        type: "chart",
+        name: freeName(tree, "Chart"),
+        chart: "area",
+        curve: "smooth",
+        grid: true,
+        series: [24, 38, 31, 48, 42, 64],
+        labels: ["Jan", "Feb", "Mar", "Apr", "May", "Jun"],
+        w: "fill",
+        h: 160,
+        color: tokenOr(tokens, "color.accent", starterPaint.accent),
       };
   }
 }

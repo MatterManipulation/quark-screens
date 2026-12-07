@@ -14,13 +14,30 @@ import {
 import { Glyph } from "./glyph.js";
 import type { LayerKind } from "./layer-acts.js";
 
-/** The dock's layers to add by hand. */
+/** The dock's primary layers to add by hand (4 buttons + More menu = 5 total). */
 const inserts: readonly { label: string; glyph: string; kind: LayerKind }[] = [
   { label: "Frame", glyph: "square", kind: "frame" },
   { label: "Text", glyph: "type", kind: "text" },
   { label: "Icon", glyph: "shapes", kind: "icon" },
-  { label: "Field", glyph: "text-cursor-input", kind: "field" },
+  { label: "Picture", glyph: "image", kind: "image" },
 ];
+
+const moreShapes: readonly { label: string; kind: LayerKind }[] = [
+  { label: "Card", kind: "card" },
+  { label: "Pill", kind: "pill" },
+  { label: "Divider", kind: "divider" },
+  { label: "Circle", kind: "circle" },
+];
+
+const moreControls: readonly { label: string; kind: LayerKind }[] = [
+  { label: "Text field", kind: "field" },
+  { label: "Switch", kind: "switch" },
+  { label: "Slider", kind: "slider" },
+  { label: "Segmented tabs", kind: "segmented" },
+  { label: "Progress", kind: "progress" },
+];
+
+const moreData: readonly { label: string; kind: LayerKind }[] = [{ label: "Chart", kind: "chart" }];
 
 type Adds = {
   /** The page has a screen to add a layer to. */
@@ -29,16 +46,56 @@ type Adds = {
   readonly onInsert: (kind: LayerKind) => void;
 };
 
-/** What Add offers: a screen, then the layers. */
+function moreGroups({ canInsert, onInsert }: Pick<Adds, "canInsert" | "onInsert">) {
+  const disabled = canInsert ? undefined : "Add a screen first";
+  return [
+    moreShapes.map((item) => ({
+      label: item.label,
+      disabled,
+      onSelect: () => onInsert(item.kind),
+    })),
+    moreControls.map((item) => ({
+      label: item.label,
+      disabled,
+      onSelect: () => onInsert(item.kind),
+    })),
+    moreData.map((item) => ({
+      label: item.label,
+      disabled,
+      onSelect: () => onInsert(item.kind),
+    })),
+  ];
+}
+
+/** What Add offers: a screen, the primary layers, then shapes and controls. */
 function addGroups({ canInsert, onAddScreen, onInsert }: Adds): MenuGroups {
+  const disabled = canInsert ? undefined : "Add a screen first";
   return [
     [{ label: "Screen", onSelect: onAddScreen }],
     inserts.map((item) => ({
       label: item.label,
-      disabled: canInsert ? undefined : "Add a screen first",
+      disabled,
       onSelect: () => onInsert(item.kind),
     })),
+    ...moreGroups({ canInsert, onInsert }),
   ];
+}
+
+function MoreMenu(props: Pick<Adds, "canInsert" | "onInsert">) {
+  const menu = useActionMenu();
+  return (
+    <>
+      <Tooltip label="More layers">
+        <Button
+          icon={<Glyph name="plus" />}
+          aria-label="More layers"
+          disabled={!props.canInsert}
+          {...menu.button}
+        />
+      </Tooltip>
+      <ActionMenu menu={menu} label="More layers" groups={moreGroups(props)} />
+    </>
+  );
 }
 
 /** One button for every add: a screen or a layer. */
@@ -117,6 +174,7 @@ export function Dock(props: Props) {
               />
             </Tooltip>
           ))}
+          <MoreMenu canInsert={props.canInsert} onInsert={props.onInsert} />
         </>
       )}
       {modes.length > 1 && (

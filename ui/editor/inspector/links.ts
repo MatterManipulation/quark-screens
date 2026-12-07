@@ -2,7 +2,7 @@
 // model's rule in routes.ts: a state's own link replaces Default's for the same trigger),
 // their plain words, and the ops that add, change or remove one there.
 import { allScreens, type Op, screenById } from "../../../src/model/edit.js";
-import type { DesignFile, Link, Trigger } from "../../../src/model/types.js";
+import type { DesignFile, Link, Transition, Trigger } from "../../../src/model/types.js";
 
 export type LinkRow = {
   readonly link: Link;
@@ -17,10 +17,15 @@ export type LinkChange = {
   readonly after?: number;
   readonly event?: string;
   readonly to?: Link["to"];
+  readonly transition?: Transition | null;
 };
 
 const triggerRank: Record<Trigger, number> = { press: 0, after: 1, event: 2 };
-const triggerOf = (link: Link) => `${link.on ?? "press"}|${link.event ?? ""}`;
+const baseTriggerOf = (link: Link) => `${link.on ?? "press"}|${link.event ?? ""}`;
+const triggerOf = (link: Link, multiLabel = false) =>
+  multiLabel && link.label !== undefined
+    ? `${baseTriggerOf(link)}|${link.label}`
+    : baseTriggerOf(link);
 const stateOf = (state: string | undefined) => (state && state !== "default" ? state : undefined);
 
 /** The links that start at this layer where `state` is shown, press first, then timers, then events. */
@@ -36,17 +41,23 @@ export function layerLinks(
   );
   const base = all.filter((link) => link.from.state === undefined);
   const own = shown ? all.filter((link) => link.from.state === shown) : base;
-  const ownTriggers = new Set(own.map(triggerOf));
-  const baseTriggers = new Set(base.map(triggerOf));
+  const baseCounts = new Map<string, number>();
+  for (const link of base) {
+    const k = baseTriggerOf(link);
+    baseCounts.set(k, (baseCounts.get(k) ?? 0) + 1);
+  }
+  const key = (link: Link) => triggerOf(link, (baseCounts.get(baseTriggerOf(link)) ?? 0) > 1);
+  const ownTriggers = new Set(own.map(key));
+  const baseTriggers = new Set(base.map(key));
   const rows: LinkRow[] = shown
     ? [
         ...base
-          .filter((link) => !ownTriggers.has(triggerOf(link)))
+          .filter((link) => !ownTriggers.has(key(link)))
           .map((link) => ({ link, inherited: true, replacesDefault: false })),
         ...own.map((link) => ({
           link,
           inherited: false,
-          replacesDefault: baseTriggers.has(triggerOf(link)),
+          replacesDefault: baseTriggers.has(key(link)),
         })),
       ]
     : own.map((link) => ({ link, inherited: false, replacesDefault: false }));
@@ -232,6 +243,12 @@ export function changeLinkOps(
   if (change.after !== undefined) next = { ...next, after: change.after };
   if (change.event !== undefined) next = { ...next, event: change.event };
   if (change.to !== undefined) next = { ...next, to: change.to };
+  if (change.transition !== undefined) {
+    if (change.transition === null) {
+      const { transition: _drop, ...rest } = next;
+      next = rest;
+    } else next = { ...next, transition: change.transition };
+  }
   const sameTrigger = triggerOf(next) === triggerOf(old);
   if (row.inherited) {
     const shown = stateOf(state);

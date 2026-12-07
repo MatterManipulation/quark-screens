@@ -371,6 +371,68 @@
   align-items: center;
   gap: 8px;
 }
+.screens-grad {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.screens-grad-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.screens-grad-angle {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.screens-grad-deg {
+  width: 48px;
+}
+.screens-grad-pct {
+  width: 42px;
+  flex: none;
+}
+.screens-grad-bar {
+  position: relative;
+  height: 20px;
+  margin: 4px 6px;
+  border-radius: var(--matter-radius-small);
+  box-shadow: inset 0 0 0 1px var(--matter-glass-edge);
+}
+.screens-grad-track {
+  all: unset;
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  cursor: crosshair;
+}
+.screens-grad-track:focus-visible,
+.screens-grad-stop:focus-visible {
+  box-shadow: var(--matter-focus-ring);
+}
+.screens-grad-stop {
+  all: unset;
+  position: absolute;
+  top: 50%;
+  width: 14px;
+  height: 14px;
+  transform: translate(-50%, -50%);
+  border-radius: 999px;
+  background: var(--matter-window);
+  box-shadow: 0 0 0 1.5px var(--matter-border);
+  cursor: pointer;
+}
+.screens-grad-stop[data-active] {
+  box-shadow: 0 0 0 2px var(--matter-accent);
+  z-index: 2;
+}
+.screens-grad-stop-fill {
+  position: absolute;
+  inset: 2px;
+  border-radius: 999px;
+}
 .screens-inspector .screens-color-value,
 .screens-pop .screens-color-value {
   height: var(--insp-h);

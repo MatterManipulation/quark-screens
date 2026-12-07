@@ -26,6 +26,7 @@ import {
 import { TypeSection } from "./inspector/TypeSection.js";
 import { makeTarget } from "./inspector/target.js";
 import { type WidthEdit, WidthLine } from "./inspector/WidthLine.js";
+import { StyleDials } from "./style/StyleDials.js";
 import { TokensPanel } from "./tokens/TokensPanel.js";
 
 type Props = {
@@ -62,6 +63,7 @@ export function Inspector({
     return (
       <>
         <BriefSection brief={doc.brief} onApply={onApply} />
+        <StyleDials doc={doc} mode={mode} onApply={onApply} />
         <AssetsPanel doc={doc} pictures={pictures} upload={assetUpload} />
         <TokensPanel doc={doc} mode={mode} onApply={onApply} />
       </>

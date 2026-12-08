@@ -1,8 +1,8 @@
 // Headless motion still capture engine (`settleMotions` + shared serialized `captureMotionStill`):
 // Captures deterministic `t = node.stillAt ?? motion.stillAt ?? 0` PNG frames at `dpr = scale`
-// using a single reusable null-origin capture sandbox with a 2-second hard timeout, navigation
-// detection (`load` count > 1), strict `event.origin === "null"` + `event.source` verification,
-// PNG magic + IHDR bounds (`<= 8192×8192`) validation, and fresh `mount()` per capture.
+// in one reusable motion worker (same code and fps), which mounts afresh on a brand-new
+// OffscreenCanvas per capture. A 2-second hard timeout or any error terminates the worker, even
+// mid `while (true)`; every PNG is checked (magic, IHDR `<= 8192×8192`, size) and decoded first.
 import {
   hashMotionCode,
   resolveMotionParams,
@@ -11,17 +11,10 @@ import {
 import { makeResolver } from "../../src/model/tokens.js";
 import type { DesignFile, Motion, MotionParamValue } from "../../src/model/types.js";
 import { type MotionPool, motionStillKey } from "./motion-pool.js";
-import {
-  buildMotionSandboxDoc,
-  MOTION_SANDBOX_ATTR,
-  type MotionError,
-  type MotionRenderPayload,
-  type ParentToMotionMessage,
-  validateMotionMessage,
-  validatePngDataUri,
-} from "./motion-sandbox-doc.js";
+import { type MotionError, type MotionRenderPayload, validatePngDataUri } from "./motion-worker.js";
+import { type MotionWorkerHandle, startMotionWorker } from "./motion-worker-host.js";
 
-/** Hard per-frame timeout before the capture sandbox iframe is destroyed and recreated. */
+/** Hard per-capture timeout before the capture worker is terminated and started afresh. */
 export const DEFAULT_MOTION_CAPTURE_TIMEOUT_MS = 2000;
 
 export type SettleMotionsOptions = {
@@ -141,7 +134,7 @@ async function injectStillImage(container: HTMLElement, png: string): Promise<vo
     img.style.inset = "0";
     img.style.width = "100%";
     img.style.height = "100%";
-    img.style.objectFit = "fill";
+    img.style.objectFit = "contain";
     img.style.display = "block";
     container.appendChild(img);
   }
@@ -161,52 +154,50 @@ type CaptureResult =
       readonly destroy: boolean;
     };
 
+/** What the capture in flight wants told; captures run one at a time. */
+type CaptureListener = {
+  readonly ready: () => void;
+  readonly error: (error: MotionError) => void;
+  readonly captured: (reqId: string, png: string) => void;
+};
+
 class CaptureSandbox {
-  private host: HTMLDivElement | null = null;
-  private iframe: HTMLIFrameElement | null = null;
+  private worker: MotionWorkerHandle | null = null;
   private loadedCode: string | null = null;
   private loadedFps: number | null = null;
   private isReady = false;
-  private loadCount = 0;
-  private onUnexpectedLoad: (() => void) | null = null;
+  private listener: CaptureListener | null = null;
   private seq = 0;
 
-  private ensureHost(): HTMLDivElement {
-    if (!this.host) {
-      const div = document.createElement("div");
-      div.setAttribute("aria-hidden", "true");
-      div.setAttribute("data-motion-capture-host", "");
-      div.style.position = "fixed";
-      div.style.left = "-100000px";
-      div.style.top = "0";
-      div.style.width = "1px";
-      div.style.height = "1px";
-      div.style.overflow = "hidden";
-      div.style.pointerEvents = "none";
-      document.body.appendChild(div);
-      this.host = div;
-    }
-    return this.host;
+  private start(code: string, fps: number): MotionWorkerHandle {
+    this.dispose();
+    const worker = startMotionWorker(code, fps, {
+      onReady: () => {
+        if (this.worker !== worker) return;
+        this.isReady = true;
+        this.listener?.ready();
+      },
+      onError: (error) => {
+        if (this.worker === worker) this.listener?.error(error);
+      },
+      onCaptured: (reqId, png) => {
+        if (this.worker === worker) this.listener?.captured(reqId, png);
+      },
+    });
+    this.worker = worker;
+    this.loadedCode = code;
+    this.loadedFps = fps;
+    return worker;
   }
 
-  destroyIframe(): void {
-    this.onUnexpectedLoad = null;
-    if (this.iframe) {
-      this.iframe.remove();
-      this.iframe = null;
-    }
+  /** Terminate the worker at once (a running loop included) and forget it. */
+  dispose(): void {
+    this.worker?.terminate();
+    this.worker = null;
     this.loadedCode = null;
     this.loadedFps = null;
     this.isReady = false;
-    this.loadCount = 0;
-  }
-
-  dispose(): void {
-    this.destroyIframe();
-    if (this.host) {
-      this.host.remove();
-      this.host = null;
-    }
+    this.listener = null;
   }
 
   async capture(
@@ -218,52 +209,11 @@ class CaptureSandbox {
     const fps = motion.fps ?? 30;
     const reqId = `cap-${++this.seq}`;
     const reuse =
-      this.iframe !== null &&
+      this.worker !== null &&
       this.isReady &&
       this.loadedCode === motion.code &&
       this.loadedFps === fps;
-
-    if (!reuse) {
-      this.destroyIframe();
-      const iframe = document.createElement("iframe");
-      iframe.setAttribute("sandbox", MOTION_SANDBOX_ATTR);
-      iframe.setAttribute("allowtransparency", "true");
-      iframe.style.border = "0";
-      iframe.style.width = `${payload.width}px`;
-      iframe.style.height = `${payload.height}px`;
-      this.loadCount = 0;
-      iframe.addEventListener("load", () => {
-        this.loadCount += 1;
-        if (this.loadCount > 1) {
-          const cb = this.onUnexpectedLoad;
-          this.destroyIframe();
-          cb?.();
-        }
-      });
-      iframe.srcdoc = buildMotionSandboxDoc(motion.code, fps);
-      this.ensureHost().appendChild(iframe);
-      this.iframe = iframe;
-      this.loadedCode = motion.code;
-      this.loadedFps = fps;
-      this.isReady = false;
-    } else if (this.iframe) {
-      this.iframe.style.width = `${payload.width}px`;
-      this.iframe.style.height = `${payload.height}px`;
-    }
-
-    const iframe = this.iframe;
-    if (!iframe) {
-      const error: MotionError = {
-        phase: "init",
-        message: "Failed to create capture sandbox.",
-      };
-      return {
-        ok: false,
-        error,
-        message: `Motion ${motionId}: ${error.message}`,
-        destroy: true,
-      };
-    }
+    const worker = reuse && this.worker ? this.worker : this.start(motion.code, fps);
 
     return new Promise<CaptureResult>((resolve) => {
       let settled = false;
@@ -272,81 +222,43 @@ class CaptureSandbox {
         if (settled) return;
         settled = true;
         clearTimeout(timer);
-        this.onUnexpectedLoad = null;
-        window.removeEventListener("message", onMessage);
-        if (!result.ok && result.destroy) this.destroyIframe();
+        this.listener = null;
+        if (!result.ok && result.destroy) this.dispose();
         resolve(result);
       };
+      const fail = (error: MotionError, message: string) =>
+        finish({ ok: false, error, message, destroy: true });
 
-      this.onUnexpectedLoad = () => {
-        const error: MotionError = {
-          phase: "frame",
-          message: "Motion sandbox attempted navigation and was terminated.",
-        };
-        finish({
-          ok: false,
-          error,
-          message: `Motion ${motionId}: ${error.message}`,
-          destroy: true,
-        });
-      };
-
-      const sendCapture = () => {
-        const msg: ParentToMotionMessage = { type: "capture", reqId, state: payload };
-        iframe.contentWindow?.postMessage(msg, "*");
-      };
-
-      const onMessage = (event: MessageEvent) => {
-        const msg = validateMotionMessage(event, iframe.contentWindow ?? null);
-        if (!msg) return;
-        if (msg.type === "ready") {
-          this.isReady = true;
-          sendCapture();
-        } else if (msg.type === "captured" && msg.reqId === reqId) {
+      const sendCapture = () => worker.post({ type: "capture", reqId, state: payload });
+      this.listener = {
+        ready: sendCapture,
+        error: (error) => {
+          const loc = error.line !== undefined ? ` line ${error.line}` : "";
+          fail(error, `Motion ${motionId} (${error.phase}${loc}): ${error.message}`);
+        },
+        captured: (id, png) => {
           // One decode per capture: a motion posting its PNG again (its code can) never starts
           // another decode on the host. Decoding counts against the same deadline as drawing.
-          if (decoding || settled) return;
+          if (id !== reqId || decoding || settled) return;
           decoding = true;
-          void verifyCapturedPng(msg.png).then((verified) => {
-            if (verified.ok) return finish({ ok: true, png: msg.png });
-            const error: MotionError = { phase: "frame", message: verified.reason };
-            finish({
-              ok: false,
-              error,
-              message: `Motion ${motionId}: ${verified.reason}`,
-              destroy: true,
-            });
+          void verifyCapturedPng(png).then((verified) => {
+            if (verified.ok) return finish({ ok: true, png });
+            fail(
+              { phase: "frame", message: verified.reason },
+              `Motion ${motionId}: ${verified.reason}`,
+            );
           });
-        } else if (msg.type === "error") {
-          const loc = msg.line !== undefined ? ` line ${msg.line}` : "";
-          const error: MotionError = {
-            phase: msg.phase,
-            message: msg.message,
-            ...(msg.line !== undefined && { line: msg.line }),
-          };
-          finish({
-            ok: false,
-            error,
-            message: `Motion ${motionId} (${msg.phase}${loc}): ${msg.message}`,
-            destroy: true,
-          });
-        }
+        },
       };
 
-      const timer = setTimeout(() => {
-        const error: MotionError = {
-          phase: "frame",
-          message: `Timed out after ${timeoutMs}ms.`,
-        };
-        finish({
-          ok: false,
-          error,
-          message: `Motion ${motionId} timed out after ${timeoutMs}ms.`,
-          destroy: true,
-        });
-      }, timeoutMs);
-
-      window.addEventListener("message", onMessage);
+      const timer = setTimeout(
+        () =>
+          fail(
+            { phase: "frame", message: `Timed out after ${timeoutMs}ms.` },
+            `Motion ${motionId} timed out after ${timeoutMs}ms.`,
+          ),
+        timeoutMs,
+      );
       if (reuse) sendCapture();
     });
   }
@@ -358,8 +270,8 @@ let queueTail: Promise<void> = Promise.resolve();
 let pendingCount = 0;
 
 /**
- * Serialized off-screen still capture using a single shared null-origin sandbox (2s hard timeout).
- * Automatically checks and populates `pool` when provided, and disposes its iframe once idle so
+ * Serialized off-screen still capture using a single shared motion worker (2s hard timeout).
+ * Automatically checks and populates `pool` when provided, and terminates its worker once idle so
  * resting boards hold 0 WebGL contexts.
  */
 export function captureMotionStill(

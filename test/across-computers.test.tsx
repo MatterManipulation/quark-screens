@@ -706,3 +706,98 @@ test("closing and reopening Screens recovers a conflicted draft via the page-lev
   expect(seen.current?.save.kind).toBe("saved");
   expect(seen.current?.rev).toBe(7);
 });
+
+test("clicking the currently open project collapses and re-expands its screen tree", async () => {
+  const mac = testWindowPort();
+  mac.set(LibraryService.files, {
+    files: [summary("desktop", "Matter for Desktop", 300), summary("planto", "Planto", 200)],
+    assets: "/mac/assets",
+    trash: [],
+  });
+  const peers = testPeers([{ name: "MacBook Pro", port: mac, icon: "laptop", here: true }], {
+    views,
+  });
+  const doc = design("Hello");
+  const opened: string[] = [];
+
+  function Shell() {
+    const everywhere = useEverywhere(LibraryService.files);
+    const [current, setCurrent] = useState("desktop");
+    return (
+      <SidebarLayout
+        sidebar={
+          <Library
+            everywhere={everywhere}
+            current={current}
+            doc={doc}
+            save={{ kind: "saved" }}
+            screen="home"
+            tree={doc.pages[0]?.screens[0]?.root}
+            selected={new Set()}
+            state={undefined}
+            onFile={(id) => {
+              opened.push(id);
+              setCurrent(id);
+            }}
+            onDeletedCurrent={() => {}}
+            onVersions={() => {}}
+            onSay={() => {}}
+            onScreen={() => {}}
+            onLayer={() => {}}
+            onAddScreen={() => {}}
+            onApply={() => undefined}
+            onGoTo={() => {}}
+            client={testClient()}
+          />
+        }
+      >
+        <div />
+      </SidebarLayout>
+    );
+  }
+
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  cleanup = async () => {
+    await act(async () => root.unmount());
+    container.remove();
+  };
+  await act(async () =>
+    root.render(
+      peers.window(
+        <Suspense>
+          <Shell />
+        </Suspense>,
+      ).element,
+    ),
+  );
+
+  const projectButton = (title: string) =>
+    [...container.querySelectorAll<HTMLButtonElement>(".screens-file-row .screens-row-pick")].find(
+      (b) => b.textContent?.includes(title),
+    );
+
+  // Initially expanded: Home screen shows under Matter for Desktop.
+  expect(projectButton("Matter for Desktop")?.getAttribute("aria-expanded")).toBe("true");
+  expect(container.textContent).toContain("Home");
+
+  // Click active project -> collapses its screen list without re-calling onFile.
+  await act(async () => projectButton("Matter for Desktop")?.click());
+  expect(projectButton("Matter for Desktop")?.getAttribute("aria-expanded")).toBe("false");
+  expect(container.textContent).not.toContain("Home");
+  expect(opened).toEqual([]);
+
+  // Click active project again -> expands its screen list again.
+  await act(async () => projectButton("Matter for Desktop")?.click());
+  expect(projectButton("Matter for Desktop")?.getAttribute("aria-expanded")).toBe("true");
+  expect(container.textContent).toContain("Home");
+
+  // Collapse Matter for Desktop, then switch to Planto -> Planto opens expanded.
+  await act(async () => projectButton("Matter for Desktop")?.click());
+  expect(container.textContent).not.toContain("Home");
+  await act(async () => projectButton("Planto")?.click());
+  expect(opened).toEqual(["planto"]);
+  expect(projectButton("Planto")?.getAttribute("aria-expanded")).toBe("true");
+  expect(container.textContent).toContain("Home");
+});

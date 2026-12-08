@@ -12,6 +12,7 @@ import { blankFile } from "../src/model/starters.js";
 import type { DesignFile, Motion } from "../src/model/types.js";
 import { captureMotionStill } from "../ui/art/motion-capture.js";
 import { ComponentsSheet } from "../ui/editor/components/ComponentsSheet.js";
+import { capturingWorkers } from "./motion-worker-fake.js";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -95,39 +96,41 @@ const sheet = (doc: DesignFile) => (
   />
 );
 
-const byText = (root: ParentNode, text: string) =>
-  [...root.querySelectorAll<HTMLElement>("button, label, [role=radio]")].find(
-    (b) => b.textContent?.trim() === text,
-  );
-
 describe("Components Sheet on a motion-only file", () => {
-  test("All shows the motions without an empty components box; Components still says it's empty", async () => {
+  test("shows motions without an empty components box and hides the empty Components tab", async () => {
     const container = await draw(sheet(motionOnly()));
     expect(container.querySelector('[data-motion-card="orb"]')).not.toBeNull();
     expect(container.textContent).not.toContain("No components yet");
-    await act(async () => byText(container, "Components")?.click());
-    expect(container.textContent).toContain("No components yet");
+    // No empty Components tab; Marks & Fonts stays for the built-in glyph catalog.
+    expect([...container.querySelectorAll('[role="tab"]')].map((t) => t.textContent)).toEqual([
+      "All",
+      "Motions",
+      "Marks & Fonts",
+    ]);
   });
 
-  test("a motion card's name and stages are not pickable", async () => {
+  test("a motion card's name and stage are static when onOpenMotion is not provided", async () => {
     const container = await draw(sheet(motionOnly()));
     const card = container.querySelector<HTMLElement>('[data-motion-card="orb"]');
-    expect(card?.querySelector(".screens-comp-card-pick")?.hasAttribute("data-static")).toBe(true);
-    expect(card?.querySelectorAll(".screens-motion-stage").length).toBe(2);
-    const css = readFileSync("ui/editor/components/components-sheet.css", "utf8");
-    expect(css).toMatch(
-      /\.screens-comp-card-pick\[data-static\],\s*\.screens-specimen-stage\.screens-motion-stage \{\s*cursor: default;/,
+    expect(card?.querySelector(".screens-comp-caption-name")?.hasAttribute("data-static")).toBe(
+      true,
     );
+    expect(card?.querySelectorAll(".screens-motion-stage").length).toBe(1);
+    const css = readFileSync("ui/editor/components/components-sheet.css", "utf8");
+    expect(css).toMatch(/\.screens-specimen-stage\.screens-motion-stage \{[^}]*cursor: default;/);
   });
 
-  test("with one mode, the Dark stage's motion reads dark from the stage's ground", async () => {
+  test("with one mode, toggling Light/Dark makes the motion read light or dark from the stage's ground", async () => {
     const container = await draw(sheet(motionOnly()));
-    const light = (surface: string) =>
+    const motionLightAttr = () =>
       container
-        .querySelector(`.screens-motion-stage[data-surface="${surface}"] [data-motion-id]`)
+        .querySelector(".screens-motion-stage [data-motion-id]")
         ?.getAttribute("data-motion-light");
-    expect(light("light")).toBe("true");
-    expect(light("dark")).toBe("false");
+    expect(motionLightAttr()).toBe("true");
+    const toggleBtn = container.querySelector<HTMLButtonElement>("[data-appearance-toggle]");
+    expect(toggleBtn).not.toBeNull();
+    await act(async () => toggleBtn?.click());
+    expect(motionLightAttr()).toBe("false");
   });
 });
 
@@ -154,32 +157,8 @@ describe("motion capture", () => {
     }
     vi.stubGlobal("Image", CountingImage);
 
-    const observer = new MutationObserver(() => {
-      const iframe = document.body.querySelector<HTMLIFrameElement>(
-        "[data-motion-capture-host] iframe",
-      );
-      if (!iframe || (iframe as { __hooked?: boolean }).__hooked) return;
-      (iframe as { __hooked?: boolean }).__hooked = true;
-      const send = (data: unknown) =>
-        window.dispatchEvent(
-          new MessageEvent("message", { origin: "null", source: fakeWin as Window, data }),
-        );
-      const fakeWin = {
-        postMessage(msg: { type: string; reqId?: string }) {
-          if (msg.type !== "capture" || !msg.reqId) return;
-          const reply = { type: "captured", reqId: msg.reqId, png: VALID_PNG };
-          // The motion's code posts the same capture three times over.
-          queueMicrotask(() => {
-            send(reply);
-            send(reply);
-            send(reply);
-          });
-        },
-      };
-      Object.defineProperty(iframe, "contentWindow", { value: fakeWin, configurable: true });
-      queueMicrotask(() => send({ type: "ready" }));
-    });
-    observer.observe(document.body, { childList: true, subtree: true });
+    // The motion's code posts the same capture three times over.
+    capturingWorkers(VALID_PNG, 3);
     try {
       const result = await captureMotionStill({
         motion: orb,
@@ -195,7 +174,6 @@ describe("motion capture", () => {
       expect(result.ok).toBe(true);
       expect(decodes).toBe(1);
     } finally {
-      observer.disconnect();
       vi.unstubAllGlobals();
     }
   });

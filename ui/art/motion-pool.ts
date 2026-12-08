@@ -1,10 +1,10 @@
-// MotionPool: caps concurrent live WebGL2 motion sandboxes at 10 (LRU eviction) so Chromium
+// MotionPool: caps concurrent live WebGL2 motion workers at 10 (LRU eviction) so Chromium
 // never hits its 16-WebGL-context limit, hands a freed slot back to the most recently evicted
-// motion still wanting one, pauses off-screen sandboxes via IntersectionObserver
+// motion still wanting one, pauses off-screen workers via IntersectionObserver
 // at 0% CPU, and holds a bounded in-memory 2× RGBA PNG still cache.
 import type { MotionParamValue } from "../../src/model/types.js";
 
-/** Hard ceiling on concurrent live motion iframes (well below Chromium's 16-WebGL-context limit):
+/** Hard ceiling on concurrent live motion workers (well below Chromium's 16-WebGL-context limit):
  * enough for four motions in both modes side by side. */
 export const MAX_LIVE_MOTIONS = 10;
 export const DEFAULT_MAX_STILLS = 64;

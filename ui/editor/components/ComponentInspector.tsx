@@ -5,13 +5,14 @@
 //   and Copy to this file (Detach).
 import { Button, RenameField, Tooltip } from "@matter/ui";
 import { useMemo, useState } from "react";
-import { screensUsing } from "../../../src/model/components.js";
+import { ownerOf, screensUsing } from "../../../src/model/components.js";
 import type { Op } from "../../../src/model/edit.js";
 import {
   componentProvenance,
   effectiveComponents,
   withLibraries,
 } from "../../../src/model/library-view.js";
+import { findNode } from "../../../src/model/states.js";
 import type { Component, DesignFile, LinkedLibrary } from "../../../src/model/types.js";
 import { Glyph, layerGlyph, layerName } from "../glyph.js";
 import { ComponentSection } from "../inspector/ComponentSection.js";
@@ -29,8 +30,8 @@ import {
   StrokeSection,
 } from "../inspector/SurfaceSections.js";
 import { TypeSection } from "../inspector/TypeSection.js";
-import { makeComponentTarget } from "../inspector/target.js";
-import { componentLayerList, propSummary } from "./model.js";
+import { type ActiveVariant, makeComponentTarget, resolveVariant } from "../inspector/target.js";
+import { componentLayerList, propSummary, variantLabel } from "./model.js";
 
 type Props = {
   readonly doc: DesignFile;
@@ -38,6 +39,10 @@ type Props = {
   readonly layerId: string | undefined;
   readonly mode: string;
   readonly pictures: Pictures;
+  /** Primary variant active in the Studio Workbench; edits land in its delta when non-default. */
+  readonly activeVariant?: ActiveVariant;
+  /** True when shown beside the Studio Workbench (`‹ Components` owns going back). */
+  readonly inWorkbench?: boolean;
   readonly canOpenLibrary?: boolean;
   readonly busyDetach?: boolean;
   readonly locked?: string;
@@ -54,6 +59,8 @@ export function ComponentInspector({
   layerId,
   mode,
   pictures,
+  activeVariant,
+  inWorkbench,
   canOpenLibrary,
   busyDetach,
   locked,
@@ -83,6 +90,7 @@ export function ComponentInspector({
         component={component}
         library={library}
         uses={uses}
+        inWorkbench={inWorkbench}
         canOpenLibrary={canOpenLibrary}
         busyDetach={busyDetach}
         locked={locked}
@@ -101,6 +109,8 @@ export function ComponentInspector({
       layerId={layerId}
       mode={mode}
       pictures={pictures}
+      activeVariant={activeVariant}
+      inWorkbench={inWorkbench}
       uses={uses}
       onApply={onApply}
       onSelectLayer={onSelectLayer}
@@ -115,6 +125,7 @@ function LinkedComponentInspector({
   component,
   library,
   uses,
+  inWorkbench,
   canOpenLibrary,
   busyDetach,
   locked,
@@ -127,6 +138,7 @@ function LinkedComponentInspector({
   readonly component: Component;
   readonly library: LinkedLibrary;
   readonly uses: number;
+  readonly inWorkbench?: boolean;
   readonly canOpenLibrary?: boolean;
   readonly busyDetach?: boolean;
   readonly locked?: string;
@@ -143,15 +155,17 @@ function LinkedComponentInspector({
           <h2 className="screens-insp-title" data-static="">
             {component.name}
           </h2>
-          <Tooltip label="Show file design">
-            <Button
-              size="xs"
-              variant="ghost"
-              aria-label="Close component inspector"
-              icon={<Glyph name="x" size={12} />}
-              onClick={onBack}
-            />
-          </Tooltip>
+          {!inWorkbench && (
+            <Tooltip label="Show file design">
+              <Button
+                size="xs"
+                variant="ghost"
+                aria-label="Close component inspector"
+                icon={<Glyph name="x" size={12} />}
+                onClick={onBack}
+              />
+            </Tooltip>
+          )}
         </div>
         <p className="screens-comp-insp-id">
           From {library.title} · v{library.rev} · {componentId}
@@ -233,6 +247,8 @@ function LocalComponentInspector({
   layerId,
   mode,
   pictures,
+  activeVariant,
+  inWorkbench,
   uses,
   onApply,
   onSelectLayer,
@@ -244,14 +260,22 @@ function LocalComponentInspector({
   readonly layerId: string | undefined;
   readonly mode: string;
   readonly pictures: Pictures;
+  readonly activeVariant?: ActiveVariant;
+  readonly inWorkbench?: boolean;
   readonly uses: number;
   readonly onApply: (ops: readonly Op[], label: string, join?: string) => string | undefined;
   readonly onSelectLayer: (layerId: string) => void;
   readonly onBack: () => void;
 }) {
   const [renaming, setRenaming] = useState(false);
-  const allLayers = useMemo(() => componentLayerList(component.root), [component.root]);
-  const activeLayer = layerId ?? component.root.id;
+  const variant = useMemo(
+    () => resolveVariant(component, activeVariant),
+    [component, activeVariant],
+  );
+  const activeTree = variant ? variant.tree : component.root;
+  const allLayers = useMemo(() => componentLayerList(activeTree), [activeTree]);
+  const activeLayer =
+    layerId && (findNode(activeTree, layerId) || ownerOf(layerId)) ? layerId : component.root.id;
   const target = useMemo(
     () =>
       makeComponentTarget({
@@ -260,9 +284,10 @@ function LocalComponentInspector({
         componentId,
         component,
         ids: [activeLayer],
+        ...(activeVariant !== undefined && { activeVariant }),
         apply: onApply,
       }),
-    [doc, mode, componentId, component, activeLayer, onApply],
+    [doc, mode, componentId, component, activeLayer, activeVariant, onApply],
   );
   const components = effectiveComponents(doc);
   const props = Object.entries(component.props ?? {});
@@ -296,20 +321,28 @@ function LocalComponentInspector({
               </button>
             </Tooltip>
           )}
-          <Tooltip label="Show file design">
-            <Button
-              size="xs"
-              variant="ghost"
-              aria-label="Close component inspector"
-              icon={<Glyph name="x" size={12} />}
-              onClick={onBack}
-            />
-          </Tooltip>
+          {!inWorkbench && (
+            <Tooltip label="Show file design">
+              <Button
+                size="xs"
+                variant="ghost"
+                aria-label="Close component inspector"
+                icon={<Glyph name="x" size={12} />}
+                onClick={onBack}
+              />
+            </Tooltip>
+          )}
         </div>
         <p className="screens-comp-insp-id">
           Local component · {componentId}
           {uses > 0 ? ` · ${uses === 1 ? "1 screen" : `${uses} screens`}` : ""}
         </p>
+        {variant && variant.value !== variant.prop.default && (
+          <div className="screens-comp-variant-pill" role="status">
+            <Glyph name="layers-2" size={11} />
+            <span>Variant · {variantLabel(variant.value)}</span>
+          </div>
+        )}
       </header>
 
       <section className="screens-insp-section" aria-label="Component layers">

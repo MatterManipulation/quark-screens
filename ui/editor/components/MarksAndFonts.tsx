@@ -1,6 +1,8 @@
-// Marks & Fonts section on the Components Sheet: custom project image/SVG assets (including
-// carried library assets tagged with `kit`), Matter's built-in `matter:*` glyphs, and custom
-// WOFF2 font faces on Light / Dark / Both tiles.
+// Marks & Fonts section on the Shelf:
+// - Project SVG/PNG marks and used `matter:*` glyphs as crisp 56x56 plates with a 22px mark
+//   centered and name on hover/tooltip; remaining built-in `matter:*` glyphs behind a disclosure.
+// - Custom WOFF2 fonts as full-width 56px specimen rows at 24px with family & weight faint on right.
+import { Tooltip } from "@matter/ui";
 import { type CSSProperties, useEffect, useMemo } from "react";
 import { matterIconNames } from "../../../src/model/icons.js";
 import type { DesignFile } from "../../../src/model/types.js";
@@ -9,7 +11,7 @@ import { assetCatalog, filterAssets } from "../assets/model.js";
 import { Glyph } from "../glyph.js";
 import { iconWords } from "../inspector/IconPicker.js";
 import type { SheetAppearance, SheetBackdrop } from "./ComponentCard.js";
-import { libraryLabel, stageVars } from "./model.js";
+import { libraryLabel, stageVars, usedMatterGlyphs } from "./model.js";
 
 type Props = {
   readonly doc: DesignFile;
@@ -17,9 +19,9 @@ type Props = {
   readonly appearance: SheetAppearance;
   readonly backdrop: SheetBackdrop;
   readonly assetUrl: (id: string) => string | undefined;
+  /** On the Marks & Fonts tab of a file with no marks or fonts yet, show the built-in glyphs open. */
+  readonly catalogOpen?: boolean;
 };
-
-const matterIconSet = new Set(matterIconNames);
 
 /** Concrete CSS font-weight for previewing a static weight (`"500"`) or variable range (`"100 900"`). */
 function sampleFontWeight(weight: string | undefined): number {
@@ -32,28 +34,6 @@ function sampleFontWeight(weight: string | undefined): number {
   return first;
 }
 
-/** Collect `matter:*` glyphs referenced anywhere in the file's screens, components, or libraries. */
-function usedMatterGlyphs(doc: DesignFile): readonly string[] {
-  const found = new Set<string>();
-  const walk = (value: unknown) => {
-    if (typeof value === "string") {
-      if (value.startsWith("matter:") && matterIconSet.has(value)) found.add(value);
-      return;
-    }
-    if (Array.isArray(value)) {
-      for (const item of value) walk(item);
-      return;
-    }
-    if (value && typeof value === "object") {
-      for (const item of Object.values(value)) walk(item);
-    }
-  };
-  walk(doc.pages);
-  walk(doc.components);
-  walk(doc.libraries);
-  return matterIconNames.filter((name) => found.has(name));
-}
-
 function matchesGlyph(name: string, query: string): boolean {
   const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
   if (!words.length) return true;
@@ -64,48 +44,35 @@ function matchesGlyph(name: string, query: string): boolean {
 function MatterGlyphGrid({
   glyphs,
   label,
-  appearance,
+  surface,
   backdrop,
-  surfaces,
-  lightVars,
-  darkVars,
+  vars,
 }: {
   readonly glyphs: readonly string[];
   readonly label: string;
-  readonly appearance: SheetAppearance;
+  readonly surface: "light" | "dark";
   readonly backdrop: SheetBackdrop;
-  readonly surfaces: readonly ("light" | "dark")[];
-  readonly lightVars: CSSProperties;
-  readonly darkVars: CSSProperties;
+  readonly vars: CSSProperties;
 }) {
   return (
     <ul className="screens-marks-grid" aria-label={label}>
       {glyphs.map((name) => {
         const title = iconWords(name);
+        const hint = `${title} · ${name}`;
         return (
           <li key={name} className="screens-mark-tile" data-glyph={name}>
-            <div className="screens-mark-preview" data-both={appearance === "both" || undefined}>
-              {surfaces.map((surface) => (
-                <div
-                  key={surface}
-                  className="screens-mark-well"
-                  data-surface={surface}
-                  data-backdrop={backdrop}
-                  style={surface === "light" ? lightVars : darkVars}
-                >
-                  <Glyph name={name} size={28} />
-                </div>
-              ))}
-            </div>
-            <div className="screens-mark-meta">
-              <div className="screens-mark-title-row">
-                <span className="screens-mark-name" title={title}>
-                  {title}
-                </span>
-                <span className="screens-comp-card-badge">Matter</span>
+            <Tooltip label={hint}>
+              <div
+                role="img"
+                className="screens-mark-well"
+                data-surface={surface}
+                data-backdrop={backdrop}
+                style={vars}
+                aria-label={hint}
+              >
+                <Glyph name={name} size={22} />
               </div>
-              <span className="screens-mark-sub">{name}</span>
-            </div>
+            </Tooltip>
           </li>
         );
       })}
@@ -113,7 +80,14 @@ function MatterGlyphGrid({
   );
 }
 
-export function MarksAndFonts({ doc, query, appearance, backdrop, assetUrl }: Props) {
+export function MarksAndFonts({
+  doc,
+  query,
+  appearance,
+  backdrop,
+  assetUrl,
+  catalogOpen = false,
+}: Props) {
   useEffect(() => {
     void registerDocFonts(doc, assetUrl);
   }, [doc, assetUrl]);
@@ -138,10 +112,8 @@ export function MarksAndFonts({ doc, query, appearance, backdrop, assetUrl }: Pr
     [usedGlyphSet, query],
   );
 
-  const surfaces: readonly ("light" | "dark")[] =
-    appearance === "both" ? ["light", "dark"] : [appearance];
-  const lightVars = useMemo(() => stageVars(doc, "light") as CSSProperties, [doc]);
-  const darkVars = useMemo(() => stageVars(doc, "dark") as CSSProperties, [doc]);
+  const surface: "light" | "dark" = appearance === "dark" ? "dark" : "light";
+  const vars = useMemo(() => stageVars(doc, surface) as CSSProperties, [doc, surface]);
   const trimmed = query.trim();
   const primaryCount = marks.length + fonts.length + filteredUsedGlyphs.length;
 
@@ -157,18 +129,16 @@ export function MarksAndFonts({ doc, query, appearance, backdrop, assetUrl }: Pr
             : "No custom marks or fonts in this file yet."}
         </div>
         {!trimmed && filteredRefGlyphs.length > 0 && (
-          <details className="screens-marks-ref">
+          <details className="screens-marks-ref" open={catalogOpen}>
             <summary className="screens-marks-ref-summary">
               Built-in Matter glyphs · {filteredRefGlyphs.length}
             </summary>
             <MatterGlyphGrid
               glyphs={filteredRefGlyphs}
               label="Built-in Matter glyphs"
-              appearance={appearance}
+              surface={surface}
               backdrop={backdrop}
-              surfaces={surfaces}
-              lightVars={lightVars}
-              darkVars={darkVars}
+              vars={vars}
             />
           </details>
         )}
@@ -190,39 +160,25 @@ export function MarksAndFonts({ doc, query, appearance, backdrop, assetUrl }: Pr
           {marks.map((entry) => {
             const url = assetUrl(entry.id);
             const from = entry.asset.kit ? libraryLabel(doc, entry.asset.kit) : undefined;
+            const hint = from ? `${entry.label} · ${from}` : entry.label;
             return (
               <li key={entry.id} className="screens-mark-tile" data-asset={entry.id}>
-                <div
-                  className="screens-mark-preview"
-                  data-both={appearance === "both" || undefined}
-                >
-                  {surfaces.map((surface) => (
-                    <div
-                      key={surface}
-                      className="screens-mark-well"
-                      data-surface={surface}
-                      data-backdrop={backdrop}
-                      style={surface === "light" ? lightVars : darkVars}
-                    >
-                      {url ? (
-                        <img src={url} alt={entry.label} draggable={false} />
-                      ) : (
-                        <Glyph name="image" size={18} />
-                      )}
-                    </div>
-                  ))}
-                </div>
-                <div className="screens-mark-meta">
-                  <div className="screens-mark-title-row">
-                    <span className="screens-mark-name" title={entry.label}>
-                      {entry.label}
-                    </span>
-                    {from && <span className="screens-comp-card-badge">{from}</span>}
+                <Tooltip label={hint}>
+                  <div
+                    role="img"
+                    className="screens-mark-well"
+                    data-surface={surface}
+                    data-backdrop={backdrop}
+                    style={vars}
+                    aria-label={hint}
+                  >
+                    {url ? (
+                      <img src={url} alt={entry.label} draggable={false} />
+                    ) : (
+                      <Glyph name="image" size={22} />
+                    )}
                   </div>
-                  <span className="screens-mark-sub">
-                    {entry.kind} · {entry.asset.w}×{entry.asset.h}
-                  </span>
-                </div>
+                </Tooltip>
               </li>
             );
           })}
@@ -233,16 +189,14 @@ export function MarksAndFonts({ doc, query, appearance, backdrop, assetUrl }: Pr
         <MatterGlyphGrid
           glyphs={filteredUsedGlyphs}
           label="Matter glyphs used"
-          appearance={appearance}
+          surface={surface}
           backdrop={backdrop}
-          surfaces={surfaces}
-          lightVars={lightVars}
-          darkVars={darkVars}
+          vars={vars}
         />
       )}
 
       {fonts.length > 0 && (
-        <ul className="screens-marks-grid" aria-label="Custom fonts">
+        <ul className="screens-font-list" aria-label="Custom fonts">
           {fonts.map((entry) => {
             const family = customFontFamily(entry.asset);
             const from = entry.asset.kit ? libraryLabel(doc, entry.asset.kit) : undefined;
@@ -251,42 +205,28 @@ export function MarksAndFonts({ doc, query, appearance, backdrop, assetUrl }: Pr
                 ? `${entry.asset.weight ?? "400"} italic`
                 : (entry.asset.weight ?? "400");
             return (
-              <li key={entry.id} className="screens-mark-tile" data-font={entry.id}>
-                <div
-                  className="screens-mark-preview"
-                  data-both={appearance === "both" || undefined}
+              <li
+                key={entry.id}
+                className="screens-font-row"
+                data-font={entry.id}
+                data-surface={surface}
+                data-backdrop={backdrop}
+                style={vars}
+              >
+                <span
+                  className="screens-font-sample"
+                  style={{
+                    fontFamily: `"${family}"`,
+                    fontStyle: entry.asset.style ?? "normal",
+                    fontWeight: sampleFontWeight(entry.asset.weight),
+                  }}
                 >
-                  {surfaces.map((surface) => (
-                    <div
-                      key={surface}
-                      className="screens-mark-well"
-                      data-surface={surface}
-                      data-backdrop={backdrop}
-                      style={surface === "light" ? lightVars : darkVars}
-                    >
-                      <div
-                        className="screens-font-sample"
-                        style={{
-                          fontFamily: `"${family}"`,
-                          fontStyle: entry.asset.style ?? "normal",
-                          fontWeight: sampleFontWeight(entry.asset.weight),
-                        }}
-                      >
-                        <span className="screens-font-aa">Aa</span>
-                        <span className="screens-font-line">The quick brown fox</span>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-                <div className="screens-mark-meta">
-                  <div className="screens-mark-title-row">
-                    <span className="screens-mark-name" title={family}>
-                      {family}
-                    </span>
-                    {from && <span className="screens-comp-card-badge">{from}</span>}
-                  </div>
-                  <span className="screens-mark-sub">WOFF2 · {descriptor}</span>
-                </div>
+                  {family} — The quick brown fox
+                </span>
+                <span className="screens-font-meta">
+                  {family} · {descriptor}
+                  {from ? ` · ${from}` : ""}
+                </span>
               </li>
             );
           })}
@@ -298,11 +238,9 @@ export function MarksAndFonts({ doc, query, appearance, backdrop, assetUrl }: Pr
           <MatterGlyphGrid
             glyphs={filteredRefGlyphs}
             label="Built-in Matter glyphs"
-            appearance={appearance}
+            surface={surface}
             backdrop={backdrop}
-            surfaces={surfaces}
-            lightVars={lightVars}
-            darkVars={darkVars}
+            vars={vars}
           />
         ) : (
           <details className="screens-marks-ref">
@@ -314,11 +252,9 @@ export function MarksAndFonts({ doc, query, appearance, backdrop, assetUrl }: Pr
             <MatterGlyphGrid
               glyphs={filteredRefGlyphs}
               label="Built-in Matter glyphs"
-              appearance={appearance}
+              surface={surface}
               backdrop={backdrop}
-              surfaces={surfaces}
-              lightVars={lightVars}
-              darkVars={darkVars}
+              vars={vars}
             />
           </details>
         ))}

@@ -260,7 +260,12 @@
 .screens-file-title {
   display: flex;
   align-items: center;
+  gap: 5px;
   max-width: 100%;
+}
+.screens-file-chevron {
+  flex-shrink: 0;
+  color: var(--matter-text-faint);
 }
 /* A file changed elsewhere since this window saw it: a quiet mark, never a jump. */
 .screens-row-changed {

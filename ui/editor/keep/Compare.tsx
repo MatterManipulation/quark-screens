@@ -1,17 +1,20 @@
 // Compare: what the picked option changes, now beside proposed. The proposed side is what
 // Keep would make: the proposal merged over the file as it is now, each side drawing its
-// own pictures. Screens first, each as two
-// pictures; then tokens, components, links, pictures, pages and the rest as rows. With one
+// own pictures. Screens first, each as two pictures; then components, each drawn alone at
+// 1:1; then tokens, links, pictures, pages and the rest as rows. With one
 // change (no named options) each part has a checkbox, and a part a chosen one needs shows
 // what brings it.
 import "./keep.css";
 import { Button } from "@matter/ui";
 import { screenById } from "../../../src/model/edit.js";
+import { effectiveComponents } from "../../../src/model/library-view.js";
 import type { DesignFile } from "../../../src/model/types.js";
 import type { OptionWire, PartWire } from "../../../src/service.js";
 import { Fitted } from "../../art/Fitted.js";
 import { nameList } from "../../held/choices.js";
+import { variantLabel } from "../components/model.js";
 import { Check } from "./Check.js";
+import { ComponentPair, changedVariant } from "./ComponentPair.js";
 import { type AssetUrlOf, SideView } from "./SideView.js";
 import type { PartsChoice } from "./useParts.js";
 import { changedState, groupTitles, partSide } from "./values.js";
@@ -58,7 +61,10 @@ export function Compare({ current, proposed, option, mode, assetUrlOf, onGoTo, c
   const screenPart = new Map(
     parts.filter((part) => part.kind === "screen").map((part) => [part.id.slice(7), part]),
   );
+  // Components are drawn, not listed: each as Now beside Proposed at 1:1.
+  const componentParts = parts.filter((part) => part.kind === "component");
   const groups = (Object.keys(groupTitles) as (keyof typeof groupTitles)[])
+    .filter((kind) => kind !== "component")
     .map((kind) => ({ kind, items: parts.filter((part) => part.kind === kind) }))
     .filter((group) => group.items.length > 0);
   const screens = [
@@ -71,7 +77,7 @@ export function Compare({ current, proposed, option, mode, assetUrlOf, onGoTo, c
         <span>Now</span>
         <span>{option.name || "Proposed"}</span>
       </div>
-      {screens.length === 0 && groups.length === 0 && (
+      {screens.length === 0 && componentParts.length === 0 && groups.length === 0 && (
         <p className="screens-compare-absent">No screens or items changed in this update.</p>
       )}
       <ul className="screens-compare-list">
@@ -132,6 +138,45 @@ export function Compare({ current, proposed, option, mode, assetUrlOf, onGoTo, c
           );
         })}
       </ul>
+      {componentParts.length > 0 && (
+        <section className="screens-keep-group" aria-label={groupTitles.component}>
+          <h3 className="screens-keep-group-title">{groupTitles.component}</h3>
+          <ul className="screens-compare-list">
+            {componentParts.map((part) => {
+              const componentId = part.id.slice("component:".length);
+              const variant = changedVariant(
+                effectiveComponents(current)?.[componentId],
+                effectiveComponents(proposed)?.[componentId],
+              );
+              return (
+                <li key={part.id} className="screens-compare-pair" data-kind="component">
+                  <h3 className="screens-compare-name">
+                    {choice && <PartCheck part={part} choice={choice} />}
+                    <span className="screens-compare-component-name">{part.name}</span>
+                    {changeWords[part.change] && (
+                      <span className="screens-keep-tag">{changeWords[part.change]}</span>
+                    )}
+                    {variant && (
+                      <span className="screens-keep-tag">{variantLabel(variant.value)}</span>
+                    )}
+                    <Brought part={part} choice={choice} />
+                  </h3>
+                  <ComponentPair
+                    componentId={componentId}
+                    current={current}
+                    proposed={proposed}
+                    mode={mode}
+                    nowUrl={nowUrl}
+                    proposedUrl={proposedUrl}
+                    proposedKey={`${option.name}/${part.id}`}
+                    {...(variant && { variant })}
+                  />
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
       {groups.map((group) => (
         <section
           key={group.kind}

@@ -6,7 +6,7 @@ import { type PointerEvent, useEffect, useRef, useState } from "react";
 import type { Op } from "../../src/model/edit.js";
 import { effectiveComponents } from "../../src/model/library-view.js";
 import type { DesignFile, Node, Page, Screen } from "../../src/model/types.js";
-import { hasComponentsSheet, totalComponentCount } from "./components/model.js";
+import { totalComponentCount } from "./components/model.js";
 import { Glyph } from "./glyph.js";
 import { LayerTree } from "./LayerTree.js";
 import { RowMenu } from "./RowMenu.js";
@@ -156,7 +156,7 @@ export function ScreenList(props: Props) {
     ],
   ];
 
-  const showComponentsRow = hasComponentsSheet(doc) && Boolean(props.onComponents);
+  const showComponentsRow = Boolean(props.onComponents);
   const componentCount = showComponentsRow ? totalComponentCount(doc) : 0;
   const components = effectiveComponents(doc);
 
@@ -169,7 +169,9 @@ export function ScreenList(props: Props) {
         >
           <button type="button" className="screens-row-pick" onClick={props.onComponents}>
             <Glyph name="component" size={13} className="screens-row-glyph" />
-            <span className="screens-row-title">Components · {componentCount}</span>
+            <span className="screens-row-title">
+              {componentCount > 0 ? `Components · ${componentCount}` : "Components"}
+            </span>
           </button>
         </div>
       )}

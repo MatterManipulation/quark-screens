@@ -81,6 +81,11 @@ export type ArtProps = {
   readonly hideUnder?: boolean;
   /** Decorative outgoing transition snapshot: omits `data-layer` so live queries hit the incoming screen. */
   readonly outgoing?: boolean;
+  /**
+   * One component drawn alone at its true size: a hug height takes its content's height (no
+   * 200 px floor), and a width of 0 or less takes its content's width.
+   */
+  readonly specimen?: boolean;
 };
 
 type Ctx = {
@@ -828,6 +833,8 @@ type BodyProps = Pick<
   readonly liveMotion: boolean;
   readonly capture: boolean;
   readonly beneath: boolean;
+  /** A hug-width specimen: the root takes its content's width. */
+  readonly fit?: boolean;
 };
 
 /** One screen's layers (and its keyboard), inside the frame Art draws. */
@@ -845,6 +852,7 @@ function Body({
   tree,
   typing,
   beneath,
+  fit = false,
 }: BodyProps) {
   // Linked libraries' tokens sit beneath the file's own (memoised per file, so this holds).
   const tokens = effectiveTokens(file);
@@ -890,7 +898,7 @@ function Body({
             : undefined
         }
         style={css(
-          rootCss(root, { resolve, parent: undefined, insets: ctx.insets }, screen.h, keys),
+          rootCss(root, { resolve, parent: undefined, insets: ctx.insets }, screen.h, keys, fit),
         )}
         {...scrollAttrs(root, true)}
         {...pressHandlers(root, ctx)}
@@ -942,6 +950,7 @@ export const Art = memo(function Art({
   typing,
   hideUnder = false,
   outgoing = false,
+  specimen = false,
 }: ArtProps) {
   // Every place a design is drawn (board, Try it, card, review) uses Screens' own fonts:
   // registered once per window, so a fresh home doesn't fall back to Matter's.
@@ -961,7 +970,8 @@ export const Art = memo(function Art({
     <div
       className="screens-art"
       data-screen={screen.id}
-      style={css(screenCss(drawnWidth, screen.h))}
+      style={css(screenCss(drawnWidth, screen.h, specimen))}
+      data-specimen={specimen || undefined}
       inert={inert || undefined}
     >
       {!hideUnder && beneath.length > 0 && (
@@ -998,6 +1008,7 @@ export const Art = memo(function Art({
         tree={tree}
         typing={typing}
         beneath={outgoing}
+        fit={specimen && drawnWidth <= 0}
       />
     </div>
   );

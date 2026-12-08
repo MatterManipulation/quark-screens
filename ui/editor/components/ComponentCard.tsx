@@ -1,42 +1,40 @@
-// One component's variant matrix card on the Components Sheet: renders all primary variant
-// options side-by-side in Light, Dark, or Both, over Window or Glass, with live secondary prop
-// chips and number sliders; canvas layers inside play live.
-import { Button } from "@matter/ui";
+// One component's specimen plate on the Shelf: the specimen at true 1:1 size on `--sheet-ground`,
+// a 24px caption bar underneath, and a natural card width (`--card-w`) the Shelf's wrapping rows
+// grow from. Variants never stack: small ones stand side by side in one strip; when the strip would
+// be too wide (or there are more than six), the default stands alone with a `Idle · 3` switcher.
+import { ActionMenu, type MenuGroups, useActionMenu } from "@matter/ui";
 import { type CSSProperties, useMemo, useState } from "react";
 import { withLibraries } from "../../../src/model/library-view.js";
-import type { DesignFile, PropValue } from "../../../src/model/types.js";
+import type { DesignFile } from "../../../src/model/types.js";
 import { Art } from "../../art/Art.js";
 import { Glyph } from "../glyph.js";
 import {
   modeForAppearance,
   primaryVariantProp,
   type SheetComponent,
-  secondaryInteractiveProps,
+  specimenLayout,
   specimenScreen,
   stageVars,
+  variantLabel,
 } from "./model.js";
-import { NumberChip } from "./ParamControls.js";
+import { SpecimenFit } from "./SpecimenFit.js";
 
 export type SheetAppearance = "light" | "dark" | "both";
 export type SheetBackdrop = "window" | "glass";
 
+/** Tallest a specimen stands on a plate; a taller one scales down whole instead of being cropped. */
+const SPECIMEN_MAX_H = 520;
+
 type Props = {
   readonly doc: DesignFile;
   readonly item: SheetComponent;
-  readonly appearance: SheetAppearance;
+  readonly appearance: "light" | "dark";
   readonly backdrop: SheetBackdrop;
   readonly selected: boolean;
-  readonly uses: number;
   readonly assetUrl: (id: string) => string | undefined;
-  readonly canOpenLibrary?: boolean;
-  readonly busyDetach?: boolean;
-  readonly locked?: string;
   readonly onSelect: (id: string) => void;
-  readonly onOpenLibrary?: (fileId: string) => void;
-  readonly onDetach?: (componentId: string) => void;
+  readonly onOpenWorkbench?: (id: string, variant?: string) => void;
 };
-
-const cap = (text: string) => (text ? text[0]?.toUpperCase() + text.slice(1) : text);
 
 export function ComponentCard({
   doc,
@@ -44,222 +42,232 @@ export function ComponentCard({
   appearance,
   backdrop,
   selected,
-  uses,
   assetUrl,
-  canOpenLibrary,
-  busyDetach,
-  locked,
   onSelect,
-  onOpenLibrary,
-  onDetach,
+  onOpenWorkbench,
 }: Props) {
   const viewDoc = useMemo(() => withLibraries(doc), [doc]);
   const primary = useMemo(() => primaryVariantProp(item.component), [item.component]);
-  const secondary = useMemo(() => secondaryInteractiveProps(item.component), [item.component]);
-  const [overrides, setOverrides] = useState<Readonly<Record<string, PropValue>>>({});
+  const layout = useMemo(() => specimenLayout(item.component), [item.component]);
+  const variantCount = layout.variantCount;
+  const usesSwitcher = Boolean(primary && variantCount > 1 && !layout.sideBySide);
 
-  const activeSecondary = useMemo(() => {
-    const props: Record<string, PropValue> = {};
-    for (const prop of secondary) {
-      const val = overrides[prop.name];
-      if (val !== undefined) props[prop.name] = val;
-    }
-    return props;
-  }, [secondary, overrides]);
+  const [pickedVariant, setPickedVariant] = useState<string | undefined>();
+  const [hoveredVariant, setHoveredVariant] = useState<string | undefined>();
+  const switcherMenu = useActionMenu();
+
+  const activeVariant = primary
+    ? pickedVariant && primary.options.includes(pickedVariant)
+      ? pickedVariant
+      : primary.default
+    : undefined;
+
+  const hostWidth = item.component.root.w === "fill" ? layout.cellW : undefined;
 
   const cells = useMemo(() => {
     if (!primary) {
       return [
         {
           key: "default",
+          variant: undefined as string | undefined,
           label: undefined as string | undefined,
-          screen: specimenScreen(viewDoc, item.id, activeSecondary),
+          screen: specimenScreen(viewDoc, item.id, undefined, hostWidth),
+        },
+      ];
+    }
+    if (usesSwitcher) {
+      const option = activeVariant ?? primary.default;
+      return [
+        {
+          key: option,
+          variant: option,
+          label: undefined as string | undefined,
+          screen: specimenScreen(viewDoc, item.id, { [primary.name]: option }, hostWidth),
         },
       ];
     }
     return primary.options.map((option) => ({
       key: option,
-      label: cap(option),
-      screen: specimenScreen(viewDoc, item.id, { ...activeSecondary, [primary.name]: option }),
+      variant: option,
+      label: variantLabel(option),
+      screen: specimenScreen(viewDoc, item.id, { [primary.name]: option }, hostWidth),
     }));
-  }, [primary, viewDoc, item.id, activeSecondary]);
+  }, [primary, usesSwitcher, activeVariant, viewDoc, item.id, hostWidth]);
 
-  const surfaces: readonly ("light" | "dark")[] =
-    appearance === "both" ? ["light", "dark"] : [appearance];
+  const multiInteractive = !usesSwitcher && variantCount > 1;
+  const mode = modeForAppearance(doc.tokens.modes, appearance);
+  const vars = useMemo(() => stageVars(doc, appearance) as CSSProperties, [doc, appearance]);
+  const cardStyle = useMemo(
+    () => ({ "--card-w": `${layout.cardW}px` }) as CSSProperties,
+    [layout.cardW],
+  );
+  const isLinked = item.kit !== undefined && item.library !== undefined;
 
-  const linkedLibrary = item.kit !== undefined ? item.library : undefined;
-  const isLinked = linkedLibrary !== undefined;
+  const open = (variant?: string) => {
+    onSelect(item.id);
+    onOpenWorkbench?.(item.id, variant);
+  };
+
+  const switcherGroups: MenuGroups = useMemo(() => {
+    if (!primary || !usesSwitcher) return [];
+    return [
+      primary.options.map((option) => ({
+        kind: "choice" as const,
+        label: variantLabel(option),
+        checked: option === activeVariant,
+        onSelect: () => setPickedVariant(option),
+      })),
+    ];
+  }, [primary, usesSwitcher, activeVariant]);
+
+  const pane = (
+    <div
+      className="screens-specimen-pane"
+      data-band={layout.band}
+      data-multi={multiInteractive || undefined}
+    >
+      {cells.map((cell) => {
+        const specimen = (
+          <SpecimenFit
+            width={cell.screen.w}
+            hugW={Boolean(cell.screen.hugW)}
+            maxHeight={SPECIMEN_MAX_H}
+          >
+            <Art
+              file={viewDoc}
+              screen={cell.screen}
+              mode={mode}
+              assetUrl={assetUrl}
+              still
+              liveMotion
+              inert
+              specimen
+            />
+          </SpecimenFit>
+        );
+        if (!multiInteractive) {
+          return (
+            <div key={cell.key} className="screens-specimen-cell" data-variant={cell.key}>
+              {specimen}
+            </div>
+          );
+        }
+        return (
+          <button
+            key={cell.key}
+            type="button"
+            className="screens-specimen-cell"
+            data-variant={cell.key}
+            data-interactive=""
+            aria-label={`${item.component.name}: ${cell.label ?? cell.key}`}
+            onMouseEnter={() => setHoveredVariant(cell.variant)}
+            onMouseLeave={() =>
+              setHoveredVariant((prev) => (prev === cell.variant ? undefined : prev))
+            }
+            onFocus={() => setHoveredVariant(cell.variant)}
+            onBlur={() => setHoveredVariant((prev) => (prev === cell.variant ? undefined : prev))}
+            onClick={(event) => {
+              event.stopPropagation();
+              open(cell.variant);
+            }}
+          >
+            {specimen}
+            {cell.label && <span className="screens-specimen-caption">{cell.label}</span>}
+          </button>
+        );
+      })}
+    </div>
+  );
 
   return (
     <article
       className="screens-comp-card"
       data-component={item.id}
+      data-band={layout.band}
+      data-layout={layout.sideBySide ? "strip" : "single"}
       data-source={isLinked ? "library" : "local"}
       data-selected={selected || undefined}
       aria-label={item.component.name}
+      style={cardStyle}
     >
-      <header className="screens-comp-card-head">
+      {multiInteractive ? (
+        // biome-ignore lint/a11y/useKeyWithClickEvents: keyboard activation uses the variant buttons and caption button
+        // biome-ignore lint/a11y/noStaticElementInteractions: background click mirrors caption button without nesting interactive controls
+        <div
+          className="screens-specimen-plate screens-specimen-stage"
+          data-surface={appearance}
+          data-backdrop={backdrop}
+          style={vars}
+          onClick={() => open(activeVariant)}
+        >
+          {pane}
+        </div>
+      ) : (
         <button
           type="button"
-          className="screens-comp-card-pick"
-          aria-pressed={selected}
-          onClick={() => onSelect(item.id)}
+          className="screens-specimen-plate screens-specimen-stage"
+          aria-label={`Open ${item.component.name}`}
+          data-surface={appearance}
+          data-backdrop={backdrop}
+          style={vars}
+          onClick={() => open(activeVariant)}
         >
-          <Glyph name="component" size={13} className="screens-row-glyph" />
-          <span className="screens-comp-card-name">{item.component.name}</span>
-          <span className="screens-comp-card-badge">
-            {linkedLibrary ? linkedLibrary.title : "Local"}
-          </span>
+          {pane}
         </button>
-        {uses > 0 && (
-          <span className="screens-comp-card-uses">
-            {uses === 1 ? "1 screen" : `${uses} screens`}
-          </span>
-        )}
-        {secondary.length > 0 && (
-          <fieldset
-            className="screens-comp-chips"
-            aria-label={`Properties for ${item.component.name}`}
-          >
-            {secondary.map((prop) => {
-              if (prop.kind === "number") {
-                const value = overrides[prop.name];
-                return (
-                  <NumberChip
-                    key={prop.name}
-                    name={prop.name}
-                    min={prop.min}
-                    max={prop.max}
-                    {...(prop.step !== undefined && { step: prop.step })}
-                    value={typeof value === "number" ? value : prop.default}
-                    onValue={(next) => setOverrides((prev) => ({ ...prev, [prop.name]: next }))}
-                  />
-                );
-              }
-              if (prop.kind === "toggle") {
-                const current =
-                  typeof overrides[prop.name] === "boolean"
-                    ? (overrides[prop.name] as boolean)
-                    : prop.default;
-                return (
-                  <button
-                    key={prop.name}
-                    type="button"
-                    className="screens-prop-chip"
-                    aria-pressed={current}
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      setOverrides((prev) => ({ ...prev, [prop.name]: !current }));
-                    }}
-                  >
-                    <span className="screens-prop-chip-dot" aria-hidden="true" />
-                    <span className="screens-prop-chip-val">{cap(prop.name)}</span>
-                  </button>
-                );
-              }
-              const current =
-                typeof overrides[prop.name] === "string" &&
-                prop.options.includes(overrides[prop.name] as string)
-                  ? (overrides[prop.name] as string)
-                  : prop.default;
-              const nextIndex = (prop.options.indexOf(current) + 1) % prop.options.length;
-              const nextOption = prop.options[nextIndex] ?? prop.default;
-              return (
-                <button
-                  key={prop.name}
-                  type="button"
-                  className="screens-prop-chip"
-                  title={`${cap(prop.name)}: ${prop.options.join(" · ")}`}
-                  aria-label={`${cap(prop.name)}: ${current}. Switch to ${nextOption}`}
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    setOverrides((prev) => ({ ...prev, [prop.name]: nextOption }));
-                  }}
-                >
-                  <span className="screens-prop-chip-label">{cap(prop.name)}</span>
-                  <span className="screens-prop-chip-val">{cap(current)}</span>
-                </button>
-              );
-            })}
-          </fieldset>
-        )}
-        {linkedLibrary && (
-          <div className="screens-comp-card-acts">
-            {canOpenLibrary && onOpenLibrary && (
-              <Button
-                size="xs"
-                variant="ghost"
-                icon={<Glyph name="external-link" size={12} />}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  onOpenLibrary(linkedLibrary.file);
-                }}
-              >
-                Open in {linkedLibrary.title}
-              </Button>
-            )}
-            {onDetach && (
-              <Button
-                size="xs"
-                variant="ghost"
-                icon={<Glyph name="copy" size={12} />}
-                busy={busyDetach}
-                disabled={Boolean(locked)}
-                title={locked}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  onDetach(item.id);
-                }}
-              >
-                Copy to this file
-              </Button>
-            )}
-          </div>
-        )}
-      </header>
+      )}
 
-      <div className="screens-comp-surfaces" data-both={appearance === "both" || undefined}>
-        {surfaces.map((surface) => {
-          const mode = modeForAppearance(doc.tokens.modes, surface);
-          const vars = stageVars(doc, surface) as CSSProperties;
-          return (
-            // biome-ignore lint/a11y/useKeyWithClickEvents: keyboard selection uses the card header button
-            // biome-ignore lint/a11y/noStaticElementInteractions: stage click mirrors card header button
-            <div
-              key={surface}
-              className="screens-specimen-stage"
-              data-surface={surface}
-              data-backdrop={backdrop}
-              style={vars}
-              onClick={() => onSelect(item.id)}
+      <footer className="screens-comp-caption">
+        <button
+          type="button"
+          className="screens-comp-caption-name"
+          aria-pressed={selected}
+          onClick={() => open(activeVariant)}
+        >
+          {item.component.name}
+        </button>
+
+        {usesSwitcher && primary && activeVariant ? (
+          <div className="screens-comp-caption-end">
+            <button
+              type="button"
+              className="screens-variant-switcher"
+              aria-label={`Switch ${primary.name} (${variantLabel(activeVariant)}, ${variantCount} options)`}
+              {...switcherMenu.button}
+              onClick={(event) => {
+                event.stopPropagation();
+                switcherMenu.button.onClick(event);
+              }}
             >
-              {appearance === "both" && (
-                <span className="screens-specimen-mode-tag">
-                  {surface === "light" ? "Light" : "Dark"}
-                </span>
-              )}
-              <div className="screens-specimen-pane">
-                {cells.map((cell) => (
-                  <div key={cell.key} className="screens-specimen-cell" data-variant={cell.key}>
-                    <div className="screens-specimen-art">
-                      <Art
-                        file={viewDoc}
-                        screen={cell.screen}
-                        mode={mode}
-                        assetUrl={assetUrl}
-                        still
-                        liveMotion
-                        inert
-                      />
-                    </div>
-                    {cell.label && <span className="screens-specimen-caption">{cell.label}</span>}
-                  </div>
-                ))}
-              </div>
-            </div>
-          );
-        })}
-      </div>
+              <span>
+                {variantLabel(activeVariant)} · {variantCount}
+              </span>
+              <Glyph name="chevron-down" size={11} />
+            </button>
+            <ActionMenu
+              menu={switcherMenu}
+              label={`${item.component.name} ${primary.name}`}
+              groups={switcherGroups}
+            />
+          </div>
+        ) : variantCount > 1 ? (
+          <span className="screens-comp-caption-meta">
+            {hoveredVariant ? (
+              <span className="screens-comp-caption-hover">{variantLabel(hoveredVariant)}</span>
+            ) : (
+              <>
+                {variantCount <= 4 && (
+                  <span className="screens-variant-dots" aria-hidden="true">
+                    {primary?.options.map((opt) => (
+                      <span key={opt} className="screens-variant-dot" />
+                    ))}
+                  </span>
+                )}
+                <span>{variantCount} variants</span>
+              </>
+            )}
+          </span>
+        ) : null}
+      </footer>
     </article>
   );
 }

@@ -86,6 +86,7 @@ function FileRow({
   file,
   own,
   active,
+  expanded,
   away,
   changed,
   onOpen,
@@ -96,6 +97,7 @@ function FileRow({
   file: FileSummary;
   own: boolean;
   active: boolean;
+  expanded?: boolean;
   away: boolean;
   changed: boolean;
   onOpen: () => void;
@@ -107,8 +109,22 @@ function FileRow({
   return (
     <li className="screens-file" data-open={active || undefined}>
       <div className="screens-row screens-file-row" aria-current={active ? "true" : undefined}>
-        <button type="button" className="screens-row-pick" onClick={onOpen}>
+        <button
+          type="button"
+          className="screens-row-pick"
+          aria-expanded={expanded}
+          onClick={onOpen}
+        >
           <span className="screens-file-title">
+            {active && (
+              <Glyph
+                name="chevron-right"
+                size={12}
+                className={
+                  expanded ? "screens-file-chevron screens-turned" : "screens-file-chevron"
+                }
+              />
+            )}
             <span className="screens-row-title">{file.title}</span>
             {changed && (
               <span className="screens-row-changed" role="img" aria-label="Changed elsewhere" />
@@ -273,6 +289,7 @@ function ComputerLibrary({
   const [sharing, setSharing] = useState<FileSummary>();
   const [menus, setMenus] = useState<ReadonlySet<string>>(new Set());
   const [showArchived, setShowArchived] = useState(false);
+  const [collapsedId, setCollapsedId] = useState<string | undefined>();
 
   // Latest values read when an async act finishes, so switching computers mid-call never
   // redirects the destination window or selects a stale replacement.
@@ -370,19 +387,28 @@ function ComputerLibrary({
   const rows = (list: readonly FileSummary[]) =>
     list.map((file) => {
       const active = own && file.id === current;
+      const expanded = active ? collapsedId !== file.id : undefined;
       return (
         <FileRow
           key={file.id}
           file={file}
           own={own}
           active={active}
+          expanded={expanded}
           away={away}
           changed={!active && changed.has(file.id)}
-          onOpen={() => openFile(file.id)}
+          onOpen={() => {
+            if (active) {
+              setCollapsedId((prev) => (prev === file.id ? undefined : file.id));
+              return;
+            }
+            setCollapsedId(undefined);
+            openFile(file.id);
+          }}
           onAct={(act) => void handleAct(file, act)}
           onMenu={(open) => onMenu(file.id, open)}
         >
-          {active && doc && (
+          {active && expanded && doc && (
             <ScreenList
               doc={doc}
               screen={screen}

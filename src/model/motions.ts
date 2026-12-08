@@ -2,6 +2,7 @@
 // resolvers, deterministic code hashing for still cache keys, and edit ops.
 import { type Problem, record } from "./check-context.js";
 import { fields } from "./fields.js";
+import { motionImportProblem } from "./motion-imports.js";
 import { stateTree } from "./states.js";
 import type { Resolver } from "./tokens.js";
 import {
@@ -120,6 +121,9 @@ export function checkMotion(
     report(at, "code: give non-empty ES module source code.");
   } else if (motionCodeBytes(value.code) > motionLimits.codeBytes) {
     report(at, `code: motion source may be at most ${motionLimits.codeBytes} UTF-8 bytes (64 KB).`);
+  } else {
+    const imports = motionImportProblem(value.code);
+    if (imports) report(at, imports);
   }
   if (value.fps !== undefined) {
     if (
@@ -414,6 +418,8 @@ export function applyMotionOp(
       `motions/${op.id}`,
       `code: motion source may be at most ${motionLimits.codeBytes} UTF-8 bytes (64 KB).`,
     );
+  const imports = motionImportProblem(code);
+  if (imports) fail(`motions/${op.id}`, imports);
   const name = op.name ?? existing?.name;
   if (name === undefined) fail(`motions/${op.id}`, "name: give the motion a name.");
 

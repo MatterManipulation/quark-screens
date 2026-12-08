@@ -271,3 +271,28 @@
     padding: 10px 12px;
   }
 }
+
+/* ━━ Components in Compare: Now beside Proposed, each alone at 1:1 ━━ */
+.screens-compare-sides.screens-compare-specimens {
+  height: auto;
+  align-items: stretch;
+}
+.screens-compare-specimen {
+  display: grid;
+  place-items: safe center;
+  min-width: 0;
+  min-height: 96px;
+  padding: 28px;
+  overflow-x: auto;
+  background: var(--sheet-ground, var(--matter-window));
+  color: var(--sheet-ink, var(--matter-text));
+  border: 1px solid var(--matter-border-subtle);
+  border-radius: var(--matter-radius-large);
+}
+.screens-compare-specimens > .screens-compare-absent {
+  min-height: 96px;
+}
+.screens-compare-component-name {
+  padding: 0 8px;
+  font-weight: 600;
+}

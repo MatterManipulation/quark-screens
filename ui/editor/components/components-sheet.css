@@ -1,4 +1,5 @@
-/* Components Sheet: calm visual specimen gallery for local & linked components, marks, and fonts. */
+/* Components Sheet ("Shelf"): whisper-quiet 44px single-row toolbar, true-size content-proportional
+   specimen gallery, calm stationary glass backdrop, Motions plates, and compact Marks & Fonts. */
 
 .screens-sheet {
   position: absolute;
@@ -18,115 +19,209 @@
   padding-top: calc(var(--screens-bar-h, 52px) + 8px);
 }
 
-/* ━━ Header bar ━━ */
+/* ━━ Single-row 44px toolbar ━━ */
 .screens-sheet-head {
   flex: none;
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
-  gap: 8px 12px;
-  padding: 12px 20px;
+  gap: 12px;
+  height: 44px;
+  min-height: 44px;
+  padding: 0 20px;
   border-bottom: 1px solid var(--matter-border-subtle);
   background: var(--matter-window);
 }
 .screens-stage:has(> .screens-proposal) > .screens-sheet > .screens-sheet-head {
   border-top: 1px solid var(--matter-border-subtle);
 }
-.screens-sheet-search {
-  flex: 1 1 200px;
-  min-width: 160px;
-  max-width: 300px;
-}
-.screens-sheet-controls {
+
+.screens-sheet-tabs {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  margin-left: auto;
+  align-items: stretch;
+  gap: 16px;
+  height: 100%;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
 }
-.screens-sheet-seg > label {
-  padding: 3px 10px;
-  font-size: 12px;
+.screens-sheet-tabs::-webkit-scrollbar {
+  display: none;
+}
+.screens-sheet-tab {
+  all: unset;
+  box-sizing: border-box;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  height: 100%;
+  padding: 0 2px;
+  white-space: nowrap;
+  font: 500 12.5px / 1 var(--matter-font);
+  color: var(--matter-text-secondary);
+  cursor: pointer;
+  transition: color var(--matter-motion-quick) var(--matter-ease-out);
+}
+.screens-sheet-tab:hover {
+  color: var(--matter-text-strong);
+}
+.screens-sheet-tab[aria-selected="true"] {
+  color: var(--matter-text-strong);
+}
+.screens-sheet-tab[aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 1.5px;
+  border-radius: 1px;
+  background: var(--matter-accent);
+}
+.screens-sheet-tab:focus-visible {
+  outline: none;
+  box-shadow: var(--matter-focus-ring);
+  border-radius: var(--matter-radius-small);
 }
 
-/* ━━ Linked Libraries bar ━━ */
-.screens-sheet-libs {
-  flex: none;
+.screens-sheet-controls {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
-  gap: 6px 8px;
-  padding: 8px 20px;
-  border-bottom: 1px solid var(--matter-border-subtle);
-  background: color-mix(in srgb, var(--matter-window) 60%, var(--matter-sunken));
+  gap: 6px;
+  margin-left: auto;
+  flex-shrink: 0;
 }
-.screens-sheet-libs-label {
-  margin-right: 2px;
-  color: var(--matter-text-faint);
-  font-size: 11.5px;
-  font-weight: 500;
-}
-.screens-lib-pill {
+
+.screens-sheet-search-box {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  min-height: 28px;
-  padding: 2px 4px 2px 10px;
+  width: 200px;
+  height: 28px;
+  padding: 0 8px;
   border: 1px solid var(--matter-border-subtle);
-  border-radius: var(--matter-radius-pill);
-  background: var(--matter-raised);
+  border-radius: var(--matter-radius);
+  background: var(--matter-sunken);
   color: var(--matter-text);
-  font-size: 12px;
-  box-shadow: var(--matter-shadow-small);
+  transition:
+    border-color var(--matter-motion-quick) var(--matter-ease-out),
+    background-color var(--matter-motion-quick) var(--matter-ease-out);
 }
-.screens-lib-pill[data-update] {
-  border-color: color-mix(in srgb, var(--matter-accent) 45%, var(--matter-border-subtle));
-  background: color-mix(in srgb, var(--matter-accent) 7%, var(--matter-raised));
+.screens-sheet-search-box:focus-within {
+  border-color: var(--matter-accent);
+  box-shadow: var(--matter-focus-ring);
 }
-.screens-lib-pill-glyph {
+.screens-sheet-search-icon {
   flex: none;
   color: var(--matter-text-faint);
 }
-.screens-lib-pill-title {
-  font-weight: 500;
-  color: var(--matter-text-strong);
+.screens-sheet-search-input {
+  all: unset;
+  flex: 1;
+  min-width: 0;
+  font: 400 12px / 1 var(--matter-font);
+  color: var(--matter-text);
 }
-.screens-lib-pill-rev {
+.screens-sheet-search-input::placeholder {
   color: var(--matter-text-faint);
-  font-variant-numeric: tabular-nums;
 }
-.screens-lib-pill-update {
+.screens-sheet-search-input::-webkit-search-cancel-button {
+  display: none;
+}
+.screens-sheet-search-clear {
   all: unset;
   box-sizing: border-box;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  height: 22px;
-  padding: 0 8px;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
   border-radius: var(--matter-radius-pill);
-  background: color-mix(in srgb, var(--matter-accent) 16%, transparent);
-  color: var(--matter-accent);
-  font-size: 11.5px;
-  font-weight: 600;
+  color: var(--matter-text-faint);
   cursor: pointer;
-  transition: background-color var(--matter-motion-quick) var(--matter-ease-out);
 }
-.screens-lib-pill-update:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--matter-accent) 24%, transparent);
-}
-.screens-lib-pill-update:focus-visible {
-  box-shadow: var(--matter-focus-ring);
-}
-.screens-lib-pill-update:disabled {
-  opacity: 0.5;
-  cursor: default;
+.screens-sheet-search-clear:hover {
+  background: var(--matter-hover);
+  color: var(--matter-text);
 }
 
-/* ━━ Scrollable body ━━ */
+.screens-sheet-icon-btn {
+  all: unset;
+  box-sizing: border-box;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--matter-radius);
+  color: var(--matter-text-secondary);
+  cursor: pointer;
+  transition:
+    background-color var(--matter-motion-quick) var(--matter-ease-out),
+    color var(--matter-motion-quick) var(--matter-ease-out);
+}
+.screens-sheet-icon-btn:hover {
+  background: var(--matter-hover);
+  color: var(--matter-text-strong);
+}
+.screens-sheet-icon-btn:focus-visible {
+  box-shadow: var(--matter-focus-ring);
+}
+
+.screens-sheet-toggle-btn {
+  all: unset;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 9px;
+  border: 1px solid transparent;
+  border-radius: var(--matter-radius);
+  font: 500 12px / 1 var(--matter-font);
+  color: var(--matter-text-secondary);
+  cursor: pointer;
+  transition:
+    background-color var(--matter-motion-quick) var(--matter-ease-out),
+    border-color var(--matter-motion-quick) var(--matter-ease-out),
+    color var(--matter-motion-quick) var(--matter-ease-out);
+}
+.screens-sheet-toggle-btn:hover {
+  background: var(--matter-hover);
+  color: var(--matter-text-strong);
+}
+.screens-sheet-toggle-btn[aria-pressed="true"] {
+  border-color: color-mix(in srgb, var(--matter-accent) 40%, var(--matter-border-subtle));
+  background: color-mix(in srgb, var(--matter-accent) 12%, transparent);
+  color: var(--matter-text-strong);
+}
+.screens-sheet-toggle-btn:focus-visible {
+  box-shadow: var(--matter-focus-ring);
+}
+
+.screens-sheet-lib-menu-wrap {
+  position: relative;
+  display: inline-flex;
+}
+.screens-sheet-update-dot {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--matter-accent);
+  box-shadow: 0 0 0 1.5px var(--matter-window);
+}
+
+/* ━━ Scrollable Shelf body ━━ */
 .screens-sheet-body {
   flex: 1;
   min-height: 0;
   overflow: auto;
+  container-type: inline-size;
   padding: 20px 24px 48px;
   display: flex;
   flex-direction: column;
@@ -140,18 +235,53 @@
 }
 .screens-sheet-section-head {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 8px;
+  min-height: 26px;
 }
 .screens-sheet-section-title {
   margin: 0;
   color: var(--matter-text-strong);
-  font: 600 13.5px / 1.35 var(--matter-font);
+  font: 600 13px / 1.35 var(--matter-font);
+}
+.screens-lib-rev {
+  font-weight: 400;
+  color: var(--matter-text-faint);
+  font-variant-numeric: tabular-nums;
 }
 .screens-sheet-section-meta {
   color: var(--matter-text-faint);
-  font-size: 12px;
+  font-size: 11.5px;
   font-variant-numeric: tabular-nums;
+}
+.screens-lib-update-pill {
+  all: unset;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 9px;
+  border-radius: var(--matter-radius-pill);
+  background: color-mix(in srgb, var(--matter-accent) 16%, transparent);
+  color: var(--matter-accent);
+  font: 600 11.5px / 1 var(--matter-font);
+  cursor: pointer;
+  transition: background-color var(--matter-motion-quick) var(--matter-ease-out);
+}
+.screens-lib-update-pill:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--matter-accent) 24%, transparent);
+}
+.screens-lib-update-pill:focus-visible {
+  box-shadow: var(--matter-focus-ring);
+}
+.screens-lib-update-pill:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.screens-lib-section-menu {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
 }
 
 .screens-sheet-empty {
@@ -168,84 +298,446 @@
   text-align: center;
 }
 
-/* ━━ Component cards grid ━━ */
-.screens-comp-list {
+/* ━━ Specimen Shelf: wrapping rows of natural-width cards, one height per row ━━
+   Each card grows from its natural width (`--card-w`, set per card). Items are sorted short →
+   medium → tall, and cards stretch to their row's height, so every caption sits on one baseline
+   and DOM order is reading order. */
+.screens-comp-grid {
   display: flex;
-  flex-direction: column;
+  flex-wrap: wrap;
+  align-items: stretch;
   gap: 16px;
 }
 
 .screens-comp-card {
   display: flex;
   flex-direction: column;
-  border: 1px solid var(--matter-border-subtle);
-  border-radius: var(--matter-radius-large);
-  background: var(--matter-window);
-  overflow: hidden;
-  transition:
-    border-color var(--matter-motion-quick) var(--matter-ease-out),
-    box-shadow var(--matter-motion-quick) var(--matter-ease-out);
-}
-.screens-comp-card:hover {
-  border-color: var(--matter-border);
-}
-.screens-comp-card[data-selected] {
-  border-color: var(--matter-accent);
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--matter-accent) 45%, transparent);
+  flex: 1 1 var(--card-w, 220px);
+  min-width: min(100%, 168px);
+  max-width: min(100%, max(360px, calc(var(--card-w, 220px) * 1.5)));
 }
 
-.screens-comp-card-head {
+/* ━━ Ultra-clean Specimen Plate ━━ */
+.screens-specimen-plate {
+  all: unset;
+  box-sizing: border-box;
+  position: relative;
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 6px 10px;
-  padding: 10px 14px;
-  border-bottom: 1px solid var(--matter-border-subtle);
-  background: var(--matter-window);
+  justify-content: center;
+  width: 100%;
+  min-width: 0;
+  min-height: 72px;
+  padding: 14px 16px;
+  border: 1px solid var(--matter-border-subtle);
+  border-radius: var(--matter-radius-large);
+  overflow: hidden;
+  cursor: pointer;
+  transition:
+    border-color var(--matter-motion-quick) var(--matter-ease-out),
+    transform var(--matter-motion-quick) var(--matter-ease-out),
+    box-shadow var(--matter-motion-quick) var(--matter-ease-out);
 }
-.screens-comp-card-pick {
+/* A component plate fills its card's height, so plates in one row share one height. */
+.screens-comp-card .screens-specimen-plate {
+  flex: 1 1 auto;
+}
+.screens-comp-card:hover .screens-specimen-plate,
+.screens-motion-card:hover .screens-specimen-plate[data-interactive] {
+  border-color: var(--matter-border);
+}
+/* Press feedback scales a solid plate; a glass plate's fixed backdrop would jump, so it only
+   firms its border instead. */
+.screens-comp-card .screens-specimen-plate:not([data-backdrop="glass"]):active,
+.screens-motion-card .screens-specimen-plate[data-interactive]:not([data-backdrop="glass"]):active {
+  transform: scale(0.99);
+}
+.screens-comp-card .screens-specimen-plate[data-backdrop="glass"]:active,
+.screens-motion-card .screens-specimen-plate[data-interactive][data-backdrop="glass"]:active {
+  border-color: color-mix(in srgb, var(--matter-accent) 45%, var(--matter-border));
+  box-shadow: inset 0 0 0 1px
+    color-mix(in srgb, var(--sheet-ink, var(--matter-text)) 14%, transparent);
+}
+.screens-specimen-plate:focus-visible {
+  outline: none;
+  box-shadow: var(--matter-focus-ring);
+}
+.screens-comp-card[data-selected] .screens-specimen-plate {
+  border-color: var(--matter-accent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--matter-accent) 42%, transparent);
+}
+
+/* Tall specimens are never capped or cropped: SpecimenFit scales a very tall one down whole. */
+
+/* Window backdrop: solid light/dark surface from the design's tokens */
+.screens-specimen-stage[data-backdrop="window"],
+.screens-mark-well[data-backdrop="window"],
+.screens-font-row[data-backdrop="window"] {
+  background: var(--sheet-ground, var(--matter-window));
+  color: var(--sheet-ink, var(--matter-text-secondary));
+}
+
+/* Glass backdrop: ONE calm low-contrast stationary backdrop; components supply their own glass */
+.screens-specimen-stage[data-backdrop="glass"],
+.screens-mark-well[data-backdrop="glass"],
+.screens-font-row[data-backdrop="glass"] {
+  background-color: var(--sheet-ground, var(--matter-sunken));
+  background-image:
+    radial-gradient(
+      64% 58% at 16% 18%,
+      color-mix(in srgb, var(--sheet-accent, var(--matter-accent)) 15%, transparent),
+      transparent 70%
+    ),
+    radial-gradient(
+      58% 54% at 84% 82%,
+      color-mix(in srgb, var(--sheet-ink, var(--matter-text)) 9%, transparent),
+      transparent 72%
+    );
+  background-attachment: fixed;
+  color: var(--sheet-ink, var(--matter-text-secondary));
+}
+
+/* Variants never stack: one strip, side by side, at 1:1 (the card's `--card-w` fits it). */
+.screens-specimen-pane {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  min-width: 0;
+  max-width: 100%;
+}
+.screens-specimen-pane[data-multi] {
+  justify-content: space-evenly;
+  width: 100%;
+}
+
+.screens-specimen-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+  border-radius: var(--matter-radius);
+}
+.screens-specimen-cell[data-interactive] {
+  all: unset;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 2px;
+  border-radius: var(--matter-radius);
+  cursor: pointer;
+  transition: transform var(--matter-motion-quick) var(--matter-ease-out);
+}
+.screens-specimen-pane[data-multi] .screens-specimen-cell {
+  flex: 0 1 auto;
+}
+.screens-specimen-cell[data-interactive]:hover {
+  transform: translateY(-1px);
+}
+.screens-specimen-cell[data-interactive]:active {
+  transform: scale(0.985);
+}
+/* On Glass, a specimen's own glass would re-sample its backdrop mid-press: hold it still. */
+.screens-specimen-stage[data-backdrop="glass"] .screens-specimen-cell[data-interactive]:hover,
+.screens-specimen-stage[data-backdrop="glass"] .screens-specimen-cell[data-interactive]:active {
+  transform: none;
+}
+.screens-specimen-cell[data-interactive]:focus-visible {
+  outline: none;
+  box-shadow: var(--matter-focus-ring);
+}
+
+/* The specimen's own size comes from Art's `specimen` (no 200px floor, a 0 width hugs). */
+.screens-specimen-art {
+  max-width: 100%;
+  overflow: hidden;
+  border-radius: var(--matter-radius-small);
+}
+.screens-specimen-art[data-hug-w] {
+  width: fit-content;
+}
+.screens-specimen-art-inner {
+  transform-origin: 0 0;
+}
+
+.screens-specimen-caption {
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.2;
+  opacity: 0.78;
+}
+
+/* ━━ 24px Caption bar directly below the plate ━━ */
+.screens-comp-caption {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 24px;
+  margin-top: 6px;
+  padding: 0 2px;
+  min-width: 0;
+}
+.screens-comp-caption-name {
+  all: unset;
+  box-sizing: border-box;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 500 12px / 1.3 var(--matter-font);
+  color: var(--matter-text-secondary);
+  cursor: pointer;
+  border-radius: var(--matter-radius-small);
+  transition: color var(--matter-motion-quick) var(--matter-ease-out);
+}
+.screens-comp-card:hover .screens-comp-caption-name,
+.screens-comp-card[data-selected] .screens-comp-caption-name,
+.screens-comp-caption-name:hover {
+  color: var(--matter-text-strong);
+}
+.screens-comp-caption-name:focus-visible {
+  box-shadow: var(--matter-focus-ring);
+}
+.screens-comp-caption-name[data-static] {
+  cursor: default;
+}
+.screens-comp-caption-name[data-static]:hover {
+  color: var(--matter-text-secondary);
+}
+
+.screens-comp-caption-meta {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font: 400 11px / 1 var(--matter-font);
+  color: var(--matter-text-faint);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.screens-comp-caption-hover {
+  color: var(--matter-text-secondary);
+  font-weight: 500;
+}
+.screens-variant-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+.screens-variant-dot {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.45;
+}
+
+.screens-comp-caption-end {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+}
+.screens-variant-switcher {
   all: unset;
   box-sizing: border-box;
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  min-width: 0;
-  padding: 2px 4px;
-  margin-left: -4px;
-  border-radius: var(--matter-radius-small);
+  gap: 4px;
+  height: 20px;
+  padding: 0 7px;
+  border: 1px solid var(--matter-border-subtle);
+  border-radius: var(--matter-radius-pill);
+  background: transparent;
+  color: var(--matter-text-secondary);
+  font: 500 11px / 1 var(--matter-font);
+  font-variant-numeric: tabular-nums;
   cursor: pointer;
+  transition:
+    background-color var(--matter-motion-quick) var(--matter-ease-out),
+    border-color var(--matter-motion-quick) var(--matter-ease-out),
+    color var(--matter-motion-quick) var(--matter-ease-out);
 }
-.screens-comp-card-name {
-  font: 600 13px / 1.35 var(--matter-font);
+.screens-variant-switcher:hover {
+  border-color: var(--matter-border);
+  background: var(--matter-hover);
   color: var(--matter-text-strong);
-  transition: color var(--matter-motion-quick) var(--matter-ease-out);
 }
-.screens-comp-card-pick:hover .screens-comp-card-name {
-  color: var(--matter-accent);
-}
-.screens-comp-card-pick:focus-visible {
+.screens-variant-switcher:focus-visible {
   box-shadow: var(--matter-focus-ring);
 }
-.screens-comp-card-badge {
-  padding: 1px 6px;
-  border-radius: var(--matter-radius-pill);
-  background: var(--matter-hover);
-  color: var(--matter-text-secondary);
-  font-size: 11px;
-  font-weight: 500;
+
+/* ━━ Motions plates ━━ */
+.screens-motions-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 16px 12px;
 }
-.screens-comp-card-uses {
+.screens-motion-card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.screens-specimen-stage.screens-motion-stage {
+  padding: 0;
+  aspect-ratio: 5 / 3;
+  cursor: default;
+}
+.screens-specimen-stage.screens-motion-stage[data-interactive] {
+  cursor: pointer;
+}
+.screens-motion-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.screens-motion-caption-title {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  min-width: 0;
+}
+.screens-motion-caption-fps {
+  flex: none;
+  font: 400 11px / 1 var(--matter-font);
   color: var(--matter-text-faint);
-  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
 }
 
-/* Interactive prop chips */
+.screens-motion-card .screens-comp-caption-end {
+  gap: 2px;
+}
+/* Quiet `Params` toggle in a motion's caption; its controls open beneath, never on the plate. */
+.screens-motion-params-toggle {
+  all: unset;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: var(--matter-radius-pill);
+  color: var(--matter-text-faint);
+  font: 500 11px / 1 var(--matter-font);
+  cursor: pointer;
+  transition:
+    background-color var(--matter-motion-quick) var(--matter-ease-out),
+    color var(--matter-motion-quick) var(--matter-ease-out);
+}
+.screens-motion-params-toggle:hover,
+.screens-motion-params-toggle[aria-expanded="true"] {
+  background: var(--matter-hover);
+  color: var(--matter-text-strong);
+}
+.screens-motion-params-toggle:focus-visible {
+  box-shadow: var(--matter-focus-ring);
+}
+.screens-motion-params {
+  padding: 4px 2px 0;
+}
+
+/* ━━ Marks & Fonts section ━━ */
+.screens-marks-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.screens-mark-tile {
+  flex: none;
+}
+.screens-mark-well {
+  width: 56px;
+  height: 56px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--matter-border-subtle);
+  border-radius: var(--matter-radius-large);
+  overflow: hidden;
+  transition: border-color var(--matter-motion-quick) var(--matter-ease-out);
+}
+.screens-mark-well:hover {
+  border-color: var(--matter-border);
+}
+.screens-mark-well img {
+  max-width: 22px;
+  max-height: 22px;
+  object-fit: contain;
+}
+
+.screens-font-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.screens-font-row {
+  min-height: 56px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 10px 18px;
+  border: 1px solid var(--matter-border-subtle);
+  border-radius: var(--matter-radius-large);
+  overflow: hidden;
+}
+.screens-font-sample {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 24px;
+  line-height: 1.2;
+}
+.screens-font-meta {
+  flex: none;
+  font: 400 11.5px / 1.2 var(--matter-font);
+  color: var(--matter-text-faint);
+  white-space: nowrap;
+}
+
+.screens-marks-ref {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.screens-marks-ref-summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  align-self: flex-start;
+  padding: 4px 2px;
+  color: var(--matter-text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  user-select: none;
+}
+.screens-marks-ref-summary:hover {
+  color: var(--matter-text-strong);
+}
+
+/* ━━ Shared param & chip controls (used by Studio / ParamControls) ━━ */
 .screens-comp-chips {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 4px;
-  margin: 0 0 0 auto;
+  margin: 0;
   padding: 0;
   border: 0;
 }
@@ -297,8 +789,6 @@
   color: var(--matter-text);
   font-weight: 500;
 }
-
-/* Number props and motion params: a slider inside a chip; a choice's options as one chip row. */
 .screens-prop-slider {
   cursor: default;
   gap: 6px;
@@ -327,251 +817,6 @@
   padding: 0;
   border: 0;
   min-width: 0;
-}
-
-/* A motion card can't be picked: its name and stages are not buttons. */
-.screens-comp-card-pick[data-static],
-.screens-specimen-stage.screens-motion-stage {
-  cursor: default;
-}
-.screens-comp-card-pick[data-static]:hover .screens-comp-card-name {
-  color: var(--matter-text-strong);
-}
-
-/* A motion's live canvas on its stage. */
-.screens-motion-canvas {
-  max-width: 100%;
-  border-radius: var(--matter-radius-small);
-}
-
-.screens-comp-card-acts {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-
-/* ━━ Preview stages (Light / Dark / Both x Window / Glass) ━━ */
-.screens-comp-surfaces {
-  display: grid;
-  grid-template-columns: 1fr;
-}
-.screens-comp-surfaces[data-both] {
-  grid-template-columns: 1fr 1fr;
-}
-@media (max-width: 780px) {
-  .screens-comp-surfaces[data-both] {
-    grid-template-columns: 1fr;
-  }
-}
-
-.screens-specimen-stage {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding: 18px 18px 16px;
-  min-width: 0;
-  cursor: pointer;
-  overflow: hidden;
-}
-.screens-comp-surfaces[data-both] .screens-specimen-stage + .screens-specimen-stage {
-  border-left: 1px solid var(--matter-border-subtle);
-}
-@media (max-width: 780px) {
-  .screens-comp-surfaces[data-both] .screens-specimen-stage + .screens-specimen-stage {
-    border-left: 0;
-    border-top: 1px solid var(--matter-border-subtle);
-  }
-}
-
-/* Window backdrop: truthful solid light/dark window ground from the design's tokens */
-.screens-specimen-stage[data-backdrop="window"] {
-  background: var(--sheet-ground, var(--matter-window));
-  color: var(--sheet-ink, var(--matter-text-secondary));
-}
-
-/* Glass backdrop: ambient gradient stage + frosted translucent glass pane */
-.screens-specimen-stage[data-backdrop="glass"] {
-  background:
-    radial-gradient(
-      circle at 18% 22%,
-      color-mix(in srgb, var(--sheet-accent, var(--matter-accent)) 30%, transparent),
-      transparent 55%
-    ),
-    radial-gradient(
-      circle at 82% 76%,
-      color-mix(
-        in srgb,
-        var(--sheet-accent, var(--matter-accent)) 18%,
-        var(--sheet-ink, var(--matter-text)) 12%
-      ),
-      transparent 55%
-    ),
-    var(--sheet-ground, var(--matter-sunken));
-  color: var(--sheet-ink, var(--matter-text-secondary));
-}
-
-.screens-specimen-pane {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: 16px 20px;
-  min-width: 0;
-}
-.screens-specimen-stage[data-backdrop="glass"] .screens-specimen-pane {
-  padding: 16px;
-  border-radius: var(--matter-radius-large);
-  backdrop-filter: blur(22px) saturate(165%);
-  -webkit-backdrop-filter: blur(22px) saturate(165%);
-  background: color-mix(in srgb, var(--sheet-ground, var(--matter-window)) 58%, transparent);
-  box-shadow:
-    inset 0 1px 0 var(--matter-glass-edge),
-    0 0 0 1px color-mix(in srgb, var(--sheet-ink, var(--matter-text)) 12%, transparent),
-    var(--matter-shadow-raised);
-}
-
-.screens-specimen-mode-tag {
-  align-self: flex-start;
-  font-size: 10.5px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  opacity: 0.72;
-}
-
-.screens-specimen-cell {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  max-width: 100%;
-}
-.screens-specimen-art {
-  max-width: 100%;
-  overflow: auto;
-  border-radius: var(--matter-radius-small);
-}
-.screens-specimen-caption {
-  font-size: 11px;
-  font-weight: 500;
-  opacity: 0.82;
-}
-
-/* ━━ Marks & Fonts section ━━ */
-.screens-marks-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-  gap: 12px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.screens-mark-tile {
-  display: flex;
-  flex-direction: column;
-  border: 1px solid var(--matter-border-subtle);
-  border-radius: var(--matter-radius-large);
-  background: var(--matter-window);
-  overflow: hidden;
-}
-.screens-mark-preview {
-  display: grid;
-  grid-template-columns: 1fr;
-  min-height: 96px;
-}
-.screens-mark-preview[data-both] {
-  grid-template-columns: 1fr 1fr;
-}
-.screens-mark-well {
-  display: grid;
-  place-items: center;
-  padding: 16px 12px;
-  min-height: 96px;
-}
-.screens-mark-preview[data-both] .screens-mark-well + .screens-mark-well {
-  border-left: 1px solid var(--matter-border-subtle);
-}
-.screens-mark-well[data-backdrop="window"] {
-  background: var(--sheet-ground, var(--matter-window));
-  color: var(--sheet-ink, var(--matter-text));
-}
-.screens-mark-well[data-backdrop="glass"] {
-  background:
-    radial-gradient(
-      circle at 25% 25%,
-      color-mix(in srgb, var(--sheet-accent, var(--matter-accent)) 28%, transparent),
-      transparent 60%
-    ),
-    var(--sheet-ground, var(--matter-sunken));
-  color: var(--sheet-ink, var(--matter-text));
-}
-.screens-mark-well img {
-  max-width: 100%;
-  max-height: 64px;
-  object-fit: contain;
-}
-.screens-font-sample {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 2px;
-  text-align: center;
-}
-.screens-font-aa {
-  font-size: 30px;
-  line-height: 1.1;
-}
-.screens-font-line {
-  font-size: 11px;
-  opacity: 0.72;
-}
-.screens-mark-meta {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 8px 12px 10px;
-  border-top: 1px solid var(--matter-border-subtle);
-}
-.screens-mark-title-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
-.screens-mark-name {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--matter-text-strong);
-}
-.screens-mark-sub {
-  color: var(--matter-text-faint);
-  font-size: 11px;
-}
-.screens-marks-ref {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-.screens-marks-ref-summary {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  align-self: flex-start;
-  padding: 4px 2px;
-  color: var(--matter-text-secondary);
-  font-size: 12px;
-  font-weight: 500;
-  cursor: pointer;
-  user-select: none;
-}
-.screens-marks-ref-summary:hover {
-  color: var(--matter-text-strong);
 }
 
 /* ━━ Link Library dialog ━━ */
@@ -815,11 +1060,23 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .screens-comp-card,
-  .screens-comp-card-name,
+  .screens-specimen-plate,
+  .screens-specimen-cell,
+  .screens-comp-caption-name,
+  .screens-variant-switcher,
+  .screens-motion-params-toggle,
+  .screens-sheet-tab,
+  .screens-sheet-icon-btn,
+  .screens-sheet-toggle-btn,
+  .screens-lib-update-pill,
+  .screens-mark-well,
   .screens-prop-chip,
-  .screens-lib-pill-update,
   .screens-link-item {
     transition: none;
+  }
+  .screens-comp-card .screens-specimen-plate:not([data-backdrop="glass"]):active,
+  .screens-specimen-cell[data-interactive]:hover,
+  .screens-specimen-cell[data-interactive]:active {
+    transform: none;
   }
 }

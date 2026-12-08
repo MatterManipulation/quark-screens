@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 // Screens 0.4.1 Live Motion wired end to end: a library's motions travel with its link
 // (snapshot, unlink, copy in, pull an update, archives), canvas layers draw in Art (a still
-// at rest, live where asked, the same sandbox across a state change), the board wakes a
-// hovered or selected screen, and the capture sandbox draws each still on a fresh canvas.
+// at rest, live where asked, the same worker across a state change), and the board wakes a
+// hovered or selected screen.
 import { act, createRef, type ReactElement, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
@@ -29,11 +29,7 @@ import type { Component, DesignFile, Motion, Node } from "../src/model/types.js"
 import { checkFile } from "../src/model/validate.js";
 import { versionAnswer } from "../src/model/versions.js";
 import { Art } from "../ui/art/Art.js";
-import {
-  buildMotionSandboxDoc,
-  MAX_MOTION_PNG_DIMENSION,
-  validatePngDataUri,
-} from "../ui/art/motion-sandbox-doc.js";
+import { MAX_MOTION_PNG_DIMENSION, validatePngDataUri } from "../ui/art/motion-worker.js";
 import { Board } from "../ui/editor/Board.js";
 import { useArrivalKey } from "../ui/play/arrival.js";
 
@@ -57,7 +53,7 @@ beforeAll(() => {
     value: { add() {}, ready: Promise.resolve() },
     configurable: true,
   });
-  // Nobody asked for reduced motion: a live canvas mounts its sandbox.
+  // Nobody asked for reduced motion: a live canvas starts its worker.
   Object.defineProperty(window, "matchMedia", {
     value: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
     configurable: true,
@@ -330,15 +326,15 @@ function draw(element: ReactElement) {
   return host;
 }
 
-/** The live sandboxes drawn inside the host (the cold-still capture sandbox lives elsewhere). */
-const liveFrames = (el: HTMLElement) => [...el.querySelectorAll("iframe[sandbox]")];
+/** The live canvases drawn inside the host, each handed to its own motion worker. */
+const liveFrames = (el: HTMLElement) => [...el.querySelectorAll("canvas[data-motion-live]")];
 const nothing = () => undefined;
 
 describe("Art draws canvas layers", () => {
   const doc = linked();
   const hero = doc.pages[0]?.screens[1] as DesignFile["pages"][number]["screens"][number];
 
-  test("at rest a still and no sandbox; live a sandbox; in capture neither", () => {
+  test("at rest a still and no worker; live a worker; in capture neither", () => {
     const rest = draw(<Art file={doc} screen={hero} mode="dark" assetUrl={nothing} still />);
     const layer = rest.querySelector<HTMLElement>('[data-motion-id="mk.nucleus"]');
     expect(layer?.getAttribute("data-layer")).toBe("glow");
@@ -359,17 +355,15 @@ describe("Art draws canvas layers", () => {
       <Art file={doc} screen={hero} mode="light" assetUrl={nothing} still liveMotion />,
     );
     expect(liveFrames(live)).toHaveLength(1);
-    expect(liveFrames(live)[0]?.getAttribute("sandbox")).toBe("allow-scripts");
     act(() => root?.unmount());
 
     const capture = draw(
       <Art file={doc} screen={hero} mode="light" assetUrl={nothing} still capture liveMotion />,
     );
     expect(liveFrames(capture)).toHaveLength(0);
-    expect(document.querySelectorAll("[data-motion-capture-host]")).toHaveLength(0);
   });
 
-  test("a state change keeps the same sandbox and sends it the new params", () => {
+  test("a state change keeps the same worker and sends it the new params", () => {
     const withStates = {
       ...doc,
       pages: [
@@ -457,7 +451,7 @@ describe("the board wakes a hovered or selected screen", () => {
     />
   );
 
-  test("at rest no screen holds a sandbox; hovering one wakes it; leaving calms it", () => {
+  test("at rest no screen holds a worker; hovering one wakes it; leaving calms it", () => {
     const el = draw(board());
     expect(liveFrames(el)).toHaveLength(0);
     const frame = el.querySelector<HTMLElement>('[data-screen="hero"] [data-layer="glow"]');
@@ -478,71 +472,11 @@ describe("the board wakes a hovered or selected screen", () => {
   test("the selected screen plays", () => {
     const el = draw(board("hero"));
     expect(liveFrames(el)).toHaveLength(1);
-    expect(el.querySelector('[data-screen="hero"] iframe[sandbox]')).not.toBeNull();
+    expect(el.querySelector('[data-screen="hero"] canvas[data-motion-live]')).not.toBeNull();
   });
 });
 
-describe("the capture sandbox", () => {
-  test("draws every capture on a fresh canvas, so no still keeps the last one's pixels", () => {
-    // The module is prelude + kit + runtime + the user's code; with no code, the runtime is
-    // handed `undefined` at the very end. Run everything before that hand-off as a plain script.
-    const srcdoc = buildMotionSandboxDoc("");
-    const moduleText = /<script type="module">([\s\S]*?)<\/script>/.exec(srcdoc)?.[1] ?? "";
-    const bootstrap = moduleText.slice(
-      0,
-      moduleText.lastIndexOf(";window.__screensRuntime(undefined);"),
-    );
-    const frame = document.createElement("iframe");
-    document.body.append(frame);
-    const win = frame.contentWindow as Window & typeof globalThis;
-    const doc = frame.contentDocument as Document;
-    doc.body.innerHTML = '<canvas id="c"></canvas>';
-    // Each frame paints its tag on whatever the canvas already holds; toDataURL reads it back.
-    (win.HTMLCanvasElement.prototype as HTMLCanvasElement).toDataURL = function (
-      this: HTMLCanvasElement,
-    ) {
-      return `data:image/png;base64,${this.dataset.ink ?? ""}`;
-    };
-    const posted: { type: string; png?: string }[] = [];
-    // The sandbox posts to its parent: the jsdom window itself, not the test's global.
-    vi.spyOn(win.parent, "postMessage").mockImplementation((msg: unknown) => {
-      posted.push(msg as { type: string; png?: string });
-    });
-    const script = doc.createElement("script");
-    script.textContent = bootstrap;
-    doc.body.append(script);
-    const mounted: HTMLCanvasElement[] = [];
-    const runtime = (win as unknown as { __screensRuntime: (fn: unknown) => void })
-      .__screensRuntime;
-    runtime((canvas: HTMLCanvasElement) => {
-      mounted.push(canvas);
-      return {
-        frame(state: { params: { tag: string } }) {
-          canvas.dataset.ink = `${canvas.dataset.ink ?? ""}${state.params.tag}`;
-        },
-      };
-    });
-    const capture = (reqId: string, tag: string) =>
-      win.dispatchEvent(
-        new win.MessageEvent("message", {
-          source: win.parent,
-          data: {
-            type: "capture",
-            reqId,
-            state: { width: 40, height: 40, dpr: 2, params: { tag }, t: 0, still: true },
-          },
-        }),
-      );
-    capture("a", "A");
-    capture("b", "B");
-    const stills = posted.filter((msg) => msg.type === "captured").map((msg) => msg.png);
-    expect(stills).toEqual(["data:image/png;base64,A", "data:image/png;base64,B"]);
-    expect(mounted).toHaveLength(2);
-    expect(mounted[0]).not.toBe(mounted[1]);
-    expect(doc.querySelectorAll("canvas")).toHaveLength(1);
-    frame.remove();
-  });
-
+describe("motion stills", () => {
   test("takes a 2× still of a wide desktop canvas, up to 8192 px a side", () => {
     expect(MAX_MOTION_PNG_DIMENSION).toBe(8192);
     const ihdr = (w: number, h: number) => {

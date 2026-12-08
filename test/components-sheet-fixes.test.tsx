@@ -292,7 +292,7 @@ describe("P1: Board shortcuts & breakpoint guard on Components Sheet", () => {
 
     // Select the local "Status Pill" component, edit its padding in ComponentInspector, and verify it applies cleanly (no breakpoint `at` rejection!)
     const pillCardBtn = container.querySelector<HTMLButtonElement>(
-      '[data-component="pill"] .screens-comp-card-pick',
+      '[data-component="pill"] .screens-comp-caption-name',
     );
     expect(pillCardBtn).not.toBeNull();
     await act(async () => pillCardBtn?.click());
@@ -377,11 +377,11 @@ describe("P1: File-switch and stale-revision races on Library Preview, Pull, and
       run,
     );
 
-    // Open Components Sheet on File A and trigger Review update
+    // Open Components Sheet on File A and trigger Review update from the library section header
     await act(async () =>
       container.querySelector<HTMLButtonElement>(".screens-components-row button")?.click(),
     );
-    const reviewBtn = container.querySelector<HTMLButtonElement>(".screens-lib-pill-update");
+    const reviewBtn = container.querySelector<HTMLButtonElement>(".screens-lib-update-pill");
     expect(reviewBtn).not.toBeNull();
     await act(async () => reviewBtn?.click());
 
@@ -516,10 +516,13 @@ describe("P1: File-switch and stale-revision races on Library Preview, Pull, and
     await act(async () =>
       container.querySelector<HTMLButtonElement>(".screens-components-row button")?.click(),
     );
-    const linkedCard = container.querySelector<HTMLElement>('[data-component="kit.button"]');
-    const copyBtn = [...(linkedCard?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find(
-      (b) => b.textContent?.includes("Copy to this file"),
+    const linkedPick = container.querySelector<HTMLButtonElement>(
+      '[data-component="kit.button"] .screens-comp-caption-name',
     );
+    await act(async () => linkedPick?.click());
+    const copyBtn = [
+      ...(container.querySelectorAll<HTMLButtonElement>(".screens-inspector button") ?? []),
+    ].find((b) => b.textContent?.includes("Copy to this file"));
     await act(async () => copyBtn?.click());
     await settle();
 
@@ -793,9 +796,11 @@ describe("P2: Quick UI polish regressions", () => {
     expect(medSample?.style.fontWeight).toBe("500");
     expect(varSample?.style.fontWeight).toBe("500");
 
-    // `matter:mark` is referenced by kit.icon, so it appears directly in the Marks & Fonts grid
-    const markGlyph = container.querySelector<HTMLElement>('[data-glyph="matter:mark"]');
+    // `matter:mark` is referenced by kit.icon, so it appears directly in the Marks & Fonts 56x56 grid
+    const markGlyph = container.querySelector<HTMLElement>(
+      '[data-glyph="matter:mark"] .screens-mark-well',
+    );
     expect(markGlyph).not.toBeNull();
-    expect(markGlyph?.textContent).toContain("matter:mark");
+    expect(markGlyph?.getAttribute("aria-label")).toContain("matter:mark");
   });
 });

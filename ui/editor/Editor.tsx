@@ -32,14 +32,17 @@ import { Board, type BoardHandle } from "./Board.js";
 import { showsCompare } from "./board-mode.js";
 import { LayerActsContext, useLayerActs } from "./clipboard/useLayerActs.js";
 import { useBoardComments } from "./comments/useBoardComments.js";
-import { ComponentsSheet } from "./components/ComponentsSheet.js";
+import { ComponentInspector } from "./components/ComponentInspector.js";
+import { ComponentsSheet, type SheetViewState } from "./components/ComponentsSheet.js";
+import { ComponentWorkbench } from "./components/ComponentWorkbench.js";
 import { LibraryUpdateBar, type LibraryUpdatePreview } from "./components/LibraryUpdateBar.js";
 import { LinkLibraryDialog } from "./components/LinkLibraryDialog.js";
-import { hasComponentsSheet, isPureDesignSystem } from "./components/model.js";
+import { isPureDesignSystem } from "./components/model.js";
 import { EditorDocks, EditorLead, EditorNotice } from "./EditorDialogs.js";
 import { FindBar } from "./FindBar.js";
 import { keyNudge } from "./hand.js";
 import { Inspector } from "./Inspector.js";
+import type { ActiveVariant } from "./inspector/target.js";
 import { Library as LibraryList } from "./Library.js";
 import { keyIsTheTarget, layerStep } from "./layer-steps.js";
 import { endPanelWidth, NARROW_STAGE, sidebarWidthFor, stepScreen, useWidth } from "./narrow.js";
@@ -128,11 +131,22 @@ export function EditorPlace({ params, client }: PlaceProps<typeof views, "main">
   // first screen state above has it, and the board fits the page.
   const openedAt = useRef(target.screen);
   const [stage, setStage] = useState<"board" | "components">("board");
+  // The component open in the Workbench (and the Component Inspector) on the Components stage;
+  // none: the gallery.
   const [selectedComponent, setSelectedComponent] = useState<{
     readonly id: string;
     readonly layer?: string;
     readonly pendingRev?: number;
+    /** While a copy into this file is on its way: the linked component it copies, still shown. */
+    readonly from?: string;
+    /** The variant the Workbench opens on. */
+    readonly variant?: string;
   }>();
+  // The person asked for the design panel while browsing the gallery, which otherwise has the
+  // whole stage.
+  const [galleryPanel, setGalleryPanel] = useState(false);
+  const [workbenchMode, setWorkbenchMode] = useState<"edit" | "try">("edit");
+  const [workbenchVariant, setWorkbenchVariant] = useState<ActiveVariant | undefined>();
   const [linkingLibrary, setLinkingLibrary] = useState(false);
   const [libraryUpdate, setLibraryUpdate] = useState<LibraryUpdatePreview>();
   const [busyUpdateKit, setBusyUpdateKit] = useState<string>();
@@ -154,10 +168,12 @@ export function EditorPlace({ params, client }: PlaceProps<typeof views, "main">
   const previewUpdateCall = useCall(Library.previewLibraryUpdate);
   const unlinkCall = useCall(Library.unlinkLibrary);
   const detachCall = useCall(Library.detachComponent);
+  const sheetViewRef = useRef<{ fileId?: string; state?: SheetViewState }>({});
 
   useEffect(() => {
     previewRunRef.current += 1;
     detachRunRef.current += 1;
+    sheetViewRef.current = { fileId };
     setBusyUpdateKit(undefined);
     setBusyDetachId(undefined);
     setLibraryUpdate((current) => (current?.fileId === fileId ? current : undefined));
@@ -207,20 +223,14 @@ export function EditorPlace({ params, client }: PlaceProps<typeof views, "main">
   }, [fileId, doc, target.screen]);
 
   useEffect(() => {
-    if (!doc) return;
-    if (stage === "components" && !hasComponentsSheet(doc)) {
-      setStage("board");
-      setSelectedComponent(undefined);
-    }
-  }, [doc, stage]);
-
-  useEffect(() => {
     if (!doc || !selectedComponent) return;
     if (effectiveComponents(doc)?.[selectedComponent.id]) {
       if (selectedComponent.pendingRev !== undefined) {
-        setSelectedComponent((prev) =>
-          prev ? { id: prev.id, ...(prev.layer !== undefined && { layer: prev.layer }) } : prev,
-        );
+        setSelectedComponent((prev) => {
+          if (!prev) return prev;
+          const { pendingRev: _rev, from: _from, ...rest } = prev;
+          return rest;
+        });
       }
       return;
     }
@@ -549,7 +559,16 @@ export function EditorPlace({ params, client }: PlaceProps<typeof views, "main">
         setNotice(problem?.message ?? "Screens couldn't copy that component.");
         return;
       }
-      setSelectedComponent({ id: answer.value.component, pendingRev: answer.value.rev });
+      // Only auto-switch Studio selection to the copy if the user is still viewing that exact source component.
+      setSelectedComponent((current) => {
+        const viewing = current?.from ?? current?.id;
+        if (viewing !== componentId) return current;
+        return {
+          id: answer.value.component,
+          pendingRev: answer.value.rev,
+          from: componentId,
+        };
+      });
       acts.say("Copied component into this file");
     },
     [fileId, computerOn, doc, ownAway, onVersion, design.save.kind, design.rev, detachCall, acts],
@@ -564,6 +583,69 @@ export function EditorPlace({ params, client }: PlaceProps<typeof views, "main">
   const showingComponents = Boolean(
     doc && stage === "components" && !onVersion && !comparing && !reviewingUpdate,
   );
+  // The component open in the Workbench, in place of the gallery.
+  const benchId = showingComponents
+    ? (selectedComponent?.from ?? selectedComponent?.id)
+    : undefined;
+  useEffect(() => {
+    if (!showingComponents) setGalleryPanel(false);
+  }, [showingComponents]);
+  useEffect(() => {
+    setWorkbenchMode("edit");
+    if (!benchId) setWorkbenchVariant(undefined);
+  }, [benchId]);
+
+  const openWorkbench = (id: string, variant?: string) => {
+    setWorkbenchMode("edit");
+    setWorkbenchVariant(undefined);
+    setSelectedComponent({ id, ...(variant !== undefined && { variant }) });
+    if (compact) askDesign();
+  };
+
+  /** `+ New` on the gallery: a plain starter component, opened straight in the Workbench. */
+  const createComponent = () => {
+    if (!doc || ownAway || onVersion) return;
+    let n = 1;
+    while (doc.components?.[`component-${n}`]) n++;
+    const id = `component-${n}`;
+    const tokens = effectiveTokens(doc);
+    const paint = (names: readonly string[], fallback: string) => {
+      const name = names.find((each) => tokens.set[each]);
+      return name ? `{${name}}` : fallback;
+    };
+    const problem = apply(
+      [
+        {
+          op: "component",
+          id,
+          name: "Untitled component",
+          root: {
+            id: "root",
+            type: "frame",
+            w: 320,
+            h: 80,
+            pad: 16,
+            align: "center",
+            justify: "center",
+            radius: 8,
+            fill: paint(["color.raised"], starterPaint.fill),
+            stroke: paint(["color.border"], starterPaint.stroke),
+            strokeW: 1,
+            children: [
+              {
+                id: "label",
+                type: "text",
+                text: "Component",
+                color: paint(["color.text-muted", "color.text"], starterPaint.colour),
+              },
+            ],
+          },
+        },
+      ],
+      "New component",
+    );
+    if (!problem) openWorkbench(id);
+  };
   // The agent's options: the one the person picked.
   const [picked, setPicked] = useState<string | undefined>();
   const option = pickedOption(proposal, picked);
@@ -593,11 +675,9 @@ export function EditorPlace({ params, client }: PlaceProps<typeof views, "main">
       redo();
       return;
     }
-    // Board layer shortcuts never fire while the Components Sheet is active.
-    if (showingComponents) {
-      if (event.key === "Escape" && selectedComponent) setSelectedComponent(undefined);
-      return;
-    }
+    // Board layer shortcuts never fire while the Components Sheet is active; in the Workbench,
+    // Escape is its own (inner layer, parent, root, then back to the gallery).
+    if (showingComponents) return;
     if (doc && !comments.on && !mod && !event.altKey && event.key.toLowerCase() === "c")
       setInspecting(false);
     if (doc && comments.onKey(event)) return;
@@ -729,6 +809,7 @@ export function EditorPlace({ params, client }: PlaceProps<typeof views, "main">
       showingComponents={showingComponents}
       onComponents={() => {
         setStage("components");
+        setSelectedComponent(undefined);
         setLibraryUpdate(undefined);
         setComparing(false);
         setFinding(false);
@@ -739,63 +820,74 @@ export function EditorPlace({ params, client }: PlaceProps<typeof views, "main">
     />
   );
 
-  const selectedProv =
-    doc && selectedComponent ? componentProvenance(doc, selectedComponent.id) : undefined;
+  const selectedProv = doc && benchId ? componentProvenance(doc, benchId) : undefined;
   const selectedLib =
     selectedProv?.kind === "library" ? doc?.libraries?.[selectedProv.kit] : undefined;
   const lockedReason = onVersion ? BACK_FIRST : ownAway ? AWAY_LOCKED : undefined;
+  const canOpenSelectedLibrary = selectedLib
+    ? files.some((item) => item.id === selectedLib.file)
+    : false;
+  const selectLayer = (layerId: string | undefined) =>
+    setSelectedComponent((prev) => {
+      if (!prev) return prev;
+      const { layer: _layer, ...rest } = prev;
+      return layerId === undefined ? rest : { ...rest, layer: layerId };
+    });
+  const backToGallery = () => setSelectedComponent(undefined);
 
   const designPanel = doc ? (
     // The layer menu's hand acts; Inspect only reads, so it offers none.
     <LayerActsContext.Provider value={inspecting ? undefined : hand}>
-      <Inspector
-        key={computerOn ?? "here"}
-        doc={doc}
-        screen={showingComponents ? undefined : screen}
-        state={screen ? states[screen.id] : undefined}
-        tree={showingComponents ? undefined : shownTree}
-        layers={layers}
-        mode={mode}
-        pictures={{ client, dir: assets }}
-        onApply={showingComponents ? apply : applyHere}
-        width={
-          !showingComponents && screen && editingWidth && doc
-            ? {
-                label: widthLabel(doc, editingWidth),
-                ...(at && { at }),
-                onBase: () => setEditing(undefined),
-              }
-            : undefined
-        }
-        {...(inspecting && !showingComponents && { inspect: { width: editingWidth } })}
-        component={
-          showingComponents && selectedComponent
-            ? {
-                id: selectedComponent.id,
-                layer: selectedComponent.layer,
-                canOpenLibrary: selectedLib
-                  ? files.some((item) => item.id === selectedLib.file)
-                  : false,
-                busyDetach: busyDetachId === selectedComponent.id,
-                locked: lockedReason,
-                onSelectLayer: (layerId) =>
-                  setSelectedComponent((prev) => (prev ? { ...prev, layer: layerId } : prev)),
-                onBack: () => setSelectedComponent(undefined),
-                onOpenLibrary: openLibraryFile,
-                onDetach: (id) => void detachComponent(id),
-              }
-            : undefined
-        }
-        onLinkLibrary={fileId ? () => setLinkingLibrary(true) : undefined}
-        locked={lockedReason}
-        onState={(state) =>
-          screen &&
-          setStates((current) => {
-            const { [screen.id]: _old, ...rest } = current;
-            return state ? { ...rest, [screen.id]: state } : rest;
-          })
-        }
-      />
+      {showingComponents && selectedComponent && benchId ? (
+        <ComponentInspector
+          doc={doc}
+          componentId={benchId}
+          layerId={selectedComponent.layer}
+          mode={mode}
+          pictures={{ client, dir: assets }}
+          {...(workbenchVariant !== undefined && { activeVariant: workbenchVariant })}
+          inWorkbench
+          canOpenLibrary={canOpenSelectedLibrary}
+          busyDetach={busyDetachId === benchId}
+          locked={lockedReason}
+          onApply={apply}
+          onSelectLayer={selectLayer}
+          onBack={backToGallery}
+          onOpenLibrary={openLibraryFile}
+          onDetach={(id) => void detachComponent(id)}
+        />
+      ) : (
+        <Inspector
+          key={computerOn ?? "here"}
+          doc={doc}
+          screen={showingComponents ? undefined : screen}
+          state={screen ? states[screen.id] : undefined}
+          tree={showingComponents ? undefined : shownTree}
+          layers={layers}
+          mode={mode}
+          pictures={{ client, dir: assets }}
+          onApply={showingComponents ? apply : applyHere}
+          width={
+            !showingComponents && screen && editingWidth && doc
+              ? {
+                  label: widthLabel(doc, editingWidth),
+                  ...(at && { at }),
+                  onBase: () => setEditing(undefined),
+                }
+              : undefined
+          }
+          {...(inspecting && !showingComponents && { inspect: { width: editingWidth } })}
+          onLinkLibrary={fileId ? () => setLinkingLibrary(true) : undefined}
+          locked={lockedReason}
+          onState={(state) =>
+            screen &&
+            setStates((current) => {
+              const { [screen.id]: _old, ...rest } = current;
+              return state ? { ...rest, [screen.id]: state } : rest;
+            })
+          }
+        />
+      )}
     </LayerActsContext.Provider>
   ) : (
     <ListState>Open a file to see its design.</ListState>
@@ -805,17 +897,23 @@ export function EditorPlace({ params, client }: PlaceProps<typeof views, "main">
   // design panel from the title's sheet; the board keeps the window meanwhile.
   // The panel is a sheet over the board below the kit's 680 px (SidebarLayout).
   const sheet = compact && roomWidth < SHEET_BELOW;
+  // Browsing the Components gallery takes the whole stage; opening a component brings the
+  // design panel back beside the Workbench, except in Try mode (where TryStrip owns the right).
+  const galleryWide = showingComponents && !benchId && !galleryPanel;
+  const benchTry = Boolean(benchId && workbenchMode === "try");
   const endPanel = playing ? undefined : doc && versions.open ? (
     <VersionsPanel view={versions} sheet={sheet} />
   ) : doc && comments.on ? (
     comments.panel
-  ) : !compact || designAsk !== undefined ? (
+  ) : galleryWide || benchTry ? undefined : !compact || designAsk !== undefined ? (
     designPanel
   ) : undefined;
   const panelAsk = versions.open
     ? `versions-${versionsAsk}`
     : !compact
-      ? undefined
+      ? benchId && !benchTry
+        ? "workbench"
+        : undefined
       : comments.on
         ? comments.asked > 0
           ? `notes-${comments.asked}`
@@ -875,7 +973,7 @@ export function EditorPlace({ params, client }: PlaceProps<typeof views, "main">
       >
         <div ref={stageRoom} className="screens-stage" data-compact={compact || undefined}>
           <EndPanelShown onChange={setEndShown} />
-          {(compact || versions.open) && (
+          {(compact || versions.open || benchId) && (
             <PanelCue
               ask={panelAsk}
               onAway={() => {
@@ -976,6 +1074,25 @@ export function EditorPlace({ params, client }: PlaceProps<typeof views, "main">
                     : "Opening…"}
               </ListState>
             )
+          ) : showingComponents && doc && benchId ? (
+            <ComponentWorkbench
+              doc={doc}
+              componentId={benchId}
+              {...(selectedComponent?.variant !== undefined && {
+                initialVariant: selectedComponent.variant,
+              })}
+              assetUrl={assetUrl}
+              selectedLayer={selectedComponent?.layer}
+              onSelectLayer={selectLayer}
+              onBack={backToGallery}
+              onModeChange={setWorkbenchMode}
+              onVariantChange={setWorkbenchVariant}
+              canOpenLibrary={canOpenSelectedLibrary}
+              busyDetach={busyDetachId === benchId}
+              {...(lockedReason !== undefined && { locked: lockedReason })}
+              onOpenLibrary={openLibraryFile}
+              onDetach={(id) => void detachComponent(id)}
+            />
           ) : showingComponents && doc ? (
             <ComponentsSheet
               doc={doc}
@@ -985,10 +1102,15 @@ export function EditorPlace({ params, client }: PlaceProps<typeof views, "main">
               busyUpdateKit={busyUpdateKit}
               busyDetachId={busyDetachId}
               locked={lockedReason}
-              onSelectComponent={(id) => {
-                setSelectedComponent(id ? { id } : undefined);
-                if (id && compact) askDesign();
+              viewState={
+                sheetViewRef.current.fileId === fileId ? sheetViewRef.current.state : undefined
+              }
+              onViewStateChange={(next) => {
+                sheetViewRef.current = { fileId, state: next };
               }}
+              onSelectComponent={(id) => setSelectedComponent(id ? { id } : undefined)}
+              onOpenWorkbench={openWorkbench}
+              onCreateComponent={createComponent}
               onLinkLibrary={() => setLinkingLibrary(true)}
               onReviewUpdate={(kit) => void reviewLibraryUpdate(kit)}
               onUnlinkLibrary={(kit, keep) => void unlinkLibrary(kit, keep)}
@@ -1130,6 +1252,7 @@ export function EditorPlace({ params, client }: PlaceProps<typeof views, "main">
             onShowDesign={() => {
               if (comments.on) comments.toggle();
               closeVersions();
+              if (showingComponents) setGalleryPanel(true);
               askDesign();
             }}
             inspecting={inspecting}

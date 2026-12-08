@@ -40,7 +40,7 @@ beforeAll(() => {
     FontFace: Quiet,
   });
   Object.defineProperty(document, "fonts", { value: { add() {} }, configurable: true });
-  // No reduced motion: live cards mount their sandbox.
+  // No reduced motion: live cards start their worker.
   Object.defineProperty(window, "matchMedia", {
     configurable: true,
     value: (query: string) => ({
@@ -166,19 +166,14 @@ function sheet(doc: DesignFile, onApply?: (ops: readonly Op[], label: string) =>
 }
 
 const byText = (root: ParentNode, text: string) =>
-  [...root.querySelectorAll<HTMLElement>("button, label, [role=radio]")].find(
-    (b) => b.textContent?.trim() === text,
-  );
-
-/** Move a React-controlled range input. */
-function slide(input: HTMLInputElement, value: number) {
-  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
-  setter?.call(input, String(value));
-  input.dispatchEvent(new Event("input", { bubbles: true }));
-}
+  [
+    ...root.querySelectorAll<HTMLElement>(
+      "button, label, [role=radio], [role=tab], [role=menuitem]",
+    ),
+  ].find((b) => b.textContent?.trim() === text);
 
 describe("Components Sheet: Motions section", () => {
-  test("section jumps include Motions, and it shows local and linked motions live with params", async () => {
+  test("section tabs include Motions, and show clean live motion plates with fps captions and library menu", async () => {
     const doc = motionDoc();
     const applied: { ops: readonly Op[]; label: string }[] = [];
     const container = await draw(
@@ -195,33 +190,22 @@ describe("Components Sheet: Motions section", () => {
     const linked = container.querySelector<HTMLElement>('[data-motion-card="matter.nucleus"]');
     expect(local?.getAttribute("data-source")).toBe("local");
     expect(linked?.getAttribute("data-source")).toBe("library");
-    // Both modes by default, each live: a null-origin sandbox per stage.
-    expect(local?.querySelectorAll(".screens-specimen-stage").length).toBe(2);
-    expect(local?.querySelectorAll('iframe[sandbox="allow-scripts"]').length).toBe(2);
+    // Single active appearance by default (follows Matter theme), playing live with quiet fps caption
+    expect(local?.querySelectorAll(".screens-specimen-stage").length).toBe(1);
+    expect(local?.querySelectorAll("canvas[data-motion-live]").length).toBe(1);
+    expect(local?.textContent).toContain("Orb");
+    expect(local?.textContent).toContain("60 fps");
+    // No messy param chip rows cluttering gallery motion plates
+    expect(local?.querySelector(".screens-comp-chips")).toBeNull();
 
-    // Choice params as chips: picking one sends it to the canvas.
-    const blackHole = byText(linked as HTMLElement, "BlackHole");
-    await act(async () => blackHole?.click());
-    expect(blackHole?.getAttribute("aria-pressed")).toBe("true");
-    const host = linked?.querySelector<HTMLElement>("[data-motion-id]");
-    expect(JSON.parse(host?.getAttribute("data-motion-params") ?? "{}")).toEqual({
-      shape: "blackHole",
-    });
-
-    // Number params as sliders, toggles as chips.
-    const range = local?.querySelector<HTMLInputElement>('input[type="range"]');
-    await act(async () => slide(range as HTMLInputElement, 0.7));
-    const calm = byText(local as HTMLElement, "Calm");
-    await act(async () => calm?.click());
-    expect(
-      JSON.parse(
-        local?.querySelector("[data-motion-id]")?.getAttribute("data-motion-params") ?? "{}",
-      ),
-    ).toEqual({ voice: 0.7, calm: true });
-
-    // Linked motion: Open in its library, Copy to this file as a local motion op.
-    expect(byText(linked as HTMLElement, "Open in Matter Design System")).toBeDefined();
-    await act(async () => byText(linked as HTMLElement, "Copy to this file")?.click());
+    // Linked motion actions live quietly in its `⋯` menu: Open in its library, Copy to this file.
+    const menuBtn = linked?.querySelector<HTMLButtonElement>(
+      'button[aria-label="Actions for Nucleus"]',
+    );
+    expect(menuBtn).not.toBeNull();
+    await act(async () => menuBtn?.click());
+    expect(byText(document, "Open in Matter Design System")).toBeDefined();
+    await act(async () => byText(document, "Copy to this file")?.click());
     expect(applied).toHaveLength(1);
     const op = applied[0]?.ops[0];
     expect(op).toMatchObject({ op: "motion", id: "nucleus", name: "Nucleus", code: CODE });
@@ -241,31 +225,23 @@ describe("Components Sheet: Motions section", () => {
   });
 });
 
-describe("Component cards: number props and live canvas layers", () => {
-  test("a number prop renders a slider that moves the card's canvas params, and cards play live", async () => {
-    // No linked library: the card's four canvases and the Orb's two stages fit the six live slots.
+describe("Component cards: motion-backed hero plates and live canvas layers", () => {
+  test("a motion-backed component renders live hero variants and exposes secondary number props for Studio", async () => {
     const { libraries: _none, ...doc } = motionDoc();
     expect(secondaryInteractiveProps(orbCard)).toEqual([
       { kind: "number", name: "voice", min: 0, max: 1, step: 0.1, default: 0.2 },
     ]);
     const container = await draw(sheet(doc));
     const card = container.querySelector<HTMLElement>('[data-component="orb-card"]');
-    // Two variants (soft, loud) in Both modes: four canvas hosts, each live in a sandbox.
+    // Two small variants stand side by side in one strip, never stacked.
+    expect(card?.getAttribute("data-layout")).toBe("strip");
+    // Two variants (soft, loud) in single active appearance: two live canvas hosts.
     const hosts = () => [...(card?.querySelectorAll<HTMLElement>("[data-motion-id]") ?? [])];
-    expect(hosts()).toHaveLength(4);
-    expect(card?.querySelectorAll('iframe[sandbox="allow-scripts"]').length).toBe(4);
+    expect(hosts()).toHaveLength(2);
+    expect(card?.querySelectorAll("canvas[data-motion-live]").length).toBe(2);
     for (const host of hosts())
       expect(JSON.parse(host.getAttribute("data-motion-params") ?? "{}")).toEqual({
         voice: 0.2,
-        calm: false,
-      });
-
-    const range = card?.querySelector<HTMLInputElement>('input[type="range"]');
-    expect(range?.getAttribute("aria-label")).toBe("Voice");
-    await act(async () => slide(range as HTMLInputElement, 0.9));
-    for (const host of hosts())
-      expect(JSON.parse(host.getAttribute("data-motion-params") ?? "{}")).toEqual({
-        voice: 0.9,
         calm: false,
       });
   });

@@ -553,11 +553,15 @@ export function progressBarCss(node: Node, resolve: Resolver): Css {
   };
 }
 
-/** The screen's own box: device size, ground and scroll. */
-export function screenCss(w: number, h: number | "hug"): Css {
+/**
+ * The screen's own box: device size, ground and scroll. A `specimen` (one component drawn
+ * alone) takes its content's own height, and with no width (`w <= 0`) its content's own width.
+ */
+export function screenCss(w: number, h: number | "hug", specimen = false): Css {
+  const height: Css = h !== "hug" ? { height: `${h}px` } : { minHeight: specimen ? 0 : "200px" };
   return {
-    width: `${w}px`,
-    ...(h === "hug" ? { minHeight: "200px" } : { height: `${h}px` }),
+    width: specimen && w <= 0 ? "fit-content" : `${w}px`,
+    ...height,
     position: "relative",
     overflow: "hidden",
     contain: "layout paint",
@@ -568,13 +572,22 @@ export function screenCss(w: number, h: number | "hug"): Css {
   };
 }
 
-/** The root fills the screen; with the keyboard up, the room above it. */
-export function rootCss(node: Node, context: StyleContext, h: number | "hug", keyboard = 0): Css {
+/**
+ * The root fills the screen; with the keyboard up, the room above it. A hug-width specimen's
+ * root (`fit`) takes its content's own width instead.
+ */
+export function rootCss(
+  node: Node,
+  context: StyleContext,
+  h: number | "hug",
+  keyboard = 0,
+  fit = false,
+): Css {
   const css = nodeCss(node, context);
   const height = keyboard ? `calc(100% - ${keyboard}px)` : "100%";
   return {
     ...css,
-    width: "100%",
+    width: fit ? "fit-content" : "100%",
     ...(h === "hug" ? { minHeight: height } : { height }),
     overflowY: node.scroll === false ? "hidden" : "auto",
     scrollbarWidth: "none",

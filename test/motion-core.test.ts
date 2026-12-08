@@ -1,5 +1,4 @@
 // @vitest-environment jsdom
-import { createHash } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -27,7 +26,7 @@ import type { DesignFile, Motion, Node } from "../src/model/types.js";
 import { checkFile } from "../src/model/validate.js";
 import { readBoundedMotionFile } from "../src/tools/asset-paths.js";
 import { MotionCanvas } from "../ui/art/MotionCanvas.js";
-import { captureMotionStill, settleMotions } from "../ui/art/motion-capture.js";
+import { settleMotions } from "../ui/art/motion-capture.js";
 import {
   fromOklch,
   hueOf,
@@ -37,19 +36,11 @@ import {
   rgb,
   seeded,
 } from "../ui/art/motion-kit.js";
+import { rewriteMotionModule } from "../ui/art/motion-module.js";
 import { MAX_LIVE_MOTIONS, MotionPool, motionStillKey } from "../ui/art/motion-pool.js";
-import {
-  buildMotionSandboxDoc,
-  escapeInlineScript,
-  MAX_MOTION_ERROR_CHARS,
-  MAX_MOTION_PNG_CHARS,
-  MOTION_SANDBOX_ATTR,
-  motionSandboxCsp,
-  rewriteMotionModule,
-  validateMotionMessage,
-  validatePngDataUri,
-} from "../ui/art/motion-sandbox-doc.js";
-import { sha256Base64 } from "../ui/art/sha256.js";
+import { MAX_MOTION_PNG_CHARS, validatePngDataUri } from "../ui/art/motion-worker.js";
+import { specimenScreen } from "../ui/editor/components/model.js";
+import { capturingWorkers, fakeMotionWorkers } from "./motion-worker-fake.js";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -648,147 +639,7 @@ describe("MotionKit primitives", () => {
 // 4. Sandbox Security Invariants & postMessage Bridge Validator
 // ──────────────────────────────────────────────────────────────────────────────
 
-describe("null-origin sandbox security & postMessage validation", () => {
-  it("enforces strict sandbox attribute and CSP as the very first tag in <head>", () => {
-    expect(MOTION_SANDBOX_ATTR).toBe("allow-scripts");
-    expect(MOTION_SANDBOX_ATTR).not.toContain("allow-same-origin");
-    expect(MOTION_SANDBOX_ATTR).not.toContain("allow-top-navigation");
-    expect(MOTION_SANDBOX_ATTR).not.toContain("allow-forms");
-    expect(MOTION_SANDBOX_ATTR).not.toContain("allow-popups");
-
-    const doc = buildMotionSandboxDoc(SAMPLE_MOTION_CODE, 30);
-    const headMatch = /<head>([\s\S]*?)<\/head>/i.exec(doc);
-    expect(headMatch).not.toBeNull();
-    const headContent = (headMatch?.[1] ?? "").trimStart();
-    const cspMatch = /^<meta http-equiv="Content-Security-Policy" content="([^"]*)">/.exec(
-      headContent,
-    );
-    expect(cspMatch).not.toBeNull();
-    const csp = cspMatch?.[1] ?? "";
-    for (const directive of [
-      "default-src 'none'",
-      "frame-src 'none'",
-      "child-src 'none'",
-      "worker-src 'none'",
-      "connect-src 'none'",
-      "form-action 'none'",
-      "base-uri 'none'",
-    ]) {
-      expect(csp).toContain(directive);
-    }
-
-    // script-src allows exactly the SHA-256 of the document's own two scripts — never inline at large
-    const scriptSrc = /script-src ([^;]*);/.exec(csp)?.[1] ?? "";
-    expect(scriptSrc).not.toContain("'unsafe-inline'");
-    expect(scriptSrc).not.toContain("'unsafe-eval'");
-    const scripts = [...doc.matchAll(/<script( type="module")?>([\s\S]*?)<\/script>/g)];
-    expect(scripts.map((m) => m[1] ?? "classic")).toEqual(["classic", ' type="module"']);
-    expect(doc.match(/<script type="module">/g)).toHaveLength(1);
-    const digest = (text: string) => createHash("sha256").update(text, "utf8").digest("base64");
-    expect(scriptSrc).toBe(scripts.map((m) => `'sha256-${digest(m[2] ?? "")}'`).join(" "));
-    expect(csp).toBe(motionSandboxCsp(scripts.map((m) => digest(m[2] ?? ""))));
-    // The user's code lives only in the module, after the prelude has shadowed every global
-    const reporter = scripts[0]?.[2] ?? "";
-    const moduleText = scripts[1]?.[2] ?? "";
-    expect(reporter).not.toContain("kit.rgb");
-    expect(moduleText).toContain("kit.rgb");
-    expect(moduleText.indexOf('"RTCPeerConnection"')).toBeLessThan(200);
-    expect(moduleText.indexOf('"RTCPeerConnection"')).toBeLessThan(
-      moduleText.indexOf("createMotionKit"),
-    );
-
-    // Non-configurable shadowing of network & WebRTC globals in bootstrap prelude
-    for (const api of [
-      "RTCPeerConnection",
-      "webkitRTCPeerConnection",
-      "mozRTCPeerConnection",
-      "RTCDataChannel",
-      "fetch",
-      "XMLHttpRequest",
-      "WebSocket",
-      "EventSource",
-      "sendBeacon",
-      "HTMLIFrameElement",
-      "HTMLObjectElement",
-      "HTMLEmbedElement",
-    ]) {
-      expect(moduleText).toContain(`"${api}"`);
-    }
-    expect(moduleText).toContain('const FRAME_TAGS = ["iframe", "frame", "object", "embed"];');
-    expect(moduleText).toContain('Object.defineProperty(proto, "createElement"');
-    expect(moduleText).toContain('Object.defineProperty(proto, "createElementNS"');
-    expect(doc).toContain("configurable: false, writable: false");
-
-    // Capture handler disposes and remounts afresh per capture
-    expect(doc).toContain('msg.type === "capture"');
-    const captureIdx = doc.indexOf('msg.type === "capture"');
-    expect(doc.slice(captureIdx, captureIdx + 300)).toContain("disposeInstance();");
-
-    // Exact USER_LINE_OFFSET equals the newline count before user module line 1,
-    // in both scripts; the user's line 1 follows the module's prelude, kit and runtime.
-    const offsets = [...doc.matchAll(/const USER_LINE_OFFSET = (\d+);/g)].map((m) => Number(m[1]));
-    expect(offsets).toHaveLength(2);
-    expect(offsets[0]).toBe(offsets[1]);
-    const userStart = doc.indexOf("function mount(canvas, initial, kit)");
-    expect(userStart).toBeGreaterThan(doc.indexOf('<script type="module">'));
-    const actualNewlinesBeforeUser = (doc.slice(0, userStart).match(/\n/g) ?? []).length;
-    expect(offsets[0]).toBe(actualNewlinesBeforeUser);
-
-    // Zero eval / new Function / blob: URLs inside generated sandbox doc
-    expect(doc).not.toMatch(/\beval\s*\(/);
-    expect(doc).not.toMatch(/\bnew\s+Function\b/);
-    expect(doc).not.toContain("blob:");
-  });
-
-  it("hashes each script exactly as a browser parses it, so the CSP lets only those run", () => {
-    const node = (text: string) =>
-      createHash("sha256")
-        .update(Buffer.from(new TextEncoder().encode(text)))
-        .digest("base64");
-    expect(sha256Base64("")).toBe("47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=");
-    expect(sha256Base64("abc")).toBe("ungWv48Bz+pBQUDeXa4iI7ADYaOWF3qctBD/YfIAFa0=");
-    for (const text of ["a".repeat(55), "a".repeat(56), "a".repeat(64), "é☃𝄞\u2028", "x\uD800y"]) {
-      expect(sha256Base64(text)).toBe(node(text));
-    }
-    expect(sha256Base64(MOTION_KIT_SOURCE)).toBe(node(MOTION_KIT_SOURCE));
-
-    // The HTML parser turns CR LF / CR into LF and NUL into U+FFFD before hashing.
-    const crlf =
-      "// one\r\n// two\r// three\0\r\nexport default function mount() { return { frame() {} }; }\r\n";
-    const doc = buildMotionSandboxDoc(crlf, 30);
-    expect(doc).not.toContain("\r");
-    expect(doc).not.toContain("\0");
-    const moduleText = /<script type="module">([\s\S]*?)<\/script>/.exec(doc)?.[1] ?? "";
-    expect(moduleText).toContain("// three\uFFFD\nfunction mount()");
-    const scriptSrc = /script-src ([^;]*);/.exec(doc)?.[1] ?? "";
-    expect(scriptSrc).toContain(`'sha256-${node(moduleText)}'`);
-    // Line 3 of the user's code is still line 3 after normalizing.
-    const offset = Number(/const USER_LINE_OFFSET = (\d+);/.exec(doc)?.[1]);
-    const lines = doc.split("\n");
-    expect(lines[offset]).toBe("// one");
-    expect(lines[offset + 2]).toBe("// three\uFFFD");
-  });
-
-  it("neutralizes </script> and <!-- breakout attempts in motion code", () => {
-    const hostile = `
-      const payload = "</script><img src=x onerror=alert(1)>";
-      const upper = "</SCRIPT ><script>evil()</script>";
-      const mixed = "</sCrIpT/foo><!--<script>-->";
-      export default function mount(canvas) {
-        return { frame() {}, dispose() {} };
-      }
-    `;
-    const escaped = escapeInlineScript(hostile);
-    expect(escaped).not.toMatch(/<\/script/i);
-    expect(escaped).not.toContain("<!--");
-
-    const doc = buildMotionSandboxDoc(hostile, 30);
-    // Exactly 2 closing script tags exist in the whole document: compile reporter + motion module
-    const closingScripts = doc.match(/<\/script>/gi) ?? [];
-    expect(closingScripts).toHaveLength(2);
-    expect(doc).not.toContain("<!--");
-  });
-
+describe("motion module rewrite, stills and path files", () => {
   it("rewrites export default forms accurately while ignoring strings and comments", () => {
     const inCommentAndString = `
       // export default function fake1() {}
@@ -801,7 +652,7 @@ describe("null-origin sandbox security & postMessage validation", () => {
     const r1 = rewriteMotionModule(inCommentAndString);
     expect(r1.hasDefault).toBe(true);
     expect(r1.code).toContain("function realMount(");
-    expect(r1.code).toContain("window.__screensRuntime(realMount);");
+    expect(r1.code).toContain("__screensRuntime(realMount);");
     expect(r1.code).toContain('"export default function fake2() {}"');
 
     const arrow = `export default (canvas, initial, kit) => ({ frame() {}, dispose() {} });`;
@@ -816,81 +667,30 @@ describe("null-origin sandbox security & postMessage validation", () => {
     const namedAsDefault = `function mount(canvas) { return { frame() {}, dispose() {} }; }\nexport { mount as default };`;
     const r3 = rewriteMotionModule(namedAsDefault);
     expect(r3.hasDefault).toBe(true);
-    expect(r3.code).toContain("window.__screensRuntime(mount);");
+    expect(r3.code).toContain("__screensRuntime(mount);");
     expect(r3.code).not.toContain("as default");
 
     const mixedExport = `const helper = 1;\nfunction myMount(c) { return { frame() {} }; }\nexport { helper, myMount as default };`;
     const r4 = rewriteMotionModule(mixedExport);
     expect(r4.hasDefault).toBe(true);
     expect(r4.code).toContain("export { helper };");
-    expect(r4.code).toContain("window.__screensRuntime(myMount);");
+    expect(r4.code).toContain("__screensRuntime(myMount);");
 
     // Regex after control condition `if (cond) /a{b}/` must not corrupt braceDepth
     const regexAfterIf = `function check(s) {\n  if (s) /foo{bar/.test(s);\n}\nexport default function mount(c) { return { frame() {} }; }`;
     const r5 = rewriteMotionModule(regexAfterIf);
     expect(r5.hasDefault).toBe(true);
-    expect(r5.code).toContain("window.__screensRuntime(mount);");
+    expect(r5.code).toContain("__screensRuntime(mount);");
   });
 
-  it("strictly validates postMessage origin, source, shapes, PNG IHDR bounds, and byte limits", () => {
-    const win = {} as MessageEventSource;
-    const otherWin = {} as MessageEventSource;
-
-    // Valid messages require origin === "null" AND matching source
-    expect(
-      validateMotionMessage({ origin: "null", source: win, data: { type: "ready" } }, win),
-    ).toEqual({
-      type: "ready",
-    });
-    expect(
-      validateMotionMessage(
-        {
-          origin: "null",
-          source: win,
-          data: { type: "error", phase: "frame", message: "boom", line: 12 },
-        },
-        win,
-      ),
-    ).toEqual({ type: "error", phase: "frame", message: "boom", line: 12 });
-    expect(
-      validateMotionMessage(
-        {
-          origin: "null",
-          source: win,
-          data: { type: "captured", reqId: "cap-1", png: VALID_PNG },
-        },
-        win,
-      ),
-    ).toEqual({ type: "captured", reqId: "cap-1", png: VALID_PNG });
-
-    // Non-"null" origin rejected even when source matches
-    for (const badOrigin of ["", "https://evil.example", "http://localhost:3000", "file://"]) {
-      expect(
-        validateMotionMessage({ origin: badOrigin, source: win, data: { type: "ready" } }, win),
-      ).toBeNull();
-    }
-
-    // Spoofed or null source rejected
-    expect(
-      validateMotionMessage({ origin: "null", source: otherWin, data: { type: "ready" } }, win),
-    ).toBeNull();
-    expect(
-      validateMotionMessage({ origin: "null", source: win, data: { type: "ready" } }, null),
-    ).toBeNull();
-    expect(
-      validateMotionMessage({ origin: "null", source: null, data: { type: "ready" } }, win),
-    ).toBeNull();
-
-    // Non-PNG data URIs, corrupt magic headers, and > 8192×8192 IHDR bombs rejected
+  it("validates captured PNG data URIs: magic, IHDR bounds and size", () => {
+    expect(validatePngDataUri(VALID_PNG)).toEqual({ ok: true, width: 1, height: 1 });
     const hugeIhdr = Buffer.alloc(24);
     Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(hugeIhdr, 0);
     hugeIhdr.writeUInt32BE(13, 8);
     hugeIhdr.write("IHDR", 12, "ascii");
     hugeIhdr.writeUInt32BE(9000, 16);
     hugeIhdr.writeUInt32BE(9000, 20);
-    const bombPng = `data:image/png;base64,${hugeIhdr.toString("base64")}`;
-    expect(validatePngDataUri(bombPng).ok).toBe(false);
-
     for (const badPng of [
       "data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=",
       "data:text/html;base64,PGh0bWw+",
@@ -898,72 +698,11 @@ describe("null-origin sandbox security & postMessage validation", () => {
       "https://evil.example/a.png",
       "data:image/png;base64,not valid base64!!!",
       "data:image/png;base64,QUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFB",
-      bombPng,
+      `data:image/png;base64,${hugeIhdr.toString("base64")}`,
+      `data:image/png;base64,${"A".repeat(MAX_MOTION_PNG_CHARS)}`,
     ]) {
-      expect(
-        validateMotionMessage(
-          { origin: "null", source: win, data: { type: "captured", reqId: "cap-1", png: badPng } },
-          win,
-        ),
-      ).toBeNull();
+      expect(validatePngDataUri(badPng).ok).toBe(false);
     }
-
-    // Oversized PNG (> 4,000,000 chars) rejected
-    const oversizedPng = `data:image/png;base64,${"A".repeat(MAX_MOTION_PNG_CHARS)}`;
-    expect(
-      validateMotionMessage(
-        {
-          origin: "null",
-          source: win,
-          data: { type: "captured", reqId: "cap-1", png: oversizedPng },
-        },
-        win,
-      ),
-    ).toBeNull();
-
-    // Oversized error message (> 1024 chars) rejected
-    expect(
-      validateMotionMessage(
-        {
-          origin: "null",
-          source: win,
-          data: {
-            type: "error",
-            phase: "compile",
-            message: "x".repeat(MAX_MOTION_ERROR_CHARS + 1),
-          },
-        },
-        win,
-      ),
-    ).toBeNull();
-
-    // Invalid phase / line / type rejected
-    expect(
-      validateMotionMessage(
-        {
-          origin: "null",
-          source: win,
-          data: { type: "error", phase: "network", message: "nope" },
-        },
-        win,
-      ),
-    ).toBeNull();
-    expect(
-      validateMotionMessage(
-        {
-          origin: "null",
-          source: win,
-          data: { type: "error", phase: "frame", message: "ok", line: -1 },
-        },
-        win,
-      ),
-    ).toBeNull();
-    expect(
-      validateMotionMessage(
-        { origin: "null", source: win, data: { type: "exec", cmd: "ls" } },
-        win,
-      ),
-    ).toBeNull();
   });
 
   it("enforces TOCTOU-safe bounded UTF-8 reads on motion path files", async () => {
@@ -1100,6 +839,28 @@ describe("MotionPool", () => {
   });
 });
 
+describe("Components Sheet specimens", () => {
+  it("sizes numeric, hug, and fill specimens accurately for true-size rendering", () => {
+    const doc = baseDoc({
+      components: {
+        header: { name: "Window header", root: { id: "h", type: "frame", w: 720, h: 48 } },
+        chip: { name: "Chip", root: { id: "c", type: "frame", w: 10, h: 20 } },
+        card: { name: "Card", root: { id: "k", type: "frame", w: "fill", h: 20 } },
+        button: { name: "Button", root: { id: "b", type: "frame", w: "hug", h: 28 } },
+        sidebar: { name: "Sidebar", root: { id: "s", type: "frame", w: 220, h: "fill" } },
+      },
+    });
+    expect(specimenScreen(doc, "header")).toMatchObject({ w: 736, h: 64 });
+    expect(specimenScreen(doc, "chip")).toMatchObject({ w: 48, h: 36 });
+    expect(specimenScreen(doc, "card")).toMatchObject({ w: 640, h: 36 });
+    expect(specimenScreen(doc, "card", undefined, 480)).toMatchObject({ w: 480, h: 36 });
+    // A hug-width atom gets a lean 4px pad.
+    expect(specimenScreen(doc, "button")).toMatchObject({ w: 0, h: 36, hugW: true });
+    // A fill-height specimen hugs a stage that grows with its content: never a fixed crop.
+    expect(specimenScreen(doc, "sidebar")).toMatchObject({ w: 236, h: "hug" });
+  });
+});
+
 // ──────────────────────────────────────────────────────────────────────────────
 // 6. MotionCanvas & settleMotions Runtime Behavior
 // ──────────────────────────────────────────────────────────────────────────────
@@ -1111,175 +872,192 @@ describe("MotionCanvas & settleMotions", () => {
     fps: 30,
     stillAt: 0,
   };
+  const canvasProps = (over: Record<string, unknown> = {}) => ({
+    layerId: "mark",
+    motionId: "pulse",
+    motion,
+    width: 112,
+    height: 64,
+    mode: "dark",
+    light: false,
+    tokens: { "color.accent": "#818cf8" },
+    params: { shape: "galaxy" },
+    still: false,
+    active: false,
+    ...over,
+  });
+  const flush = () => act(async () => await new Promise((resolve) => setTimeout(resolve, 0)));
 
-  it("renders 0 iframes at rest and keeps the same iframe mounted on param updates", () => {
+  it("runs no worker at rest; live hands its canvas to one worker that morphs, then ends on its first error", async () => {
+    const workers = fakeMotionWorkers();
     const pool = new MotionPool();
     mountHost = document.createElement("div");
     document.body.appendChild(mountHost);
     const root = createRoot(mountHost);
-
-    // Pre-seed still in pool so resting renders immediately with 0 iframes
-    const restingKey = motionStillKey({
-      codeHash: hashMotionCode(motion.code),
-      width: 112,
-      height: 64,
-      dpr: 2,
-      mode: "dark",
-      light: false,
-      tokens: { "color.accent": "#818cf8" },
-      params: { shape: "galaxy" },
-      stillAt: 0,
-    });
-    pool.setStill(restingKey, VALID_PNG);
-
-    // Resting mode: 0 iframes, 1 still img with cached PNG
-    act(() => {
-      root.render(
-        createElement(MotionCanvas, {
-          layerId: "mark",
-          motionId: "pulse",
-          motion,
-          width: 112,
-          height: 64,
-          mode: "dark",
-          light: false,
-          tokens: { "color.accent": "#818cf8" },
-          params: { shape: "galaxy" },
-          still: false,
-          active: false,
-          pool,
-        }),
-      );
-    });
-    expect(mountHost.querySelectorAll("iframe")).toHaveLength(0);
-    expect(mountHost.querySelector<HTMLImageElement>("img[data-motion-still]")?.src).toBe(
+    pool.setStill(
+      motionStillKey({
+        codeHash: hashMotionCode(motion.code),
+        width: 112,
+        height: 64,
+        dpr: 2,
+        mode: "dark",
+        light: false,
+        tokens: { "color.accent": "#818cf8" },
+        params: { shape: "galaxy" },
+        stillAt: 0,
+      }),
       VALID_PNG,
     );
 
-    // Active mode: mounts 1 null-origin iframe
-    act(() => {
+    // At rest: the cached still, no live canvas and no worker.
+    act(() => root.render(createElement(MotionCanvas, canvasProps({ pool }))));
+    expect(mountHost.querySelectorAll("canvas[data-motion-live]")).toHaveLength(0);
+    expect(mountHost.querySelector<HTMLImageElement>("img[data-motion-still]")?.src).toBe(
+      VALID_PNG,
+    );
+    expect(workers).toHaveLength(0);
+
+    // Live: one canvas, one worker for this code; `init` carries the state once it's ready.
+    act(() => root.render(createElement(MotionCanvas, canvasProps({ pool, active: true }))));
+    const canvas = mountHost.querySelector("canvas[data-motion-live]");
+    expect(canvas).not.toBeNull();
+    expect(mountHost.querySelector("iframe")).toBeNull();
+    expect(workers).toHaveLength(1);
+    expect(workers[0]?.code).toBe(motion.code);
+    workers[0]?.ready();
+    await flush();
+    expect(workers[0]?.posted.map((m) => m.type)).toEqual(["init"]);
+    // The resting still stays up until the motion has mounted and drawn its first frame.
+    expect(mountHost.querySelector("img[data-motion-still]")).not.toBeNull();
+    workers[0]?.started();
+    await flush();
+    expect(mountHost.querySelector("img[data-motion-still]")).toBeNull();
+
+    // A state change morphs in the same worker and on the same canvas.
+    act(() =>
       root.render(
-        createElement(MotionCanvas, {
-          layerId: "mark",
-          motionId: "pulse",
-          motion,
-          width: 112,
-          height: 64,
-          mode: "dark",
-          light: false,
-          tokens: { "color.accent": "#818cf8" },
-          params: { shape: "galaxy" },
-          still: false,
-          active: true,
-          pool,
-        }),
-      );
-    });
-    const iframe = mountHost.querySelector("iframe");
-    expect(iframe).not.toBeNull();
-    expect(iframe?.getAttribute("sandbox")).toBe("allow-scripts");
-    expect(iframe?.getAttribute("allowtransparency")).toBe("true");
+        createElement(
+          MotionCanvas,
+          canvasProps({ pool, active: true, params: { shape: "blackHole" } }),
+        ),
+      ),
+    );
+    expect(mountHost.querySelector("canvas[data-motion-live]")).toBe(canvas);
+    expect(workers).toHaveLength(1);
+    const last = workers[0]?.posted.at(-1);
+    expect(last?.type).toBe("update");
+    expect(last && "state" in last ? last.state.params.shape : undefined).toBe("blackHole");
 
-    // Simulate sandbox posting "ready" with origin "null" and verify parent posts "init"
-    const posted: unknown[] = [];
-    const fakeWin = {
-      postMessage: (msg: unknown) => posted.push(msg),
-    } as unknown as Window;
-    Object.defineProperty(iframe, "contentWindow", { value: fakeWin, configurable: true });
-
-    act(() => {
-      window.dispatchEvent(
-        new MessageEvent("message", { origin: "null", source: fakeWin, data: { type: "ready" } }),
-      );
-    });
-    expect(posted).toHaveLength(1);
-    expect((posted[0] as { type: string }).type).toBe("init");
-
-    // Unsolicited `captured` message during live playback is ignored (never pollutes pool)
-    const stillsBefore = pool.stillCount;
-    act(() => {
-      window.dispatchEvent(
-        new MessageEvent("message", {
-          origin: "null",
-          source: fakeWin,
-          data: { type: "captured", reqId: "unsolicited-1", png: VALID_PNG },
-        }),
-      );
-    });
-    expect(pool.stillCount).toBe(stillsBefore);
-
-    // Change params/mode -> SAME iframe element stays mounted and receives "update"
-    act(() => {
-      root.render(
-        createElement(MotionCanvas, {
-          layerId: "mark",
-          motionId: "pulse",
-          motion,
-          width: 112,
-          height: 64,
-          mode: "light",
-          light: true,
-          tokens: { "color.accent": "#4f46e5" },
-          params: { shape: "blackHole" },
-          still: false,
-          active: true,
-          pool,
-        }),
-      );
-    });
-    expect(mountHost.querySelector("iframe")).toBe(iframe);
-    expect(posted.length).toBeGreaterThanOrEqual(2);
-    expect(
-      (posted.at(-1) as { type: string; state: { params: Record<string, unknown> } }).type,
-    ).toBe("update");
-    expect(
-      (posted.at(-1) as { state: { params: Record<string, unknown> } }).state.params.shape,
-    ).toBe("blackHole");
-
-    // Spoofed error message (wrong source or wrong origin) is ignored; real error renders badge
-    act(() => {
-      window.dispatchEvent(
-        new MessageEvent("message", {
-          origin: "null",
-          source: {} as Window,
-          data: { type: "error", phase: "frame", message: "spoofed-source" },
-        }),
-      );
-      window.dispatchEvent(
-        new MessageEvent("message", {
-          origin: "https://evil.example",
-          source: fakeWin,
-          data: { type: "error", phase: "frame", message: "spoofed-origin" },
-        }),
-      );
-    });
-    expect(mountHost.querySelector("[data-motion-error]")).toBeNull();
-
-    act(() => {
-      window.dispatchEvent(
-        new MessageEvent("message", {
-          origin: "null",
-          source: fakeWin,
-          data: { type: "error", phase: "frame", message: "WebGL lost" },
-        }),
-      );
-    });
+    // The first error ends the worker at once, frees its slot and shows its badge.
+    workers[0]?.error({ phase: "frame", message: "WebGL lost", line: 7 });
+    await flush();
     expect(mountHost.querySelector('[data-motion-error="frame"]')?.textContent).toContain(
       "WebGL lost",
     );
-
-    // Second `load` event on iframe immediately tears it down (navigation guard)
-    act(() => {
-      iframe?.dispatchEvent(new Event("load"));
-      iframe?.dispatchEvent(new Event("load"));
-    });
-    expect(mountHost.querySelector("iframe")).toBeNull();
-    expect(mountHost.querySelector('[data-motion-error="frame"]')?.textContent).toContain(
-      "navigation",
-    );
+    expect(workers[0]?.terminated).toBe(true);
+    expect(mountHost.querySelector("canvas[data-motion-live]")).toBeNull();
+    expect(pool.activeCount).toBe(0);
 
     act(() => root.unmount());
     pool.dispose();
+  });
+
+  it("unmounting or new code terminates the running worker at once", async () => {
+    const workers = fakeMotionWorkers({ onStart: (worker) => worker.ready() });
+    const pool = new MotionPool();
+    mountHost = document.createElement("div");
+    document.body.appendChild(mountHost);
+    const root = createRoot(mountHost);
+    act(() => root.render(createElement(MotionCanvas, canvasProps({ pool, active: true }))));
+    await flush();
+    const first = mountHost.querySelector("canvas[data-motion-live]");
+    const changed = { ...motion, code: `${motion.code}\n// v2` };
+    act(() =>
+      root.render(
+        createElement(MotionCanvas, canvasProps({ pool, active: true, motion: changed })),
+      ),
+    );
+    await flush();
+    expect(workers).toHaveLength(2);
+    expect(workers[0]?.terminated).toBe(true);
+    // A canvas hands itself over once: new code draws on a new element.
+    expect(mountHost.querySelector("canvas[data-motion-live]")).not.toBe(first);
+    act(() => root.unmount());
+    expect(workers[1]?.terminated).toBe(true);
+    pool.dispose();
+  });
+
+  it("fixing the code of a motion that failed plays it live again at once", async () => {
+    const workers = fakeMotionWorkers({ onStart: (worker) => worker.ready() });
+    const pool = new MotionPool();
+    mountHost = document.createElement("div");
+    document.body.appendChild(mountHost);
+    const root = createRoot(mountHost);
+    act(() => root.render(createElement(MotionCanvas, canvasProps({ pool, active: true }))));
+    await flush();
+    workers[0]?.error({ phase: "init", message: "broken", line: 2 });
+    await flush();
+    expect(workers[0]?.terminated).toBe(true);
+    expect(mountHost.querySelector("canvas[data-motion-live]")).toBeNull();
+    expect(mountHost.querySelector('[data-motion-error="init"]')).not.toBeNull();
+    // Still active: the edit alone brings a fresh worker and a live canvas back.
+    const fixed = { ...motion, code: `${motion.code}\n// fixed` };
+    act(() =>
+      root.render(createElement(MotionCanvas, canvasProps({ pool, active: true, motion: fixed }))),
+    );
+    await flush();
+    expect(workers).toHaveLength(2);
+    expect(workers[1]?.code).toBe(fixed.code);
+    expect(workers[1]?.posted.map((m) => m.type)).toEqual(["init"]);
+    expect(mountHost.querySelector("canvas[data-motion-live]")).not.toBeNull();
+    expect(mountHost.querySelector("[data-motion-error]")).toBeNull();
+    expect(pool.activeCount).toBe(1);
+    act(() => root.unmount());
+    pool.dispose();
+  });
+
+  it("a late ready from the last code's worker never takes the new code's canvas", async () => {
+    const transferred: Element[] = [];
+    const proto = HTMLCanvasElement.prototype as unknown as {
+      transferControlToOffscreen?: () => unknown;
+    };
+    const original = proto.transferControlToOffscreen;
+    proto.transferControlToOffscreen = function (this: HTMLCanvasElement) {
+      if (transferred.includes(this)) throw new Error("Cannot transfer control twice.");
+      transferred.push(this);
+      return { fake: true };
+    };
+    try {
+      const workers = fakeMotionWorkers({ late: true });
+      const pool = new MotionPool();
+      mountHost = document.createElement("div");
+      document.body.appendChild(mountHost);
+      const root = createRoot(mountHost);
+      act(() => root.render(createElement(MotionCanvas, canvasProps({ pool, active: true }))));
+      const first = mountHost.querySelector("canvas[data-motion-live]");
+      const changed = { ...motion, code: `${motion.code}\n// v2` };
+      act(() =>
+        root.render(
+          createElement(MotionCanvas, canvasProps({ pool, active: true, motion: changed })),
+        ),
+      );
+      const second = mountHost.querySelector("canvas[data-motion-live]");
+      expect(second).not.toBe(first);
+      // The first worker's ready lands after the new canvas is committed.
+      workers[0]?.ready();
+      await flush();
+      workers[1]?.ready();
+      await flush();
+      // Only the new worker takes a canvas, and it takes its own.
+      expect(transferred).toEqual([second]);
+      expect(mountHost.querySelector("[data-motion-error]")).toBeNull();
+      expect(workers[1]?.posted.map((m) => m.type)).toEqual(["init"]);
+      act(() => root.unmount());
+      pool.dispose();
+    } finally {
+      if (original) proto.transferControlToOffscreen = original;
+      else delete proto.transferControlToOffscreen;
+    }
   });
 
   it("cold resting MotionCanvas auto-captures a 2x still and live MotionCanvas enforces ready deadline", async () => {
@@ -1288,103 +1066,83 @@ describe("MotionCanvas & settleMotions", () => {
     document.body.appendChild(mountHost);
     const root = createRoot(mountHost);
 
-    // Intercept off-screen capture iframe spawned by captureMotionStill
-    const observer = new MutationObserver(() => {
-      const iframe = document.body.querySelector<HTMLIFrameElement>(
-        '[data-motion-capture-host] iframe[sandbox="allow-scripts"]',
-      );
-      if (!iframe || (iframe as { __hooked?: boolean }).__hooked) return;
-      (iframe as { __hooked?: boolean }).__hooked = true;
-      const fakeWin = {
-        postMessage(msg: { type: string; reqId?: string }) {
-          if (msg.type === "capture" && msg.reqId) {
-            queueMicrotask(() => {
-              window.dispatchEvent(
-                new MessageEvent("message", {
-                  origin: "null",
-                  source: fakeWin as unknown as Window,
-                  data: { type: "captured", reqId: msg.reqId, png: VALID_PNG },
-                }),
-              );
-            });
-          }
-        },
-      };
-      Object.defineProperty(iframe, "contentWindow", { value: fakeWin, configurable: true });
-      queueMicrotask(() => {
-        window.dispatchEvent(
-          new MessageEvent("message", {
-            origin: "null",
-            source: fakeWin as unknown as Window,
-            data: { type: "ready" },
-          }),
-        );
-      });
-    });
-    observer.observe(document.body, { childList: true, subtree: true });
-
-    // 1. Cold resting MotionCanvas (empty pool) auto-captures and populates <img data-motion-still>
-    act(() => {
+    // 1. Cold resting MotionCanvas (empty pool) captures in a worker and shows the still.
+    const capturers = capturingWorkers(VALID_PNG);
+    act(() =>
       root.render(
-        createElement(MotionCanvas, {
-          layerId: "cold",
-          motionId: "pulse",
-          motion,
-          width: 112,
-          height: 64,
-          mode: "dark",
-          light: false,
-          tokens: { "color.accent": "#818cf8" },
-          params: { shape: "galaxy" },
-          still: false,
-          active: false,
-          pool,
-        }),
-      );
-    });
+        createElement(
+          MotionCanvas,
+          canvasProps({ layerId: "cold", pool, mode: "dark", params: { shape: "galaxy" } }),
+        ),
+      ),
+    );
     await act(async () => {
       await new Promise((r) => setTimeout(r, 30));
     });
-    observer.disconnect();
-    expect(mountHost.querySelectorAll("iframe")).toHaveLength(0);
+    expect(mountHost.querySelectorAll("canvas[data-motion-live]")).toHaveLength(0);
     expect(mountHost.querySelector<HTMLImageElement>("img[data-motion-still]")?.src).toBe(
       VALID_PNG,
     );
     expect(pool.stillCount).toBe(1);
+    const capture = capturers[0]?.posted[0];
+    expect(capture?.type).toBe("capture");
+    expect(capture && "state" in capture ? capture.state.dpr : undefined).toBe(2);
+    // Idle again: the capture worker is gone, so a resting board holds no WebGL context.
+    expect(capturers[0]?.terminated).toBe(true);
 
-    // 2. Live MotionCanvas whose iframe never sends `ready` tears down after readyTimeoutMs
-    act(() => {
+    // 2. A live worker that never says `ready` is terminated at the deadline.
+    const silent = fakeMotionWorkers();
+    act(() =>
       root.render(
-        createElement(MotionCanvas, {
-          layerId: "hung",
-          motionId: "pulse",
-          motion,
-          width: 112,
-          height: 64,
-          mode: "dark",
-          light: false,
-          tokens: { "color.accent": "#818cf8" },
-          params: { shape: "galaxy" },
-          still: false,
-          active: true,
-          readyTimeoutMs: 60,
-          pool,
-        }),
-      );
-    });
+        createElement(
+          MotionCanvas,
+          canvasProps({ layerId: "hung", pool, active: true, readyTimeoutMs: 60 }),
+        ),
+      ),
+    );
     await act(async () => {
       await new Promise((r) => setTimeout(r, 100));
     });
-    expect(mountHost.querySelector("iframe")).toBeNull();
+    expect(silent[0]?.terminated).toBe(true);
+    expect(mountHost.querySelector("canvas[data-motion-live]")).toBeNull();
     expect(mountHost.querySelector('[data-motion-error="init"]')?.textContent).toContain(
       "timed out",
+    );
+
+    // 3. One that is ready but hangs in mount() or frame 1 is ended at the same deadline, with
+    // its resting still up the whole time instead of a blank canvas.
+    act(() => root.render(null));
+    const hung = fakeMotionWorkers({ onStart: (worker) => worker.ready() });
+    act(() =>
+      root.render(
+        createElement(
+          MotionCanvas,
+          canvasProps({ layerId: "cold", pool, active: true, readyTimeoutMs: 60 }),
+        ),
+      ),
+    );
+    await flush();
+    expect(hung[0]?.posted.map((m) => m.type)).toEqual(["init"]);
+    expect(mountHost.querySelector<HTMLImageElement>("img[data-motion-still]")?.src).toBe(
+      VALID_PNG,
+    );
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 100));
+    });
+    expect(hung[0]?.terminated).toBe(true);
+    expect(mountHost.querySelector("canvas[data-motion-live]")).toBeNull();
+    expect(mountHost.querySelector('[data-motion-error="init"]')?.textContent).toContain(
+      "didn't start within 60ms",
+    );
+    expect(mountHost.querySelector<HTMLImageElement>("img[data-motion-still]")?.src).toBe(
+      VALID_PNG,
     );
 
     act(() => root.unmount());
     pool.dispose();
   });
 
-  it("settleMotions uses unzoomed data-motion-w/h, injects PNG, and fails on navigation or timeout", async () => {
+  it("settleMotions uses unzoomed data-motion-w/h, injects PNG, and reports errors and timeouts", async () => {
     const doc = baseDoc({ motions: { pulse: motion } });
     const surface = document.createElement("div");
     const target = document.createElement("div");
@@ -1402,91 +1160,37 @@ describe("MotionCanvas & settleMotions", () => {
     surface.appendChild(target);
     document.body.appendChild(surface);
 
-    // 1. Successful capture handshake via MutationObserver watching appended capture iframe
+    // 1. A capture at the unzoomed size, 2×, at stillAt.
     const pool = new MotionPool();
-    const observer = new MutationObserver(() => {
-      const iframe = document.body.querySelector<HTMLIFrameElement>(
-        '[data-motion-capture-host] iframe[sandbox="allow-scripts"]',
-      );
-      if (!iframe || (iframe as { __hooked?: boolean }).__hooked) return;
-      (iframe as { __hooked?: boolean }).__hooked = true;
-      const fakeWin = {
-        postMessage(msg: {
-          type: string;
-          reqId?: string;
-          state?: { width?: number; height?: number; dpr?: number; t?: number };
-        }) {
-          if (msg.type === "capture" && msg.reqId) {
-            expect(msg.state?.width).toBe(112);
-            expect(msg.state?.height).toBe(64);
-            expect(msg.state?.dpr).toBe(2);
-            expect(msg.state?.t).toBe(1.25);
-            queueMicrotask(() => {
-              window.dispatchEvent(
-                new MessageEvent("message", {
-                  origin: "null",
-                  source: fakeWin as unknown as Window,
-                  data: { type: "captured", reqId: msg.reqId, png: VALID_PNG },
-                }),
-              );
-            });
-          }
-        },
-      };
-      Object.defineProperty(iframe, "contentWindow", { value: fakeWin, configurable: true });
-      queueMicrotask(() => {
-        window.dispatchEvent(
-          new MessageEvent("message", {
-            origin: "null",
-            source: fakeWin as unknown as Window,
-            data: { type: "ready" },
-          }),
-        );
-      });
-    });
-    observer.observe(document.body, { childList: true, subtree: true });
-
+    const capturers = capturingWorkers(VALID_PNG);
     const errors = await settleMotions([surface], doc, { scale: 2, timeoutMs: 500, pool });
-    observer.disconnect();
-
     expect(errors.size).toBe(0);
     expect(img.src).toBe(VALID_PNG);
     expect(pool.stillCount).toBe(1);
-    expect(document.body.querySelector("[data-motion-capture-host] iframe")).toBeNull();
-
-    // 2. Second load event on capture iframe terminates capture immediately
-    const navObserver = new MutationObserver(() => {
-      const iframe = document.body.querySelector<HTMLIFrameElement>(
-        '[data-motion-capture-host] iframe[sandbox="allow-scripts"]',
-      );
-      if (!iframe || (iframe as { __navHooked?: boolean }).__navHooked) return;
-      (iframe as { __navHooked?: boolean }).__navHooked = true;
-      queueMicrotask(() => {
-        iframe.dispatchEvent(new Event("load"));
-        iframe.dispatchEvent(new Event("load"));
-      });
-    });
-    navObserver.observe(document.body, { childList: true, subtree: true });
-    const navRes = await captureMotionStill({
-      motionId: "pulse",
-      motion,
+    const sent = capturers[0]?.posted[0];
+    expect(sent && "state" in sent ? sent.state : undefined).toMatchObject({
       width: 112,
       height: 64,
       dpr: 2,
-      mode: "dark",
-      light: false,
-      tokens: {},
-      params: {},
-      timeoutMs: 500,
+      t: 1.25,
+      still: true,
     });
-    navObserver.disconnect();
-    expect(navRes.ok).toBe(false);
-    if (!navRes.ok) expect(navRes.error.message).toContain("navigation");
+    expect(capturers[0]?.terminated).toBe(true);
 
-    // 3. Timeout path destroys capture iframe and reports error for layerId
+    // 2. An error from the motion names its phase and line, and ends the worker.
+    const failing = fakeMotionWorkers({
+      onStart: (worker) => worker.ready(),
+      onPost: (worker) => worker.error({ phase: "init", message: "no gl", line: 3 }),
+    });
+    const failed = await settleMotions([surface], doc, { scale: 2, timeoutMs: 500 });
+    expect(failed.get("mark")).toEqual(["Motion pulse (init line 3): no gl"]);
+    expect(failing[0]?.terminated).toBe(true);
+
+    // 3. A motion that never answers (say `while (true) {}`) is terminated at the timeout.
+    const hung = fakeMotionWorkers({ onStart: (worker) => worker.ready() });
     const timeoutErrors = await settleMotions([surface], doc, { scale: 2, timeoutMs: 60 });
     expect(timeoutErrors.get("mark")?.[0]).toContain("timed out");
-    expect(document.body.querySelector("[data-motion-capture-host] iframe")).toBeNull();
+    expect(hung[0]?.terminated).toBe(true);
 
     surface.remove();
     pool.dispose();

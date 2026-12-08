@@ -205,7 +205,7 @@ export const motionKit: MotionKit = Object.freeze({
 
 /**
  * Self-contained zero-dependency JS source defining `seeded`, `rgb`, `mix`, `hueOf`, `fromOklch`,
- * and `createMotionKit()` for direct injection into null-origin sandbox `srcdoc` and code-packet export.
+ * and `createMotionKit()` for direct injection into the motion worker and the code-packet export.
  */
 export const MOTION_KIT_SOURCE = `const __NAMED_COLORS = {
   black: [0, 0, 0], white: [255, 255, 255], transparent: [0, 0, 0],

@@ -88,7 +88,7 @@ function draw(element: ReactElement) {
 }
 
 const nothing = () => undefined;
-const liveFrames = (el: HTMLElement) => el.querySelectorAll("iframe[sandbox]").length;
+const liveFrames = (el: HTMLElement) => el.querySelectorAll("canvas[data-motion-live]").length;
 
 function drawArt(file: DesignFile, play?: Play) {
   const el = draw(
@@ -226,15 +226,15 @@ describe("the live motion pool", () => {
     expect(liveFrames(el)).toBe(1);
     act(() => root?.render(<div>{[canvas("one", true), canvas("two", true)]}</div>));
     expect(liveFrames(el)).toBe(1);
-    expect(el.querySelector('[data-motion-id="two"] iframe')).not.toBeNull();
+    expect(el.querySelector('[data-motion-id="two"] canvas[data-motion-live]')).not.toBeNull();
     act(() => root?.render(<div>{[canvas("one", true), canvas("two", false)]}</div>));
     expect(liveFrames(el)).toBe(1);
-    expect(el.querySelector('[data-motion-id="one"] iframe')).not.toBeNull();
+    expect(el.querySelector('[data-motion-id="one"] canvas[data-motion-live]')).not.toBeNull();
     pool.dispose();
   });
 });
 
-test("the board behind Try it holds no live sandboxes", () => {
+test("the board behind Try it holds no live motion workers", () => {
   const doc = fileWith([{ id: "hero", type: "canvas", motion: "glow" }]);
   const board = (paused: boolean) => (
     <Board

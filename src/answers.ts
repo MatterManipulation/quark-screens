@@ -812,7 +812,7 @@ export function kitAnswer(topic?: string, query?: string) {
     case "motions":
       return {
         notes: [
-          "A motion is a self-contained ES module (up to 64 KB UTF-8, max 64 per file) running in a zero-network null-origin WebGL2 / Canvas sandbox.",
+          'A motion is one self-contained ES module (up to 64 KB UTF-8, max 64 per file): no import, import() or export … from. It runs in its own Worker on an OffscreenCanvas (WebGL2 or 2D), with no DOM, network or storage; document.createElement("canvas") is the only document, and canvas.style takes writes but does nothing.',
           "Contract: export default function mount(canvas, initial, kit) { return { frame(state) {}, dispose() {} }; }",
           "state = { t, dt, still, width, height, dpr, mode, light, tokens, params }. When still is true, draw the deterministic frame at state.t.",
           "kit provides zero-dep primitives matching Matter: seeded(seed), rgb(css), mix(a, b, k), fromOklch(l, c, h), hueOf(css).",

@@ -1,9 +1,11 @@
 // Live motion canvas layer: renders a cached 2× PNG still (`<img data-motion-still>`) at rest
 // (0 WebGL contexts at idle), automatically captures a cold 2× still via `captureMotionStill`
-// when resting/evicted/reduced-motion with no cached still, mounts a null-origin
-// `<iframe sandbox="allow-scripts">` when active & playing, enforces a 2s host-side `ready`
-// deadline and `load`-count navigation guard, rejects unsolicited `captured` messages, keeps
-// the same iframe mounted across `params`/`tokens`/`mode` changes, and renders a clean error badge.
+// when resting/evicted/reduced-motion with no cached still, and when active & playing hands a
+// `<canvas>` to a module Worker as an OffscreenCanvas. The resting still stays up until the worker
+// has mounted and drawn its first frame (`started`). It terminates the worker when it hasn't
+// started within 2s (a hang in module code, `mount()` or frame 1 included), on its first error,
+// eviction or unmount, keeps the same worker across `params`/`tokens`/`mode`/`size` changes so
+// motions morph live, renders a clean error badge, and starts afresh once the code changes.
 import {
   type CSSProperties,
   type Ref,
@@ -17,18 +19,12 @@ import {
 import { hashMotionCode, motionLimits } from "../../src/model/motions.js";
 import type { Motion, MotionParamValue } from "../../src/model/types.js";
 import type { Press } from "./Art.js";
-import { captureMotionStill, verifyCapturedPng } from "./motion-capture.js";
+import { captureMotionStill } from "./motion-capture.js";
 import { type MotionPool, motionPool, motionStillKey } from "./motion-pool.js";
-import {
-  buildMotionSandboxDoc,
-  MOTION_SANDBOX_ATTR,
-  type MotionError,
-  type MotionRenderPayload,
-  type ParentToMotionMessage,
-  validateMotionMessage,
-} from "./motion-sandbox-doc.js";
+import type { MotionError, MotionRenderPayload } from "./motion-worker.js";
+import { type MotionWorkerHandle, startMotionWorker } from "./motion-worker-host.js";
 
-/** Hard host-side deadline for a live sandbox iframe to emit `ready` after mount. */
+/** Hard host-side deadline for a live motion worker to mount and draw its first frame. */
 export const LIVE_MOTION_READY_TIMEOUT_MS = 2000;
 
 export type MotionCanvasProps = {
@@ -52,7 +48,7 @@ export type MotionCanvasProps = {
   readonly active?: boolean;
   /** Optional isolated pool (defaults to the shared `motionPool`). */
   readonly pool?: MotionPool;
-  /** Optional host-side `ready` timeout override in ms (defaults to `LIVE_MOTION_READY_TIMEOUT_MS`). */
+  /** Optional host-side start deadline in ms (defaults to `LIVE_MOTION_READY_TIMEOUT_MS`). */
   readonly readyTimeoutMs?: number;
   /** The host's layout box. When given it sizes the host alone (fills, stretches and pins
    * included); `width` and `height` then only tell the sandbox how many pixels to draw. */
@@ -81,12 +77,14 @@ function useReducedMotion(): boolean {
   return reduced;
 }
 
-const iframeBaseStyle: CSSProperties = {
+// `contain`: a worker's canvas.style is a stand-in, so a motion that sizes its own canvas (Matter
+// Nucleus draws 2:1) can't ask for it; one that fills its box looks the same either way.
+const liveCanvasStyle: CSSProperties = {
   position: "absolute",
+  objectFit: "contain",
   inset: 0,
   width: "100%",
   height: "100%",
-  border: 0,
   margin: 0,
   padding: 0,
   background: "transparent",
@@ -99,7 +97,7 @@ const stillImgStyle: CSSProperties = {
   inset: 0,
   width: "100%",
   height: "100%",
-  objectFit: "fill",
+  objectFit: "contain",
   display: "block",
   pointerEvents: "none",
 };
@@ -123,8 +121,6 @@ const errorBadgeStyle: CSSProperties = {
   overflow: "hidden",
   pointerEvents: "none",
 };
-
-const allowTransparencyAttr = { allowtransparency: "true" } as Record<string, string>;
 
 export function MotionCanvas({
   layerId,
@@ -157,9 +153,8 @@ export function MotionCanvas({
     },
     [outerHostRef],
   );
-  const iframeRef = useRef<HTMLIFrameElement>(null);
-  const loadCountRef = useRef(0);
-  const pendingCaptureReqIdRef = useRef<string | null>(null);
+  const liveCanvasRef = useRef<HTMLCanvasElement>(null);
+  const workerRef = useRef<MotionWorkerHandle | null>(null);
   const reducedMotion = useReducedMotion();
   const effectiveStillAt = stillAt ?? motion.stillAt ?? 0;
   const effectiveFps = motion.fps ?? motionLimits.defaultFps;
@@ -186,6 +181,7 @@ export function MotionCanvas({
   const [terminated, setTerminated] = useState(false);
   const [inView, setInView] = useState(true);
   const [ready, setReady] = useState(false);
+  const [started, setStarted] = useState(false);
   const [error, setError] = useState<MotionError | null>(null);
   const [stillSrc, setStillSrc] = useState<string | undefined>(() => pool.getStill(stillKey));
 
@@ -199,7 +195,8 @@ export function MotionCanvas({
     else setStillSrc(undefined);
   }, [pool, stillKey]);
 
-  // Acquire / release slot in MotionPool. Re-acquires whenever `wantsLive` becomes true.
+  // Acquire / release slot in MotionPool. Re-acquires whenever `wantsLive` becomes true, and
+  // when the code or its fps changes, so fixing a motion that failed plays it again at once.
   useEffect(() => {
     if (!wantsLive) {
       pool.release(slotId);
@@ -217,7 +214,7 @@ export function MotionCanvas({
     return () => {
       pool.release(slotId);
     };
-  }, [wantsLive, pool, slotId]);
+  }, [wantsLive, pool, slotId, codeHash, effectiveFps]);
 
   // Cold resting still capture: when not in headless `still` mode and not actively live
   // (resting board, evicted from pool, or `prefers-reduced-motion`) and no still is cached yet,
@@ -273,38 +270,6 @@ export function MotionCanvas({
     return pool.observe(hostRef.current, setInView);
   }, [mountedLive, pool]);
 
-  // Build srcdoc ONLY when code or default fps changes so params/tokens/mode morph live!
-  const srcdoc = useMemo(
-    () => (mountedLive ? buildMotionSandboxDoc(motion.code, effectiveFps) : undefined),
-    [mountedLive, motion.code, effectiveFps],
-  );
-
-  // Reset ready/load-count when srcdoc changes; only clear error when mounting a new non-empty srcdoc
-  // so termination errors (navigation guard / ready timeout) remain visible after iframe teardown.
-  useEffect(() => {
-    loadCountRef.current = 0;
-    pendingCaptureReqIdRef.current = null;
-    setReady(false);
-    if (srcdoc) setError(null);
-  }, [srcdoc]);
-
-  // Host-side 2s `ready` liveness deadline on live mount: tears down hung iframes cleanly.
-  useEffect(() => {
-    if (!mountedLive || !srcdoc || ready) return;
-    const deadline = Math.max(50, readyTimeoutMs);
-    const timer = setTimeout(() => {
-      pool.release(slotId);
-      setTerminated(true);
-      const err: MotionError = {
-        phase: "init",
-        message: `Motion sandbox timed out waiting for ready (${deadline}ms).`,
-      };
-      setError(err);
-      onErrorRef.current?.(err);
-    }, deadline);
-    return () => clearTimeout(timer);
-  }, [mountedLive, srcdoc, ready, readyTimeoutMs, pool, slotId]);
-
   const dpr =
     typeof window !== "undefined" && Number.isFinite(window.devicePixelRatio)
       ? Math.max(1, Math.min(3, window.devicePixelRatio))
@@ -344,78 +309,93 @@ export function MotionCanvas({
   const lastSentRef = useRef<MotionRenderPayload | null>(null);
   const onErrorRef = useRef(onError);
   onErrorRef.current = onError;
-  const stillKeyRef = useRef(stillKey);
-  stillKeyRef.current = stillKey;
+  const readyTimeoutRef = useRef(readyTimeoutMs);
+  readyTimeoutRef.current = readyTimeoutMs;
 
-  // Listen for strictly validated postMessage events (`origin === "null"` & `source === iframe.contentWindow`).
+  // One worker per live run of this code: it starts when the canvas goes live, morphs through
+  // every later state by `update`, and is terminated on unmount, eviction, its first error or
+  // the start deadline, even mid `while (true)`.
   useEffect(() => {
     if (!mountedLive) return;
+    setReady(false);
+    setStarted(false);
+    setError(null);
     lastSentRef.current = null;
-    let activeListener = true;
-    const onMessage = (event: MessageEvent) => {
-      const targetWindow = iframeRef.current?.contentWindow ?? null;
-      const msg = validateMotionMessage(event, targetWindow);
-      if (!msg) return;
-      if (msg.type === "ready") {
-        setReady(true);
-        setError(null);
-        const current = payloadRef.current;
-        lastSentRef.current = current;
-        const initMsg: ParentToMotionMessage = { type: "init", state: current };
-        targetWindow?.postMessage(initMsg, "*");
-      } else if (msg.type === "error") {
-        const err: MotionError = {
-          phase: msg.phase,
-          message: msg.message,
-          ...(msg.line !== undefined && { line: msg.line }),
-        };
-        setError(err);
-        onErrorRef.current?.(err);
-      } else if (msg.type === "captured") {
-        // Reject unsolicited `captured` messages unless a matching outstanding reqId exists.
-        if (pendingCaptureReqIdRef.current === null || msg.reqId !== pendingCaptureReqIdRef.current)
+    // This run's own element, read now: a `ready` arriving late never hands over a canvas
+    // committed since for newer code.
+    const canvasEl = liveCanvasRef.current;
+    let isReady = false;
+    let isStarted = false;
+    let stopped = false;
+    // Set once this run is over: nothing its worker still had queued acts on a later run.
+    let over = false;
+    let handle: MotionWorkerHandle | undefined;
+    const stop = (err: MotionError) => {
+      if (stopped || over) return;
+      stopped = true;
+      clearTimeout(timer);
+      handle?.terminate();
+      workerRef.current = null;
+      pool.release(slotId);
+      setTerminated(true);
+      setError(err);
+      onErrorRef.current?.(err);
+    };
+    // Until its first frame is drawn: module code, `mount()` and frame 1 all count.
+    const deadline = Math.max(50, readyTimeoutRef.current);
+    const timer = setTimeout(
+      () =>
+        stop({ phase: "init", message: `Motion timed out: it didn't start within ${deadline}ms.` }),
+      deadline,
+    );
+    handle = startMotionWorker(motion.code, effectiveFps, {
+      onReady: () => {
+        if (isReady || over || !handle) return;
+        isReady = true;
+        let offscreen: OffscreenCanvas | undefined;
+        try {
+          // jsdom's canvas can't hand itself over; a real one always can, once.
+          if (canvasEl && typeof canvasEl.transferControlToOffscreen === "function")
+            offscreen = canvasEl.transferControlToOffscreen();
+        } catch (err) {
+          stop({ phase: "init", message: err instanceof Error ? err.message : String(err) });
           return;
-        pendingCaptureReqIdRef.current = null;
-        const keyAtCapture = stillKeyRef.current;
-        void verifyCapturedPng(msg.png).then((verified) => {
-          if (!activeListener || !verified.ok) return;
-          pool.setStill(keyAtCapture, msg.png);
-          setStillSrc(msg.png);
-        });
-      }
-    };
-    window.addEventListener("message", onMessage);
+        }
+        const state = payloadRef.current;
+        lastSentRef.current = state;
+        handle.post(
+          { type: "init", state, ...(offscreen && { canvas: offscreen }) },
+          offscreen ? [offscreen] : [],
+        );
+        workerRef.current = handle;
+        setReady(true);
+      },
+      onStarted: () => {
+        if (!isReady || isStarted || over) return;
+        isStarted = true;
+        clearTimeout(timer);
+        setStarted(true);
+      },
+      // A motion halts itself at its first error and never draws again: end it and free its slot.
+      onError: stop,
+    });
     return () => {
-      activeListener = false;
-      window.removeEventListener("message", onMessage);
+      over = true;
+      clearTimeout(timer);
+      handle?.terminate();
+      workerRef.current = null;
     };
-  }, [mountedLive, pool]);
+  }, [mountedLive, motion.code, effectiveFps, pool, slotId]);
 
-  // Push live state updates into the already-mounted sandbox without remounting the iframe.
+  // Push live state into the running worker: the same particles morph to the new state.
   useEffect(() => {
     if (!mountedLive || !ready) return;
     if (lastSentRef.current === payload) return;
-    const targetWindow = iframeRef.current?.contentWindow;
-    if (!targetWindow) return;
+    const worker = workerRef.current;
+    if (!worker) return;
     lastSentRef.current = payload;
-    const updateMsg: ParentToMotionMessage = { type: "update", state: payload };
-    targetWindow.postMessage(updateMsg, "*");
+    worker.post({ type: "update", state: payload });
   }, [mountedLive, ready, payload]);
-
-  const handleIframeLoad = () => {
-    loadCountRef.current += 1;
-    if (loadCountRef.current > 1) {
-      // Tear down immediately on any second `load` (prevents self-navigation staying connected).
-      pool.release(slotId);
-      setTerminated(true);
-      const err: MotionError = {
-        phase: "frame",
-        message: "Motion sandbox attempted navigation and was terminated.",
-      };
-      setError(err);
-      onErrorRef.current?.(err);
-    }
-  };
 
   const paramsJson = useMemo(() => JSON.stringify(params), [params]);
   const tokensJson = useMemo(() => JSON.stringify(tokens), [tokens]);
@@ -440,7 +420,7 @@ export function MotionCanvas({
         ...(style ?? { width, height }),
       }}
     >
-      {(!mountedLive || !ready) && (
+      {(!mountedLive || !started) && (
         <img
           data-motion-still=""
           src={stillSrc}
@@ -451,15 +431,13 @@ export function MotionCanvas({
           }}
         />
       )}
-      {mountedLive && srcdoc && (
-        <iframe
-          ref={iframeRef}
-          title={motion.name}
-          sandbox={MOTION_SANDBOX_ATTR}
-          {...allowTransparencyAttr}
-          srcDoc={srcdoc}
-          onLoad={handleIframeLoad}
-          style={iframeBaseStyle}
+      {mountedLive && (
+        // A canvas hands itself to a worker only once: new code gets a new element.
+        <canvas
+          key={`${codeHash}:${effectiveFps}`}
+          ref={liveCanvasRef}
+          data-motion-live=""
+          style={liveCanvasStyle}
         />
       )}
       {error && (

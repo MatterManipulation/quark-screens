@@ -21,7 +21,10 @@ import {
   deriveKitId,
   hasComponentsSheet,
   isPureDesignSystem,
+  primaryVariantProp,
   rankLibraryCandidates,
+  specimenLayout,
+  specimenScreen,
 } from "../ui/editor/components/model.js";
 import { placeOf } from "../ui/editor/FindBar.js";
 import { makeTarget } from "../ui/editor/inspector/target.js";
@@ -46,6 +49,7 @@ beforeAll(() => {
 
 let cleanup: (() => Promise<void>) | undefined;
 afterEach(async () => {
+  document.documentElement.style.removeProperty("color-scheme");
   await cleanup?.();
   cleanup = undefined;
 });
@@ -233,7 +237,7 @@ const sampleFiles: readonly FileSummary[] = [
 ];
 
 describe("ScreenList Components row and pure Design System detection", () => {
-  test("simple 0-component / 0-library file renders no Components row", async () => {
+  test("simple 0-component / 0-library file still exposes plain Components row in sidebar", async () => {
     const simple = blankFile("neutral");
     expect(hasComponentsSheet(simple)).toBe(false);
     expect(isPureDesignSystem(simple)).toBe(false);
@@ -254,8 +258,9 @@ describe("ScreenList Components row and pure Design System detection", () => {
         onComponents={() => undefined}
       />,
     );
-    expect(container.querySelector(".screens-components-row")).toBeNull();
-    expect(container.textContent).not.toContain("Components");
+    const row = container.querySelector(".screens-components-row");
+    expect(row).not.toBeNull();
+    expect(row?.textContent?.trim()).toBe("Components");
   });
 
   test("shows Components · N when local or linked components exist, and detects pure Design System files", async () => {
@@ -296,13 +301,18 @@ describe("ScreenList Components row and pure Design System detection", () => {
 });
 
 describe("ComponentsSheet", () => {
-  test("renders Local + Linked variant matrices, switches Light/Dark/Both and Window/Glass, flips prop chips, and renders Marks & Fonts", async () => {
+  test("renders Shelf plates, library section headers, single-row toolbar, Glass toggle, + New, and compact Marks & Fonts", async () => {
     const doc = sampleDocWithLibrary();
     const onSelect = vi.fn();
+    const onOpenWorkbench = vi.fn();
+    const onCreateComponent = vi.fn();
     const onReviewUpdate = vi.fn();
     const onOpenLibrary = vi.fn();
     const onDetach = vi.fn();
     const onUnlink = vi.fn();
+
+    // Default appearance follows Matter's active color-scheme
+    document.documentElement.style.setProperty("color-scheme", "dark");
 
     const { container } = await draw(
       <ComponentsSheet
@@ -311,6 +321,8 @@ describe("ComponentsSheet", () => {
         assetUrl={(id) => `/assets/${id}`}
         selectedComponent="pill"
         onSelectComponent={onSelect}
+        onOpenWorkbench={onOpenWorkbench}
+        onCreateComponent={onCreateComponent}
         onLinkLibrary={() => undefined}
         onReviewUpdate={onReviewUpdate}
         onUnlinkLibrary={onUnlink}
@@ -319,79 +331,261 @@ describe("ComponentsSheet", () => {
       />,
     );
 
-    // Linked library pill shows v12 and highlights v15 available · Review update
-    const pill = container.querySelector<HTMLElement>('.screens-lib-pill[data-kit="matter"]');
-    expect(pill).not.toBeNull();
-    expect(pill?.hasAttribute("data-update")).toBe(true);
-    expect(pill?.textContent).toContain("Matter Design System");
-    expect(pill?.textContent).toContain("v12");
-    const reviewBtn = pill?.querySelector<HTMLButtonElement>(".screens-lib-pill-update");
-    expect(reviewBtn?.textContent).toContain("v15 available · Review update");
-    await act(async () => reviewBtn?.click());
-    expect(onReviewUpdate).toHaveBeenCalledWith("matter");
-
-    // Local and Linked groups both render with variant columns side-by-side in Both (Light + Dark)
+    // Single-row toolbar follows Matter's dark theme by default (no Both slab!)
     const localCard = container.querySelector<HTMLElement>('[data-component="pill"]');
     const linkedCard = container.querySelector<HTMLElement>('[data-component="matter.button"]');
     expect(localCard).not.toBeNull();
     expect(linkedCard).not.toBeNull();
-    expect(localCard?.querySelectorAll(".screens-specimen-stage").length).toBe(2);
-    expect(
-      localCard?.querySelectorAll('.screens-specimen-cell[data-variant="neutral"]').length,
-    ).toBe(2);
-    expect(
-      localCard?.querySelectorAll('.screens-specimen-cell[data-variant="accent"]').length,
-    ).toBe(2);
-    expect(
-      linkedCard?.querySelectorAll('.screens-specimen-cell[data-variant="primary"]').length,
-    ).toBe(2);
-    expect(
-      linkedCard?.querySelectorAll('.screens-specimen-cell[data-variant="ghost"]').length,
-    ).toBe(2);
-
-    // Flip secondary interactive prop chips on local card (size variant + dot toggle)
-    const dotChip = [
-      ...(localCard?.querySelectorAll<HTMLButtonElement>(".screens-prop-chip") ?? []),
-    ].find((b) => b.textContent?.includes("Dot"));
-    expect(dotChip?.getAttribute("aria-pressed")).toBe("true");
-    await act(async () => dotChip?.click());
-    expect(dotChip?.getAttribute("aria-pressed")).toBe("false");
-
-    // Switch Appearance mode to Dark -> 1 surface per card
-    const darkOption = buttonByText("Dark");
-    await act(async () => darkOption?.click());
     expect(localCard?.querySelectorAll(".screens-specimen-stage").length).toBe(1);
     expect(localCard?.querySelector(".screens-specimen-stage")?.getAttribute("data-surface")).toBe(
       "dark",
     );
 
-    // Toggle Backdrop to Glass
-    const glassOption = buttonByText("Glass");
-    await act(async () => glassOption?.click());
+    // Quiet underline tabs hide empty Motions tab (only All, Components, Marks & Fonts)
+    const tabLabels = [...container.querySelectorAll<HTMLElement>('[role="tab"]')].map((el) =>
+      el.textContent?.trim(),
+    );
+    expect(tabLabels).toEqual(["All", "Components", "Marks & Fonts"]);
+
+    // Linked library lives on its own section header (no separate toolbar row)
+    expect(container.querySelector(".screens-sheet-libs")).toBeNull();
+    const libHead = container.querySelector<HTMLElement>(
+      '.screens-lib-section-head[data-kit="matter"]',
+    );
+    expect(libHead).not.toBeNull();
+    expect(libHead?.hasAttribute("data-update")).toBe(true);
+    expect(libHead?.textContent).toContain("Matter Design System");
+    expect(libHead?.textContent).toContain("v12");
+    const reviewBtn = libHead?.querySelector<HTMLButtonElement>(".screens-lib-update-pill");
+    expect(reviewBtn?.textContent).toContain("v15 available · Review");
+    await act(async () => reviewBtn?.click());
+    expect(onReviewUpdate).toHaveBeenCalledWith("matter");
+
+    // Libraries toolbar button shows update dot when an update is available
+    expect(
+      container.querySelector('[aria-label="Libraries"] .screens-sheet-update-dot'),
+    ).not.toBeNull();
+
+    // Clicking a specific variant opens workbench with (componentId, variantValue)
+    const ghostCell = linkedCard?.querySelector<HTMLElement>(
+      '.screens-specimen-cell[data-variant="ghost"]',
+    );
+    expect(ghostCell).not.toBeNull();
+    await act(async () => ghostCell?.click());
+    expect(onSelect).toHaveBeenCalledWith("matter.button");
+    expect(onOpenWorkbench).toHaveBeenCalledWith("matter.button", "ghost");
+
+    // Toggle appearance via `D` shortcut -> switches Dark to Light
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "d", bubbles: true }));
+    });
+    expect(localCard?.querySelector(".screens-specimen-stage")?.getAttribute("data-surface")).toBe(
+      "light",
+    );
+
+    // Toggle Glass backdrop via subtle single toggle button
+    const glassBtn = container.querySelector<HTMLButtonElement>("[data-backdrop-toggle]");
+    expect(glassBtn?.getAttribute("aria-pressed")).toBe("false");
+    await act(async () => glassBtn?.click());
+    expect(glassBtn?.getAttribute("aria-pressed")).toBe("true");
     expect(localCard?.querySelector(".screens-specimen-stage")?.getAttribute("data-backdrop")).toBe(
       "glass",
     );
 
-    // Linked component quick actions: Open in <Library> and Copy to this file
-    const openBtn = [...(linkedCard?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find(
-      (b) => b.textContent?.includes("Open in Matter Design System"),
-    );
-    await act(async () => openBtn?.click());
-    expect(onOpenLibrary).toHaveBeenCalledWith("lib-matter");
+    // `+ New` button invokes onCreateComponent
+    const newBtn = buttonByText("New");
+    expect(newBtn).toBeDefined();
+    await act(async () => newBtn?.click());
+    expect(onCreateComponent).toHaveBeenCalledTimes(1);
 
-    const copyBtn = [...(linkedCard?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find(
-      (b) => b.textContent?.includes("Copy to this file"),
+    // Marks & Fonts renders 56x56 mark plate with tooltip/aria-label and full-width 56px font row
+    const markWell = container.querySelector<HTMLElement>(
+      '[data-asset="p-mark"] .screens-mark-well',
     );
-    await act(async () => copyBtn?.click());
-    expect(onDetach).toHaveBeenCalledWith("matter.button");
+    expect(markWell?.getAttribute("aria-label")).toContain("Brand Mark");
+    expect(markWell?.getAttribute("aria-label")).toContain("Matter Design System");
+    const fontRow = container.querySelector<HTMLElement>('[data-font="p-font"]');
+    expect(fontRow?.textContent).toContain("Satoshi — The quick brown fox");
+    expect(fontRow?.textContent).toContain("Satoshi · 500 · Matter Design System");
+  });
 
-    // Marks & Fonts section renders carried SVG mark + WOFF2 font with provenance badge
-    expect(container.querySelector('[data-asset="p-mark"]')?.textContent).toContain("Brand Mark");
-    expect(container.querySelector('[data-asset="p-mark"]')?.textContent).toContain(
-      "Matter Design System",
+  test("primaryVariantProp prioritizes shape ahead of ink on Matter Nucleus and stands its 4 shapes side by side", async () => {
+    const nucleusComp: Component = {
+      name: "Matter Nucleus",
+      root: {
+        id: "root",
+        type: "frame",
+        w: 56,
+        h: 56,
+        children: [{ id: "orb", type: "canvas", motion: "nucleus", w: 56, h: 56 }],
+      },
+      props: {
+        ink: { kind: "variant", options: ["auto", "accent", "warn", "danger"], default: "auto" },
+        shape: {
+          kind: "variant",
+          options: ["galaxy", "blackHole", "pulsar", "star"],
+          default: "galaxy",
+        },
+      },
+    };
+    expect(primaryVariantProp(nucleusComp)).toEqual({
+      name: "shape",
+      options: ["galaxy", "blackHole", "pulsar", "star"],
+      default: "galaxy",
+    });
+    expect(specimenLayout(nucleusComp)).toMatchObject({
+      band: "short",
+      variantCount: 4,
+      sideBySide: true,
+    });
+
+    const base = blankFile("neutral");
+    const doc: DesignFile = {
+      ...base,
+      components: { nucleus: nucleusComp },
+    };
+    const onOpenWorkbench = vi.fn();
+    const { container } = await draw(
+      <ComponentsSheet
+        doc={doc}
+        files={[]}
+        assetUrl={() => undefined}
+        selectedComponent={undefined}
+        onSelectComponent={() => undefined}
+        onOpenWorkbench={onOpenWorkbench}
+        onLinkLibrary={() => undefined}
+        onReviewUpdate={() => undefined}
+        onUnlinkLibrary={() => undefined}
+        onOpenLibrary={() => undefined}
+        onDetachComponent={() => undefined}
+      />,
     );
-    expect(container.querySelector('[data-font="p-font"]')?.textContent).toContain("Satoshi");
-    expect(container.querySelector('[data-font="p-font"]')?.textContent).toContain("WOFF2 · 500");
+
+    // Marks & Fonts always stays reachable (built-in glyphs), so tabs show beside Components.
+    expect([...container.querySelectorAll('[role="tab"]')].map((t) => t.textContent)).toEqual([
+      "All",
+      "Components",
+      "Marks & Fonts",
+    ]);
+
+    const card = container.querySelector<HTMLElement>('[data-component="nucleus"]');
+    expect(card?.getAttribute("data-band")).toBe("short");
+    expect(card?.getAttribute("data-layout")).toBe("strip");
+    const captions = [...(card?.querySelectorAll(".screens-specimen-caption") ?? [])].map((el) =>
+      el.textContent?.trim(),
+    );
+    expect(captions).toEqual(["Galaxy", "Black hole", "Pulsar", "Star"]);
+
+    const pulsarCell = card?.querySelector<HTMLElement>('[data-variant="pulsar"]');
+    await act(async () => pulsarCell?.click());
+    expect(onOpenWorkbench).toHaveBeenCalledWith("nucleus", "pulsar");
+  });
+
+  test("specimenScreen honors numeric root.h, fill dimensions, and hugW for hug-width atoms", () => {
+    const base = blankFile("neutral");
+    const doc: DesignFile = {
+      ...base,
+      components: {
+        btn: {
+          name: "Button",
+          root: { id: "r", type: "frame", dir: "row", w: "hug", h: 28, children: [] },
+        },
+        sidebar: {
+          name: "Settings sidebar",
+          root: { id: "r", type: "frame", w: 220, h: "fill", children: [] },
+        },
+        composer: {
+          name: "Chat Composer",
+          root: { id: "r", type: "frame", w: "fill", maxW: 520, h: 88, children: [] },
+        },
+      },
+    };
+    const btnScreen = specimenScreen(doc, "btn");
+    expect(btnScreen.w).toBe(0);
+    // Lean 4px pad for a hug-width atom.
+    expect(btnScreen.h).toBe(36);
+    expect(btnScreen.hugW).toBe(true);
+
+    const sidebarScreen = specimenScreen(doc, "sidebar");
+    expect(sidebarScreen.w).toBe(236);
+    // A fill-height specimen hugs a stage that grows with its content: never a fixed crop.
+    expect(sidebarScreen.h).toBe("hug");
+    expect(sidebarScreen.hugW).toBeUndefined();
+
+    const composerScreen = specimenScreen(doc, "composer");
+    expect(composerScreen.w).toBe(520);
+    expect(composerScreen.h).toBe(104);
+  });
+
+  test("> 6 variant component (Settings sidebar) renders a single preview + interactive switcher pill", async () => {
+    const sections = [
+      "general",
+      "appearance",
+      "models",
+      "shortcuts",
+      "privacy",
+      "accounts",
+      "sync",
+      "plugins",
+      "network",
+      "storage",
+      "about",
+    ];
+    const sidebar: Component = {
+      name: "Settings sidebar",
+      root: {
+        id: "r",
+        type: "frame",
+        w: 220,
+        h: "fill",
+        children: [{ id: "lbl", type: "text", text: "General" }],
+      },
+      props: {
+        section: {
+          kind: "variant",
+          options: sections,
+          default: "general",
+        },
+      },
+    };
+    const base = blankFile("neutral");
+    const doc: DesignFile = { ...base, components: { sidebar } };
+
+    const { container } = await draw(
+      <ComponentsSheet
+        doc={doc}
+        files={[]}
+        assetUrl={() => undefined}
+        selectedComponent={undefined}
+        onSelectComponent={() => undefined}
+        onLinkLibrary={() => undefined}
+        onReviewUpdate={() => undefined}
+        onUnlinkLibrary={() => undefined}
+        onOpenLibrary={() => undefined}
+        onDetachComponent={() => undefined}
+      />,
+    );
+
+    const card = container.querySelector<HTMLElement>('[data-component="sidebar"]');
+    expect(card?.getAttribute("data-band")).toBe("tall");
+    expect(card?.getAttribute("data-layout")).toBe("single");
+    // Only ONE specimen cell rendered (never 11 stacked clones!)
+    expect(card?.querySelectorAll(".screens-specimen-cell").length).toBe(1);
+    expect(card?.querySelector(".screens-specimen-cell")?.getAttribute("data-variant")).toBe(
+      "general",
+    );
+
+    // Interactive footer switcher pill shows `General · 11` and switches in place
+    const switcher = card?.querySelector<HTMLButtonElement>(".screens-variant-switcher");
+    expect(switcher?.textContent?.trim()).toBe("General · 11");
+    await act(async () => switcher?.click());
+    const appearanceItem = buttonByText("Appearance");
+    expect(appearanceItem).toBeDefined();
+    await act(async () => appearanceItem?.click());
+    expect(switcher?.textContent?.trim()).toBe("Appearance · 11");
+    expect(card?.querySelector(".screens-specimen-cell")?.getAttribute("data-variant")).toBe(
+      "appearance",
+    );
   });
 });
 

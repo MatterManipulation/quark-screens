@@ -1,0 +1,610 @@
+/* Component Workbench: one component at 1:1 on Board's quiet dot-grid stage. */
+.screens-bench {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  background: var(--matter-sunken);
+  color: var(--matter-text);
+  font-family: var(--matter-font);
+}
+
+/* Keep the Workbench header clear of a floating ProposalBar at the top of the stage. */
+.screens-stage:has(> .screens-proposal) > .screens-bench {
+  padding-top: calc(var(--screens-bar-h, 52px) + 24px);
+}
+.screens-stage[data-compact]:has(> .screens-proposal) > .screens-bench {
+  padding-top: calc(var(--screens-bar-h, 52px) + 8px);
+}
+
+/* Single calm 44px Studio header row. */
+.screens-bench-head {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex: none;
+  height: 44px;
+  min-height: 44px;
+  padding: 0 12px 0 8px;
+  box-sizing: border-box;
+  background: var(--matter-window);
+  border-bottom: 1px solid var(--matter-border-subtle);
+}
+.screens-stage:has(> .screens-proposal) > .screens-bench > .screens-bench-head {
+  border-top: 1px solid var(--matter-border-subtle);
+}
+.screens-bench-lead,
+.screens-bench-tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.screens-bench-lead {
+  flex: 1 1 auto;
+}
+.screens-bench-tools {
+  flex: 0 0 auto;
+  margin-left: auto;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.screens-bench-tools::-webkit-scrollbar {
+  display: none;
+}
+.screens-bench-tools > * {
+  flex: none;
+}
+.screens-bench-slash {
+  color: var(--matter-text-faint);
+}
+.screens-bench-name {
+  margin: 0 4px 0 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--matter-text-strong);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.screens-bench-pill {
+  padding: 2px 8px;
+  border-radius: var(--matter-radius-pill);
+  font-size: 11px;
+  color: var(--matter-text-secondary);
+  background: var(--matter-hover);
+  white-space: nowrap;
+}
+.screens-bench-rule {
+  width: 1px;
+  height: 16px;
+  margin: 0 2px;
+  background: var(--matter-border-subtle);
+  flex: none;
+}
+
+/* Unified segmented controls & Glass toggle in the Studio header: one height, radius and active indicator. */
+.screens-bench-seg {
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  padding: 2px;
+  gap: 1px;
+  box-sizing: border-box;
+  border-radius: var(--matter-radius);
+  background: var(--matter-sunken);
+  box-shadow: inset 0 0 0 1px var(--matter-border-subtle);
+}
+.screens-bench-seg-opt {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: calc(var(--matter-radius) - 2px);
+  font: 500 12px / 1 var(--matter-font);
+  color: var(--matter-text-secondary);
+  cursor: pointer;
+  user-select: none;
+  white-space: nowrap;
+  transition:
+    background-color var(--matter-motion-quick) var(--matter-ease-out),
+    color var(--matter-motion-quick) var(--matter-ease-out),
+    box-shadow var(--matter-motion-quick) var(--matter-ease-out);
+}
+.screens-bench-seg-opt > input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.screens-bench-seg-opt:hover {
+  color: var(--matter-text-strong);
+}
+.screens-bench-seg-opt[data-active] {
+  background: var(--matter-raised);
+  color: var(--matter-text-strong);
+  box-shadow:
+    inset 0 0 0 1px var(--matter-border),
+    var(--matter-shadow-small);
+}
+.screens-bench-seg-opt:has(:focus-visible) {
+  box-shadow: var(--matter-focus-ring);
+}
+.screens-bench-seg-toggle {
+  all: unset;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 9px;
+  border-radius: var(--matter-radius);
+  background: var(--matter-sunken);
+  box-shadow: inset 0 0 0 1px var(--matter-border-subtle);
+  font: 500 12px / 1 var(--matter-font);
+  color: var(--matter-text-secondary);
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    background-color var(--matter-motion-quick) var(--matter-ease-out),
+    color var(--matter-motion-quick) var(--matter-ease-out),
+    box-shadow var(--matter-motion-quick) var(--matter-ease-out);
+}
+.screens-bench-seg-toggle:hover {
+  color: var(--matter-text-strong);
+}
+.screens-bench-seg-toggle[aria-pressed="true"] {
+  background: var(--matter-raised);
+  color: var(--matter-text-strong);
+  box-shadow:
+    inset 0 0 0 1px var(--matter-border),
+    var(--matter-shadow-small);
+}
+.screens-bench-seg-toggle:focus-visible {
+  outline: none;
+  box-shadow: var(--matter-focus-ring);
+}
+
+.screens-bench-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+/* The stage: Board's dot grid, or one calm stationary glow behind glass. */
+.screens-bench-stage {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 56px 32px 24px;
+  background-image: radial-gradient(
+    color-mix(in srgb, var(--matter-text) 13%, transparent) 1px,
+    transparent 1.2px
+  );
+  background-size: 20px 20px;
+}
+.screens-bench-stage[data-backdrop="glass"] {
+  background:
+    radial-gradient(
+      ellipse at 30% 30%,
+      color-mix(in srgb, var(--matter-accent) 16%, transparent),
+      transparent 60%
+    ),
+    radial-gradient(
+      ellipse at 75% 70%,
+      color-mix(in srgb, var(--matter-text) 8%, transparent),
+      transparent 60%
+    ),
+    var(--matter-sunken);
+}
+
+/* Floating top strip over the stage: breadcrumb centered, host width pill tucked top-right. */
+.screens-bench-stage-top {
+  position: absolute;
+  top: 12px;
+  left: 16px;
+  right: 16px;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
+  z-index: 2;
+}
+.screens-bench-stage-center {
+  grid-column: 2;
+  justify-self: center;
+  min-width: 0;
+  max-width: 100%;
+}
+.screens-bench-stage-end {
+  grid-column: 3;
+  justify-self: end;
+}
+
+.screens-bench-crumbs {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 3px 6px;
+  border-radius: var(--matter-radius-pill);
+  background: var(--matter-raised);
+  box-shadow:
+    0 0 0 1px var(--matter-glass-edge),
+    var(--matter-shadow-small);
+  font-size: 12px;
+}
+.screens-bench-crumb {
+  display: inline-flex;
+  align-items: center;
+}
+.screens-bench-crumb-sep {
+  color: var(--matter-text-faint);
+  padding: 0 2px;
+}
+.screens-bench-crumb-button {
+  border: 0;
+  background: none;
+  padding: 2px 6px;
+  border-radius: var(--matter-radius-small);
+  color: var(--matter-text-secondary);
+  font: inherit;
+  cursor: pointer;
+}
+.screens-bench-crumb-button:hover {
+  background: var(--matter-hover);
+  color: var(--matter-text);
+}
+.screens-bench-crumb-button[aria-current] {
+  color: var(--matter-text-strong);
+  font-weight: 600;
+}
+.screens-bench-crumb-button:focus-visible {
+  outline: none;
+  box-shadow: var(--matter-focus-ring);
+}
+.screens-bench-owner {
+  margin-left: 6px;
+  color: var(--matter-accent);
+  font-size: 11px;
+}
+
+/* Quiet floating host-width pill for fill-width components, tucked at top-right of the stage. */
+.screens-bench-widthbar {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin: 0;
+  padding: 3px 4px 3px 8px;
+  border: 0;
+  border-radius: var(--matter-radius-pill);
+  background: var(--matter-raised);
+  box-shadow:
+    0 0 0 1px var(--matter-glass-edge),
+    var(--matter-shadow-small);
+}
+.screens-bench-readout {
+  min-width: 42px;
+  padding-right: 4px;
+  font-family: var(--matter-font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--matter-text-strong);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The board holds the plates and, over them, the outlines: both scroll together. */
+.screens-bench-board {
+  position: relative;
+  width: max-content;
+  margin: auto;
+}
+.screens-bench-plates {
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+}
+/* Light & Dark Compare renders side by side unless All states is active. */
+.screens-bench-plates[data-layout="side-by-side"] {
+  flex-direction: row;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: flex-start;
+  gap: 24px;
+}
+.screens-bench-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 28px;
+}
+.screens-bench-plate-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+.screens-bench-plate {
+  position: relative;
+  padding: 28px;
+  background: var(--sheet-ground, var(--matter-window));
+  color: var(--sheet-ink, var(--matter-text));
+  border: 1px solid var(--matter-border-subtle);
+  border-radius: var(--matter-radius-large);
+}
+/* Glass: appearance-tinted translucent scrim keeps dark-mode text legible even on light Matter. */
+.screens-bench-stage[data-backdrop="glass"] .screens-bench-plate {
+  background: color-mix(in srgb, var(--sheet-ground, var(--matter-window)) 42%, transparent);
+  border-color: color-mix(in srgb, var(--matter-border-subtle) 65%, transparent);
+  backdrop-filter: blur(8px);
+}
+.screens-bench-caption {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--matter-text-secondary);
+}
+
+/* Refined right-edge resize grip pill: subtle at rest, clearly visible in Glass, brightens on hover. */
+.screens-bench-width-handle {
+  position: absolute;
+  top: 50%;
+  right: -4px;
+  width: 6px;
+  height: 36px;
+  transform: translateY(-50%);
+  border-radius: var(--matter-radius-pill);
+  background: color-mix(in srgb, var(--matter-text) 24%, var(--matter-raised));
+  box-shadow:
+    0 0 0 1px var(--matter-border),
+    var(--matter-shadow-small);
+  opacity: 0.78;
+  cursor: ew-resize;
+  touch-action: none;
+  transition:
+    background-color var(--matter-motion-quick) var(--matter-ease-out),
+    opacity var(--matter-motion-quick) var(--matter-ease-out),
+    box-shadow var(--matter-motion-quick) var(--matter-ease-out);
+}
+.screens-bench-width-handle::before {
+  content: "";
+  position: absolute;
+  inset: -8px -6px;
+}
+.screens-bench-width-handle:hover,
+.screens-bench-width-handle:focus-visible {
+  opacity: 1;
+  background: var(--matter-accent);
+  box-shadow: 0 0 0 1px var(--matter-accent);
+  outline: none;
+}
+.screens-bench-width-handle:focus-visible {
+  box-shadow:
+    0 0 0 1px var(--matter-accent),
+    var(--matter-focus-ring);
+}
+
+.screens-bench-marks {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.screens-bench-mark {
+  position: absolute;
+  box-sizing: border-box;
+  border: 1px solid var(--matter-accent);
+}
+.screens-bench-mark[data-kind="hover"] {
+  border-style: dashed;
+  opacity: 0.8;
+}
+.screens-bench-tag {
+  position: absolute;
+  left: -1px;
+  bottom: calc(100% + 3px);
+  padding: 1px 6px;
+  border-radius: var(--matter-radius-small);
+  background: var(--matter-accent);
+  color: var(--matter-window);
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 16px;
+  white-space: nowrap;
+}
+.screens-bench-tag[data-placement="below"] {
+  bottom: auto;
+  top: calc(100% + 3px);
+}
+.screens-bench-mark[data-kind="hover"] .screens-bench-tag {
+  background: var(--matter-raised);
+  color: var(--matter-text);
+  box-shadow: 0 0 0 1px var(--matter-accent);
+}
+.screens-bench-tag-note {
+  font-weight: 400;
+  opacity: 0.85;
+}
+
+/* The State Dock: Board's floating dock, pinned under the stage. */
+.screens-bench-dock {
+  position: sticky;
+  bottom: 16px;
+  margin-top: 24px;
+  width: max-content;
+  max-width: 100%;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 4px 6px;
+  border-radius: var(--matter-radius-pill);
+  background: var(--matter-raised);
+  box-shadow:
+    0 0 0 1px var(--matter-glass-edge),
+    var(--matter-shadow-small);
+  font-size: 12px;
+  z-index: 2;
+}
+.screens-bench-control-name {
+  padding: 0 4px 0 6px;
+  font-size: 11px;
+  color: var(--matter-text-secondary);
+}
+.screens-bench-group {
+  display: inline-flex;
+  align-items: center;
+}
+.screens-bench-segments {
+  display: inline-flex;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.screens-bench-segment,
+.screens-bench-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: var(--matter-radius-pill);
+  background: none;
+  color: var(--matter-text-secondary);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  transition: background var(--matter-motion-quick) var(--matter-ease-out);
+}
+.screens-bench-segment:hover,
+.screens-bench-toggle:hover {
+  background: var(--matter-hover);
+  color: var(--matter-text);
+}
+.screens-bench-segment[aria-pressed="true"] {
+  background: var(--matter-selection);
+  color: var(--matter-text-strong);
+}
+.screens-bench-segment:focus-visible,
+.screens-bench-toggle:focus-visible {
+  outline: none;
+  box-shadow: var(--matter-focus-ring);
+}
+.screens-bench-key {
+  font-family: var(--matter-font-mono);
+  font-size: 10px;
+  color: var(--matter-text-faint);
+}
+.screens-bench-toggle-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1.5px var(--matter-text-faint);
+}
+.screens-bench-toggle[aria-pressed="true"] {
+  color: var(--matter-text-strong);
+}
+.screens-bench-toggle[aria-pressed="true"] .screens-bench-toggle-dot {
+  background: var(--matter-accent);
+  box-shadow: none;
+}
+.screens-bench-slider {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding-right: 6px;
+}
+.screens-bench-slider input {
+  width: 96px;
+  accent-color: var(--matter-accent);
+}
+
+/* Try: every prop in a quiet strip beside the stage. */
+.screens-bench-try {
+  flex: none;
+  width: 248px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px;
+  overflow-y: auto;
+  background: var(--matter-window);
+  border-left: 1px solid var(--matter-border-subtle);
+}
+.screens-bench-try-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.screens-bench-try-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--matter-text-strong);
+}
+.screens-bench-try-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.screens-bench-try-field .screens-bench-control-name {
+  padding: 0;
+}
+.screens-bench-try .screens-bench-slider {
+  padding: 0;
+}
+.screens-bench-try .screens-bench-slider input {
+  flex: 1;
+  width: auto;
+}
+.screens-bench-hint {
+  color: var(--matter-text-faint);
+}
+.screens-bench-try-empty,
+.screens-bench-gone {
+  margin: 0;
+  font-size: 12px;
+  color: var(--matter-text-secondary);
+}
+.screens-bench-gone {
+  padding: 24px;
+}
+
+/* Subtle variant indicator in ComponentInspector when editing a non-default variant delta. */
+.screens-comp-variant-pill {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: var(--matter-radius-pill);
+  background: color-mix(in srgb, var(--matter-accent) 12%, transparent);
+  color: var(--matter-accent);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .screens-bench-segment,
+  .screens-bench-toggle,
+  .screens-bench-seg-opt,
+  .screens-bench-seg-toggle,
+  .screens-bench-width-handle {
+    transition: none;
+  }
+}

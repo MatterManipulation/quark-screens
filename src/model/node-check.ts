@@ -117,23 +117,25 @@ export const countedChildren = (id: unknown, count: number): string =>
   `children: ${count} is the count a trimmed read shows, not layers. Read ${typeof id === "string" ? id : "that layer"} with layer and send its layers; leaving children out would empty it.`;
 
 /**
- * The first place anywhere in what an op sent (a layer, a root, a state's or a variant's delta,
- * the fields of a set) where children are a count, as a problem.
+ * The first place anywhere in what an op sent (a layer, a root, a variant's delta) where a
+ * layer's children are a count, as a problem. An instance's `props` and a canvas's `params`
+ * hold the caller's own names, one of which may be `children`: a number there is theirs.
  */
-export function countedIn(sent: unknown, where: string): Problem | undefined {
+export function countedIn(sent: unknown, where: string, under?: string): Problem | undefined {
   if (Array.isArray(sent)) {
     for (const item of sent) {
-      const found = countedIn(item, where);
+      const found = countedIn(item, where, under);
       if (found) return found;
     }
     return undefined;
   }
   if (!record(sent)) return undefined;
   const at = typeof sent.id === "string" ? `${where}/${sent.id}` : where;
-  if (typeof sent.children === "number")
+  const ownNames = under === "props" || under === "params";
+  if (!ownNames && typeof sent.children === "number")
     return { at, message: countedChildren(sent.id, sent.children) };
-  for (const inner of Object.values(sent)) {
-    const found = countedIn(inner, at);
+  for (const [key, inner] of Object.entries(sent)) {
+    const found = countedIn(inner, at, key);
     if (found) return found;
   }
   return undefined;

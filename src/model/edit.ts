@@ -64,13 +64,14 @@ export const fail = (at: string, message: string): never => {
   throw new StepError(at, message);
 };
 
-/** The ops that carry layers: a layer, a root, a delta, or fields a layer takes. */
-const layerOps: ReadonlySet<string> = new Set(["screen", "layer", "set", "state", "component"]);
+/** The ops that carry layers: a screen's root, a layer, a component's root and its deltas. */
+const layerOps: ReadonlySet<string> = new Set(["screen", "layer", "component"]);
 
 /**
- * Refuses an op that carries a trimmed read's count for children anywhere in what it sent,
- * before any tree walks it. One rule for every op that carries layers; data rows and the
- * like, whose own fields may be named anything, are left alone.
+ * Refuses an op that carries a trimmed read's count for a layer's children anywhere in what
+ * it sent, before any tree walks it. One rule for every op that carries layers; a set takes
+ * no children at all and says so itself, and data rows, whose fields may be named anything,
+ * are left alone.
  */
 function refuseCounts(op: Op): void {
   const kind: string = op.op;

@@ -90,9 +90,15 @@ describe("a count sent back for children", () => {
     expect(refusal(fileWith(), ops)).toBe(words);
   });
 
-  test("in the fields of a set, where no layer is named", () => {
-    const ops = [{ op: "set", screen: start.id, layers: ["menu"], fields: { children: 2 } }];
-    expect(refusal(fileWith(), ops)).toBe(words.replace("Read menu", "Read that layer"));
+  test("a number an instance's own prop or a canvas's own param is named children stays", () => {
+    const named = [
+      { id: "card", type: "instance", of: "card", props: { children: 2 } },
+      { id: "art", type: "canvas", motion: "stars", params: { children: 2 } },
+    ];
+    for (const node of named) {
+      const ops = [{ op: "layer", screen: start.id, node }];
+      expect(refusal(fileWith([open]), ops) ?? "").not.toContain("trimmed read");
+    }
   });
 
   test("a data row may have a field named children", () => {

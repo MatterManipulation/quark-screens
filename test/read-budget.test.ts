@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { answerBudget, outline, readScreen } from "../src/answers.js";
+import { answerBudget, outline, readMotion, readScreen } from "../src/answers.js";
 import { findAnswer } from "../src/answers-find.js";
 import { findNode } from "../src/model/states.js";
 import type { DesignFile, Link, Node, Screen } from "../src/model/types.js";
@@ -219,5 +219,43 @@ describe("read folds the layers a state hides", () => {
   test("outline says how many layers each screen has, hidden ones too", () => {
     const answer = outline(desk, 3);
     expect(answer.pages[0]?.screens[0]).toMatchObject({ id: "desk", layers: 7 });
+  });
+
+  test("read with motion returns its summary first and source only on request", () => {
+    const code = `export default function mount() { return { frame() {}, dispose() {} }; }\n// ${"x".repeat(25_000)}`;
+    const withMotion = {
+      ...file,
+      motions: {
+        nucleus: {
+          name: "Nucleus",
+          code,
+          fps: 60,
+          tokens: ["color.text"],
+          params: { speed: { kind: "number", min: 0, max: 2, default: 1 } },
+        },
+      },
+    } as unknown as DesignFile;
+    const summary = readMotion(withMotion, 4, "nucleus");
+    expect(summary).toBeDefined();
+    expect(summary?.motion.code).toBeUndefined();
+    expect(summary?.motion.codeBytes).toBe(new TextEncoder().encode(code).byteLength);
+    expect(summary?.motion.tokens).toEqual(["color.text"]);
+    expect(summary?.motion.params).toEqual({
+      speed: { kind: "number", min: 0, max: 2, default: 1 },
+    });
+    expect(summary?.source).toContain("source: true");
+    expect(bytes(summary)).toBeLessThan(500);
+    const full = readMotion(withMotion, 4, "nucleus", true);
+    expect(full?.motion.code).toBe(code);
+    expect(full?.source).toBeUndefined();
+    expect(Object.keys(full?.motion ?? {})).toEqual([
+      "id",
+      "name",
+      "fps",
+      "params",
+      "tokens",
+      "codeBytes",
+      "code",
+    ]);
   });
 });

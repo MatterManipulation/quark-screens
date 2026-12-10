@@ -11,11 +11,12 @@ import {
   isFieldName,
   nodeTypes,
 } from "./fields.js";
+import { unknownIconMessage } from "./icons.js";
 import { motionParamsProblems } from "./motions.js";
 import { isPictureByMode, pictureIds, pictureModesProblem } from "./picture-modes.js";
 import { joinRuns, type RunStyleKey, runOf } from "./runs.js";
 import { applyDelta } from "./states.js";
-import { tokenPath, tokenValue } from "./tokens.js";
+import { tokenPath, tokenRefsIn, tokenValue } from "./tokens.js";
 import {
   limits,
   type Node,
@@ -66,13 +67,13 @@ function checkRefs(
   const refs = Array.isArray(value)
     ? value.flatMap((item) =>
         typeof item === "string"
-          ? [...item.matchAll(/\{([^}]+)\}/g)].map((m) => m[1])
+          ? tokenRefsIn(item)
           : record(item) && typeof item.color === "string"
-            ? [...item.color.matchAll(/\{([^}]+)\}/g)].map((m) => m[1])
+            ? tokenRefsIn(item.color)
             : [tokenPath(item)],
       )
     : typeof value === "string"
-      ? [...value.matchAll(/\{([^}]+)\}/g)].map((m) => m[1])
+      ? tokenRefsIn(value)
       : [];
   for (const path of refs) {
     // Words bind a row's fields with {data.name}; those aren't tokens.
@@ -203,7 +204,7 @@ function checkLayerField(context: Context, at: string, type: string, key: string
   checkRefs(context, at, key, field);
   if (key === "src") checkSrc(context, at, field);
   if (key === "icon" && context.icon && !context.icon(field as string))
-    report(context, at, `icon: ${String(field)} isn't a known icon. Search kit icons.`);
+    report(context, at, `icon: ${unknownIconMessage(field as string, context.icon)}`);
   if (key === "of" && context.components && !Object.hasOwn(context.components, field as string))
     report(context, at, `of: component ${String(field)} isn't in the file.`);
   if (

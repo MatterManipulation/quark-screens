@@ -77,7 +77,8 @@ describe("icon component props", () => {
     expect(inst?.props?.icon).toBe("search");
     expect(inst?.over).toBeUndefined();
 
-    // Rejects unknown icon names in instance props and component default.
+    // Rejects unknown icon names in instance props, icon layers and component defaults,
+    // naming up to three nearest icons when any match.
     const badProp = applyOps(
       created.file,
       [
@@ -88,13 +89,71 @@ describe("icon component props", () => {
             id: "item-bad",
             type: "instance",
             of: "nav-item",
-            props: { icon: "definitely-not-an-icon" },
+            props: { icon: "circle-alert" },
           },
         },
       ],
       { icon: isIcon },
     );
     expect(badProp.ok).toBe(false);
+    if (!badProp.ok)
+      expect(badProp.problems[0]?.message).toBe(
+        "props.icon: circle-alert isn't a known icon. Did you mean circle-exclamation-point?",
+      );
+
+    const badLayer = applyOps(
+      created.file,
+      [
+        {
+          op: "layer",
+          screen: "screen-1",
+          node: { id: "warn", type: "icon", icon: "circle-alert" },
+        },
+      ],
+      { icon: isIcon },
+    );
+    expect(badLayer.ok).toBe(false);
+    if (!badLayer.ok)
+      expect(badLayer.problems[0]?.message).toBe(
+        "icon: circle-alert isn't a known icon. Did you mean circle-exclamation-point?",
+      );
+
+    const threeNear = applyOps(
+      created.file,
+      [
+        {
+          op: "layer",
+          screen: "screen-1",
+          node: { id: "chk", type: "icon", icon: "check-circle" },
+        },
+      ],
+      { icon: isIcon },
+    );
+    expect(threeNear.ok).toBe(false);
+    if (!threeNear.ok) {
+      const msg = threeNear.problems[0]?.message ?? "";
+      expect(msg).toMatch(/^icon: check-circle isn't a known icon\. Did you mean /);
+      const suggested = msg.slice(msg.indexOf("Did you mean ") + 13, -1).split(", ");
+      expect(suggested.length).toBeLessThanOrEqual(3);
+      expect(suggested).toContain("circle-check");
+    }
+
+    const noMatch = applyOps(
+      created.file,
+      [
+        {
+          op: "layer",
+          screen: "screen-1",
+          node: { id: "zzz", type: "icon", icon: "zzz-nope" },
+        },
+      ],
+      { icon: isIcon },
+    );
+    expect(noMatch.ok).toBe(false);
+    if (!noMatch.ok)
+      expect(noMatch.problems[0]?.message).toBe(
+        "icon: zzz-nope isn't a known icon. Search kit icons.",
+      );
   });
 });
 

@@ -5,12 +5,13 @@ import { type FieldName, type FieldSpec, fields, isFieldName, type NodeType } fr
 import { isValidMotionRef, motionLimits, motionParamNamePattern } from "./motions.js";
 import { isPictureByMode } from "./picture-modes.js";
 import { joinRuns, normalizeRuns, type RunStyleKey, runStyleKeys } from "./runs.js";
-import { tokenPath } from "./tokens.js";
+import { tokenNamePattern, tokenPath } from "./tokens.js";
 import { limits } from "./types.js";
 import { validateVectorSvg, validateViewBox } from "./vector-safe.js";
 
 export const idPattern = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
-export const tokenNamePattern = /^[a-z0-9][a-z0-9_-]*(\.[a-z0-9_-]+)*$/i;
+export { tokenNamePattern };
+
 const hex = /^#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
 const fn = /^(?:rgb|rgba|hsl|hsla|oklch|oklab|color-mix)\([0-9a-z.,%\s/+-]*\)$/i;
 const paintFn = /^(?:linear|radial|conic)-gradient\([#0-9a-z.,%\s/(){}_-]*\)$/i;

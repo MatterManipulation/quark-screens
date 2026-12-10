@@ -1,15 +1,18 @@
 // `try`'s answer: what blocks (nothing: edit refuses invalid structure), then the routes,
-// the findings by kind and the person's checks as counts, then one item per finding or
-// check, failed checks first, paged by cursor inside the byte budget.
+// the findings by kind and the person's checks as counts, a few findings of each kind, then
+// one item per check, failed first, paged by cursor inside the byte budget. With a kind, every
+// finding of that kind instead, paged the same way.
 import { answerBudget, fitting, pageNote, sizeOf } from "./answer-budget.js";
 import { failingJourneys } from "./journeys.js";
 import { type CheckResult, runChecks } from "./model/checks-run.js";
-import { type Finding, findingKinds, findings } from "./model/findings.js";
+import { type Finding, type FindingKind, findingKinds, findings } from "./model/findings.js";
 import { type Step, walkRoutes } from "./model/routes.js";
 import type { DesignFile } from "./model/types.js";
 
 /** Items a page shows at most, so the first answer stays short. */
 const pageItems = 30;
+/** Findings of each kind the first answer shows; kind lists the rest. */
+const examplesPerKind = 3;
 const fromLook =
   "Cut-off text and laid-out sizes (touch targets that hug) need the drawn screen: look measures them; look data long shows long rows.";
 
@@ -20,7 +23,7 @@ type Item =
       readonly result: string;
       readonly why?: readonly string[];
     }
-  | { readonly kind: string; readonly at: string; readonly says: string; readonly in: string };
+  | { readonly at: string; readonly says: string; readonly in: string };
 
 const checkItem = (result: CheckResult): Item => ({
   check: result.id,
@@ -30,7 +33,6 @@ const checkItem = (result: CheckResult): Item => ({
 });
 
 const findingItem = (finding: Finding): Item => ({
-  kind: finding.kind,
   at: `${finding.screen}/${finding.layer}`,
   says: finding.says,
   in:
@@ -45,17 +47,27 @@ function counted(values: readonly string[]): Record<string, number> {
   return counts;
 }
 
-export function tryAnswer(doc: DesignFile, from: Step | undefined, cursor = 0) {
+/** Items from `cursor` that fit the room, and the line that says how to go on. */
+function paged(items: readonly Item[], cursor: number, room: number, again = "try again with") {
+  const { taken, next } = fitting(items.slice(0, cursor + pageItems), cursor, room, sizeOf);
+  const after = next ?? (cursor + pageItems < items.length ? cursor + pageItems : undefined);
+  return {
+    ...(taken.length > 0 && { items: taken }),
+    ...(after !== undefined && {
+      more: `${items.length - after} more items; ${again} cursor ${after}.`,
+      cursor: after,
+    }),
+  };
+}
+
+/** What the first answer leads with: routes, counts and a few findings of each kind. */
+function headOf(doc: DesignFile, from: Step | undefined, found: readonly Finding[]) {
   const report = walkRoutes(doc, from);
-  const found = findings(doc);
   const checks = runChecks(doc);
   const journeys = failingJourneys(doc);
-  const order = (result: CheckResult) => ["failed", "unknown", "passed"].indexOf(result.result);
-  const items: Item[] = [
-    ...[...checks].sort((a, b) => order(a) - order(b)).map(checkItem),
-    ...findingKinds.flatMap((kind) => found.filter((item) => item.kind === kind).map(findingItem)),
-  ];
-  const head = {
+  const ofKind = (one: FindingKind) => found.filter((item) => item.kind === one);
+  const kinds = findingKinds.filter((one) => ofKind(one).length > 0);
+  return {
     blocking: "none: edit refuses invalid structure",
     routes: {
       reached: `${report.reached} of ${report.steps} steps`,
@@ -70,17 +82,37 @@ export function tryAnswer(doc: DesignFile, from: Step | undefined, cursor = 0) {
     ...(checks.length > 0 && { checks: counted(checks.map((item) => item.result)) }),
     ...(journeys && { journeys }),
     fromLook,
-  };
-  const room = answerBudget - sizeOf(head) - pageNote;
-  const { taken, next } = fitting(items.slice(0, cursor + pageItems), cursor, room, sizeOf);
-  const after = next ?? (cursor + pageItems < items.length ? cursor + pageItems : undefined);
-  return {
-    // Later pages carry only their items.
-    ...(cursor === 0 && head),
-    ...(taken.length > 0 && { items: taken }),
-    ...(after !== undefined && {
-      more: `${items.length - after} more items; try again with cursor ${after}.`,
-      cursor: after,
+    ...(kinds.length > 0 && {
+      examples: Object.fromEntries(
+        kinds.map((one) => [one, ofKind(one).slice(0, examplesPerKind).map(findingItem)]),
+      ) as Partial<Record<FindingKind, readonly Item[]>>,
+    }),
+    ...(kinds.some((one) => ofKind(one).length > examplesPerKind) && {
+      byKind: `Every finding of one kind: try with kind (${kinds.join(", ")}).`,
     }),
   };
+}
+
+type TryAnswer = Partial<ReturnType<typeof headOf>> & ReturnType<typeof paged>;
+
+export function tryAnswer(
+  doc: DesignFile,
+  from: Step | undefined,
+  cursor = 0,
+  kind?: FindingKind,
+): TryAnswer {
+  const found = findings(doc);
+  if (kind !== undefined) {
+    const items = found.filter((item) => item.kind === kind).map(findingItem);
+    return {
+      ...(cursor === 0 && { findings: { [kind]: items.length } }),
+      ...paged(items, cursor, answerBudget - pageNote, `try again with kind "${kind}" and`),
+    };
+  }
+  const order = (result: CheckResult) => ["failed", "unknown", "passed"].indexOf(result.result);
+  const items = [...runChecks(doc)].sort((a, b) => order(a) - order(b)).map(checkItem);
+  // Later pages carry only their items.
+  if (cursor > 0) return paged(items, cursor, answerBudget - pageNote);
+  const head = headOf(doc, from, found);
+  return { ...head, ...paged(items, cursor, answerBudget - sizeOf(head) - pageNote) };
 }

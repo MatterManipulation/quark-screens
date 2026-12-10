@@ -101,11 +101,11 @@ export function designLook(core: Core) {
         }),
       };
     }),
-    try: Effect.fn(function* ({ file, from, cursor, option }: DesignIn<"try">) {
+    try: Effect.fn(function* ({ file, from, cursor, option, kind }: DesignIn<"try">) {
       const entry = yield* resolve(file);
       const { doc } = yield* optionView(entry, authorOf((yield* Call).agent), option);
       if (from && !screenById(doc, from)) return yield* new ScreenGone({ screen: from });
-      return json(tryAnswer(doc, from ? { screen: from } : undefined, cursor));
+      return json(tryAnswer(doc, from ? { screen: from } : undefined, cursor, kind));
     }),
     // Replay a journey in the model; a picture of the failing step on request.
     replay: Effect.fn(function* ({ file, journey, picture, option }: DesignIn<"replay">) {

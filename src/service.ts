@@ -1,6 +1,7 @@
 import { defineCommands, defineService } from "@matter/sdk";
 import * as Schema from "effect/Schema";
 import { views } from "../ui/views.js";
+import { findingKinds } from "./model/findings.js";
 import {
   AssetRefused,
   ComponentGone,
@@ -677,6 +678,9 @@ export const Design = defineService("design", {
     input: {
       file: fileRef,
       query: optional(Schema.String.check(Schema.isMaxCodePoints(80))),
+      unchanged: optional(
+        Schema.Boolean.annotate({ description: "Also list tokens equal to their library's." }),
+      ),
       cursor,
     },
     output: Schema.Json,
@@ -744,6 +748,9 @@ export const Design = defineService("design", {
     input: {
       file: fileRef,
       from: optional(id.annotate({ description: "Screen to start from." })),
+      kind: optional(
+        Schema.Literals(findingKinds).annotate({ description: "List every finding of this kind." }),
+      ),
       cursor,
       option,
     },
@@ -752,7 +759,7 @@ export const Design = defineService("design", {
     tool: {
       title: "Try a design",
       description:
-        "Walk every route, run the person's checks and find contrast, touch, raw colour and unlinked-button problems over every state and mode. Counts first, then items.",
+        "Walk every route, run the person's checks and find contrast, touch, raw colour and unlinked-button problems over every state and mode. Counts and examples first.",
       read: true,
     },
   },

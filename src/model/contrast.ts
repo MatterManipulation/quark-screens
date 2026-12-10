@@ -55,7 +55,13 @@ function textContrast(node: Node, ground: Rgb, resolve: Resolver): ContrastIssue
   const weight = Number(resolve.value(node.weight) ?? type?.weight ?? 400);
   const ratio = contrast(over(rgba, ground), ground);
   const needs = neededContrast(size, weight);
-  return ratio < needs ? { layer: node.id, ratio: Math.round(ratio * 10) / 10, needs } : undefined;
+  return ratio < needs ? { layer: node.id, ratio: shownBelow(ratio, needs), needs } : undefined;
+}
+
+/** A failing ratio to one decimal, or to two where one would round up to the line it misses. */
+function shownBelow(ratio: number, needs: number): number {
+  const tenths = Math.round(ratio * 10) / 10;
+  return tenths < needs ? tenths : Math.floor(ratio * 100) / 100;
 }
 
 /** Every visible text layer whose words fall below WCAG AA against their ground. */

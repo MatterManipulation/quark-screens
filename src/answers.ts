@@ -1,5 +1,6 @@
 // What agents read. Names and counts first, then one item; no echo, no empty fields.
 
+import { isDeepStrictEqual } from "node:util";
 import fonts from "../assets/fonts/fonts.json" with { type: "json" };
 import { answerBudget, fitting, pageNote, sizeOf } from "./answer-budget.js";
 import { componentsKit, componentsOutline } from "./answers-components.js";
@@ -12,11 +13,12 @@ import {
   effectiveComponents,
   effectiveMotions,
   effectiveTokens,
+  ownParts,
   tokenProvenance,
 } from "./model/library-view.js";
 import { linksAt } from "./model/routes.js";
 import { starterNames, starters } from "./model/starters.js";
-import { findNode, stateTree } from "./model/states.js";
+import { countNodes, findNode, stateTree } from "./model/states.js";
 import { tokenUses, tokenValue } from "./model/tokens.js";
 import type {
   DesignFile,
@@ -41,6 +43,8 @@ type OutlineScreen = {
   readonly id: string;
   readonly name: string;
   readonly size: string;
+  /** Every layer in its stored tree, hidden ones too (a read folds those). */
+  readonly layers: number;
   readonly states?: readonly string[];
   readonly links?: number;
   readonly mode?: string;
@@ -168,6 +172,7 @@ export function outline(
         id: screen.id,
         name: screen.name,
         size: `${screen.w}×${screen.h}`,
+        layers: countNodes(screen.root),
         ...(screen.states?.length && {
           states: screen.states.map(
             (state) =>
@@ -219,6 +224,33 @@ export function outline(
 
 type Shown = { readonly id: string; readonly children?: readonly Shown[] | number };
 
+/** A layer the read state hides, with layers inside: shown as itself and how many it holds. */
+type Folded = {
+  readonly id: string;
+  readonly type: string;
+  readonly hidden: true;
+  readonly layers: number;
+};
+
+const foldedNote = "Hidden layers show only their layer count; read with layer to open one.";
+
+/** The tree with each hidden layer that holds others folded; `found` says whether any was. */
+function foldHidden(node: Node): { readonly tree: Node; readonly found: boolean } {
+  if (!node.children?.length) return { tree: node, found: false };
+  if (node.hidden === true) {
+    const folded: Folded = {
+      id: node.id,
+      type: node.type,
+      hidden: true,
+      layers: countNodes(node) - 1,
+    };
+    return { tree: folded as unknown as Node, found: true };
+  }
+  const kids = node.children.map(foldHidden);
+  if (!kids.some((kid) => kid.found)) return { tree: node, found: false };
+  return { tree: { ...node, children: kids.map((kid) => kid.tree) }, found: true };
+}
+
 function trim(node: Node, depth: number | undefined): Shown {
   if (depth === undefined || !node.children) return node as Shown;
   if (depth <= 1) return { ...node, children: node.children.length };
@@ -258,6 +290,8 @@ export type ReadAnswer = {
   /** The width the tree is drawn at, when not the screen's own. */
   readonly width?: number;
   readonly tree: Shown | null;
+  /** Said once when hidden layers were folded. */
+  readonly folded?: string;
   readonly states?: readonly {
     readonly id: string;
     readonly name: string;
@@ -294,7 +328,9 @@ export function readScreen(
       ? drawnTree(file, screen, state)
       : stateTree(screen, state);
   const tree = wide && !expand ? atWidth(stored, file, screen.w, width) : stored;
-  const root = layer === undefined ? tree : findNode(tree, layer);
+  // A whole screen folds what its state hides (menus another state opens); a layer read opens.
+  const fold = layer === undefined && !expand ? foldHidden(tree) : undefined;
+  const root = layer === undefined ? (fold?.tree ?? tree) : findNode(tree, layer);
   // In a state, the links that apply there (its own replace Default's); else every link.
   const own =
     state && state !== "default"
@@ -325,6 +361,7 @@ export function readScreen(
     ...(state && state !== "default" && { state }),
     ...(underOf(screen, state) && { under: underOf(screen, state) }),
     ...(wide && { width }),
+    ...(fold?.found && { folded: foldedNote }),
     ...(Object.keys(picksFor(screen, state)).length > 0 && { data: picksFor(screen, state) }),
     ...(screen.states?.length && {
       states: screen.states.map((item) => ({
@@ -362,16 +399,49 @@ export function readScreen(
   };
 }
 
-export function tokensAnswer(file: DesignFile, query: string | undefined, cursor = 0) {
-  const uses = tokenUses(
-    allScreens(file).map((screen) => ({ screen: screen.id, root: screen.root })),
-  );
+/** The library a file's own token repeats unchanged (it changes nothing), if any. */
+function unchangedFrom(file: DesignFile, name: string): string | undefined {
+  const from = tokenProvenance(file, name);
+  if (from?.kind !== "overrides") return undefined;
+  const own = ownParts(file).tokens.set[name];
+  const theirs = file.libraries?.[from.kit]?.tokens?.[name];
+  const same =
+    own !== undefined &&
+    theirs !== undefined &&
+    isDeepStrictEqual(
+      { type: own.type, value: own.value, modes: own.modes },
+      { type: theirs.type, value: theirs.value, modes: theirs.modes },
+    );
+  return same ? from.kit : undefined;
+}
+
+export function tokensAnswer(
+  file: DesignFile,
+  query: string | undefined,
+  cursor = 0,
+  /** List the file's tokens that repeat their library's values too. */
+  unchanged = false,
+) {
+  // Uses in the file's own components count too: a library's tokens are used there.
+  const uses = tokenUses([
+    ...allScreens(file).map((screen) => ({ screen: screen.id, root: screen.root })),
+    ...Object.entries(file.components ?? {}).map(([id, component]) => ({
+      screen: id,
+      root: component.root,
+    })),
+  ]);
   // Linked libraries' tokens too: `from` the kit, or `overrides` where the file's own wins.
   const tokens = effectiveTokens(file);
-  const names = Object.keys(tokens.set)
+  const matching = Object.keys(tokens.set)
     .filter((name) => !query || name.includes(query.toLowerCase()))
     .sort();
+  const same = new Map(
+    unchanged ? [] : matching.map((name) => [name, unchangedFrom(file, name)] as const),
+  );
+  const names = matching.filter((name) => same.get(name) === undefined);
+  const repeated = matching.length - names.length;
   const page = names.slice(cursor, cursor + 200);
+  const kits = [...new Set([...same.values()].filter((kit) => kit !== undefined))].join(", ");
   return {
     modes: tokens.modes,
     tokens: Object.fromEntries(
@@ -394,6 +464,10 @@ export function tokensAnswer(file: DesignFile, query: string | undefined, cursor
         ];
       }),
     ),
+    ...(repeated > 0 &&
+      cursor === 0 && {
+        unchanged: `${repeated} the same as their library's (${kits}); unchanged: true lists them.`,
+      }),
     ...(names.length > cursor + 200 && { next: cursor + 200 }),
   };
 }
@@ -768,30 +842,27 @@ export function kitAnswer(topic?: string, query?: string) {
         .toLowerCase()
         .split(/[\s,]+/)
         .filter(Boolean);
-      const common = Object.fromEntries(
-        Object.entries(full.common).filter(([name, spec]) =>
-          terms.some(
-            (term) => name.toLowerCase().includes(term) || spec.toLowerCase().includes(term),
-          ),
-        ),
-      );
+      // A term naming a type brings that type whole; the others find fields by name or meaning.
+      const named: readonly string[] = full.types.filter((type) => terms.includes(type));
+      const words = terms.filter((term) => !named.includes(term));
+      const matches = ([name, spec]: [string, string]) =>
+        words.some(
+          (term) => name.toLowerCase().includes(term) || spec.toLowerCase().includes(term),
+        );
+      const common = named.length
+        ? full.common
+        : Object.fromEntries(Object.entries(full.common).filter(matches));
       const byType = Object.fromEntries(
         Object.entries(full.byType)
-          .map(([type, group]) => {
-            if (terms.some((term) => type.toLowerCase().includes(term))) return [type, group];
-            const filtered = Object.fromEntries(
-              Object.entries(group).filter(([name, spec]) =>
-                terms.some(
-                  (term) => name.toLowerCase().includes(term) || spec.toLowerCase().includes(term),
-                ),
-              ),
-            );
-            return [type, filtered];
-          })
+          .map(([type, group]) =>
+            named.includes(type)
+              ? [type, group]
+              : [type, Object.fromEntries(Object.entries(group).filter(matches))],
+          )
           .filter(([, group]) => Object.keys(group as Record<string, string>).length > 0),
       );
       return Object.keys(common).length || Object.keys(byType).length
-        ? { types: full.types, common, byType, notes: full.notes }
+        ? { types: full.types, common, byType }
         : full;
     }
     case "ops": {

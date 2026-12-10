@@ -166,6 +166,38 @@ describe("tokens: one flat namespace, the file's own wins", () => {
     expect(answer.tokens["radius.button"]).toMatchObject({ overrides: "studio", value: 2 });
     expect(answer.tokens["color.text"]?.from).toBeUndefined();
   });
+
+  test("tokens a file repeats unchanged from its library are counted, and listed on asking", () => {
+    const doc = linkedApp();
+    const own = {
+      ...doc,
+      tokens: {
+        ...doc.tokens,
+        set: {
+          ...doc.tokens.set,
+          "color.on-brand": { type: "color" as const, value: "#ffffff" },
+          "radius.button": { type: "dimension" as const, value: 2 },
+        },
+      },
+    };
+    type Answer = { tokens: Record<string, Record<string, unknown>>; unchanged?: string };
+    const short = tokensAnswer(own, undefined) as Answer;
+    expect(Object.keys(short.tokens)).not.toContain("color.on-brand");
+    expect(short.tokens["radius.button"]).toMatchObject({ overrides: "studio", value: 2 });
+    expect(short.tokens["color.brand"]).toMatchObject({ from: "studio" });
+    expect(short.unchanged).toMatch(/^1 .*unchanged: true/);
+    const all = tokensAnswer(own, undefined, 0, true) as Answer;
+    expect(all.tokens["color.on-brand"]).toMatchObject({ overrides: "studio", value: "#ffffff" });
+    expect(all.unchanged).toBeUndefined();
+  });
+
+  test("a library's tokens count their uses in its components", () => {
+    const answer = tokensAnswer(studioKit(), undefined) as {
+      tokens: Record<string, { uses?: number }>;
+    };
+    expect(answer.tokens["color.brand"]?.uses).toBe(1);
+    expect(answer.tokens["radius.button"]?.uses).toBe(2);
+  });
 });
 
 describe("components: <kit>.<id> beside the file's own", () => {

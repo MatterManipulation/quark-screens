@@ -101,6 +101,25 @@ describe("a count sent back for children", () => {
     }
   });
 
+  test("a delta's set is fields, not a layer: these words are not for it", () => {
+    const ops = [
+      {
+        op: "component",
+        id: "card",
+        root: { id: "root", type: "frame", children: [{ id: "label", type: "text", text: "Hi" }] },
+        props: {
+          state: {
+            kind: "variant",
+            options: ["rest", "open"],
+            default: "rest",
+            deltas: { open: { set: { children: 2 } } },
+          },
+        },
+      },
+    ];
+    expect(refusal(fileWith(), ops) ?? "").not.toContain("trimmed read");
+  });
+
   test("a data row may have a field named children", () => {
     const ops = [{ op: "data", id: "people", samples: { some: [{ name: "Ana", children: 2 }] } }];
     expect(refusal(fileWith(), ops) ?? "").not.toContain("trimmed read");

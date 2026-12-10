@@ -33,11 +33,10 @@ export function applyScreenOp(file: DesignFile, op: ScreenOp, env: ScreenOpEnv):
     const source = op.from === undefined ? undefined : env.needScreen(op.from);
     const root =
       op.root !== undefined
-        ? (unfold(
-            withIds(rootWithId(op.root), new Set(), { ids: env.made, screen: op.id }),
-            blankRoot(),
-            `screens/${op.id}`,
-          ) as Node)
+        ? (withIds(unfold(rootWithId(op.root), blankRoot(), `screens/${op.id}`), new Set(), {
+            ids: env.made,
+            screen: op.id,
+          }) as Node)
         : (source?.root ?? blankRoot());
     const spot = nextPosition(page);
     const screen: Screen = {
@@ -102,12 +101,11 @@ export function applyScreenOp(file: DesignFile, op: ScreenOp, env: ScreenOpEnv):
     if (op.root !== undefined) {
       // Clear of layers only a state added, which keep their place in that state.
       const where = `screens/${op.id}`;
-      // A folded layer sent back is kept as stored.
-      root = unfold(
-        withIds(rootWithId(op.root), env.stateOnlyIds(screen), { ids: env.made, screen: op.id }),
-        screen.root,
-        where,
-      ) as Node;
+      // A folded layer sent back is put back as stored before IDs are made for the rest.
+      root = withIds(unfold(rootWithId(op.root), screen.root, where), env.stateOnlyIds(screen), {
+        ids: env.made,
+        screen: op.id,
+      }) as Node;
       if (env.by === "agent") keepUnseen(screen.root, root, where);
       // Untouched layers keep their IDs; state changes for removed layers are dropped.
       states = screen.states?.map((state) => ({

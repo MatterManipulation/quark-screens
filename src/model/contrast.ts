@@ -59,7 +59,7 @@ function textContrast(node: Node, ground: Rgb, resolve: Resolver): ContrastIssue
 }
 
 /** A failing ratio to one decimal, or to two where one would round up to the line it misses. */
-function shownBelow(ratio: number, needs: number): number {
+export function shownBelow(ratio: number, needs: number): number {
   const tenths = Math.round(ratio * 10) / 10;
   return tenths < needs ? tenths : Math.floor(ratio * 100) / 100;
 }
@@ -112,7 +112,8 @@ export function contrastIssues(tree: Node, tokens: Tokens, mode: string): Contra
   return issues;
 }
 
-/** The lowest contrast of the words in a layer (itself or inside it); undefined if none can be told. */
+/** The lowest contrast of the words in a layer (itself or inside it), unrounded so a check
+ * compares what is there; undefined if none can be told. */
 export function layerContrast(
   tree: Node,
   layer: string,
@@ -136,5 +137,5 @@ export function layerContrast(
     for (const child of node.children ?? []) walk(child, ground, within);
   };
   walk(tree, white, false);
-  return lowest === undefined ? undefined : Math.round(lowest * 10) / 10;
+  return lowest;
 }

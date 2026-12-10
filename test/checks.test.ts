@@ -211,6 +211,24 @@ describe("findings that never block", () => {
     }
   });
 
+  test("a person's contrast check fails a ratio just under its line", () => {
+    const file = edited(
+      [
+        {
+          op: "check",
+          id: "hint-reads",
+          says: "The fine print reads",
+          scope: { screen: "home" },
+          expect: { layer: "hint", contrast: 4.5 },
+        },
+      ],
+      tiny([{ id: "hint", type: "text", text: "Fine print", color: "#777777" }]),
+    );
+    const [result] = runChecks(file);
+    expect(result?.result).toBe("failed");
+    expect(result?.why?.join(" ")).toContain("4.47:1 (needs 4.5:1)");
+  });
+
   test("a button-like frame with no link is unlinked; with one it isn't", () => {
     const button: Node = {
       id: "go",

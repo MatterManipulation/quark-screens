@@ -479,6 +479,10 @@ describe("safe inline vector layer", () => {
     expect(textFields.notes).toBeUndefined();
     expect((kitAnswer("fields", "radius") as { notes?: unknown }).notes).toBeUndefined();
     expect((kitAnswer("fields") as { notes?: unknown }).notes).toBeTruthy();
+    // A query that matches nothing says so, with the types' names only.
+    const nothing = kitAnswer("fields", "zzqx") as Record<string, unknown>;
+    expect(Object.keys(nothing).sort()).toEqual(["none", "types"]);
+    expect(nothing.none).toMatch(/^No field matches "zzqx"/);
   });
 
   it("catalogs project assets with layer uses, reference pins, and SVG/GIF kind labels", () => {

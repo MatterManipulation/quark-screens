@@ -511,3 +511,109 @@ test("in the window, answering the last card keeps Done and Undo visible after t
   expect(container.textContent).toContain("Done. Kept 1.");
   expect(buttonByText(container, "Undo")).toBeDefined();
 });
+
+test("wide deck keeps the head on one line with an expandable sentence and parts suffix while chat preview stays unchanged", async () => {
+  const brings = [
+    "color.asks-edge",
+    "Asks in a chat: cleaner: ap-ok → Asks in a chat: cleaner",
+    "Asks in a chat: cleaner: qu-send → Asks in a chat: cleaner",
+    "color.asks-bg",
+    "radius.ask-card",
+  ];
+  const cardWithParts: CardWire = { ...cardAsk, brings };
+  const fileWithParts: OpenFile = {
+    ...waiting,
+    proposals: [
+      {
+        ...firstProposal,
+        options: [{ ...firstOption, cards: [cardWithParts, cardHome] }],
+      },
+    ],
+  };
+
+  const run = testWindowPort();
+  run.set(Library.files, { files: [], assets: "/assets", trash: [] });
+  run.set(Library.file, fileWithParts, { file: "f1" });
+
+  const wideHost = document.createElement("div");
+  const previewHost = document.createElement("div");
+  document.body.append(wideHost, previewHost);
+  const wideRoot = createRoot(wideHost);
+  const previewRoot = createRoot(previewHost);
+
+  const wideWin = run.window(
+    <Deck
+      open={fileWithParts}
+      current={parseDoc(fileWithParts.doc)}
+      place="window"
+      mode="dark"
+      assetUrlOf={() => () => undefined}
+    />,
+  );
+  const previewWin = run.window(
+    <Deck
+      open={fileWithParts}
+      current={parseDoc(fileWithParts.doc)}
+      place="preview"
+      framed
+      mode="dark"
+      assetUrlOf={() => () => undefined}
+    />,
+  );
+
+  await act(async () => {
+    wideRoot.render(wideWin.element);
+    previewRoot.render(previewWin.element);
+  });
+  cleanup = async () => {
+    await act(async () => {
+      wideRoot.unmount();
+      previewRoot.unmount();
+    });
+    wideHost.remove();
+    previewHost.remove();
+  };
+
+  // Wide deck: short placeholder, same accessible name, one-line head button with sentence + "· 5 parts" suffix.
+  const wideField = commentField(wideHost);
+  expect(wideField.placeholder).toBe("Comment…");
+  expect(wideHost.textContent).not.toContain("color.asks-edge");
+  const headBtn = wideHost.querySelector<HTMLButtonElement>("button.screens-deck-look-btn");
+  if (!headBtn) throw new Error("Missing wide head button");
+  expect(headBtn.getAttribute("aria-expanded")).toBe("false");
+  expect(headBtn.getAttribute("title")).toBe(cardWithParts.look);
+  expect(headBtn.textContent).toContain(cardWithParts.look);
+  expect(headBtn.textContent).toContain("· 5 parts");
+  expect(wideHost.querySelector(".screens-deck-details")).toBeNull();
+
+  // First press opens the wrapped sentence and today's Comes with list under the line.
+  await act(async () => headBtn.click());
+  expect(headBtn.getAttribute("aria-expanded")).toBe("true");
+  const details = wideHost.querySelector(".screens-deck-details");
+  expect(details?.textContent).toContain(cardWithParts.look);
+  expect(details?.textContent).toContain("Comes with color.asks-edge");
+  expect(details?.textContent).toContain("and 2 more");
+
+  // Second press closes them again.
+  await act(async () => headBtn.click());
+  expect(headBtn.getAttribute("aria-expanded")).toBe("false");
+  expect(wideHost.querySelector(".screens-deck-details")).toBeNull();
+
+  // Re-open, then step to card 2: expanded state resets closed and no parts suffix shows.
+  await act(async () => headBtn.click());
+  expect(headBtn.getAttribute("aria-expanded")).toBe("true");
+
+  // Chat preview stays unchanged: full placeholder and inline Comes with line.
+  expect(commentField(previewHost).placeholder).toBe("Add a comment (optional)");
+  expect(previewHost.textContent).toContain("Comes with color.asks-edge");
+  expect(previewHost.textContent).not.toContain("· 5 parts");
+
+  const nextBtn = wideHost.querySelector<HTMLButtonElement>('button[aria-label="Next card"]');
+  if (!nextBtn) throw new Error("Missing Next card button");
+  await act(async () => nextBtn.click());
+  const nextHeadBtn = wideHost.querySelector<HTMLButtonElement>("button.screens-deck-look-btn");
+  expect(nextHeadBtn?.getAttribute("aria-expanded")).toBe("false");
+  expect(nextHeadBtn?.textContent).toContain(cardHome.look);
+  expect(nextHeadBtn?.textContent).not.toContain("part");
+  expect(wideHost.querySelector(".screens-deck-details")).toBeNull();
+});

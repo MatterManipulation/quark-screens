@@ -28,6 +28,7 @@ type Props = {
   /** Saved comment from a prior verdict on this card, used when no draft has been typed yet. */
   readonly savedWords?: string;
   readonly currentVerdict?: CardAnswer["verdict"];
+  readonly wide?: boolean;
   readonly busy: boolean;
   readonly onDraft: (cardId: string, text: string) => void;
   readonly onAnswer: (verdict: CardAnswer["verdict"], words?: string) => void;
@@ -40,6 +41,7 @@ export function DeckControls({
   cardId,
   savedWords,
   currentVerdict,
+  wide = false,
   busy,
   onDraft,
   onAnswer,
@@ -91,7 +93,13 @@ export function DeckControls({
           ref={inputRef}
           className="screens-deck-note"
           aria-label="Add a comment"
-          placeholder={needWords ? "Say what to change for Almost" : "Add a comment (optional)"}
+          placeholder={
+            needWords
+              ? "Say what to change for Almost"
+              : wide
+                ? "Comment…"
+                : "Add a comment (optional)"
+          }
           invalid={needWords}
           maxLength={600}
           value={text}
@@ -107,7 +115,7 @@ export function DeckControls({
           aria-pressed={currentVerdict === "drop"}
           aria-keyshortcuts="ArrowLeft"
           disabled={busy}
-          icon={<Icon name="close" />}
+          icon={wide ? undefined : <Icon name="close" />}
           onClick={() => submit("drop")}
         >
           <span>Not this</span>
@@ -121,7 +129,7 @@ export function DeckControls({
           aria-pressed={currentVerdict === "almost"}
           aria-keyshortcuts="ArrowUp"
           disabled={busy}
-          icon={<Icon name="pencil" />}
+          icon={wide ? undefined : <Icon name="pencil" />}
           onClick={() => submit("almost")}
         >
           <span>Almost</span>
@@ -136,7 +144,7 @@ export function DeckControls({
           aria-pressed={currentVerdict === "keep"}
           aria-keyshortcuts="ArrowRight"
           busy={busy}
-          icon={<Icon name="check" />}
+          icon={wide ? undefined : <Icon name="check" />}
           onClick={() => submit("keep")}
         >
           <span>Keep</span>

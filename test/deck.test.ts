@@ -2,6 +2,7 @@
 import { describe, expect, test } from "vitest";
 import type { CardWire } from "../src/service.js";
 import {
+  bringsSummary,
   clampCropRect,
   copyableFeedback,
   deckReducer,
@@ -225,6 +226,11 @@ describe("Done state and crop rect helpers", () => {
     expect(fitsSideBySide({ w: 390, h: 844 }, { w: 240, h: 400 }, 1, 16)).toBe(false);
     // Wide desktop screen (1440×900) stays single even in a huge stage.
     expect(fitsSideBySide({ w: 1440, h: 900 }, { w: 4000, h: 1000 }, 1, 16)).toBe(false);
+  });
+
+  test("bringsSummary formats singular and plural parts count", () => {
+    expect(bringsSummary(1)).toBe("1 part");
+    expect(bringsSummary(5)).toBe("5 parts");
   });
 
   test("clampCropRect adds breathing room without spilling past the screen bounds", () => {

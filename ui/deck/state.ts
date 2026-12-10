@@ -250,6 +250,11 @@ export function copyableFeedback(
     .join("\n");
 }
 
+/** Quiet summary for the parts a card brings along in the wide bar layout. */
+export function bringsSummary(count: number): string {
+  return count === 1 ? "1 part" : `${count} parts`;
+}
+
 /**
  * Pad a layer's measured rectangle for breathing room and clamp it inside the screen.
  * Used once on After and reused unchanged for Before so both sides align pixel for pixel.

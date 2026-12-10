@@ -3,7 +3,15 @@
 // chat card, pane and window are one review, calls `Library.answer` itself, handles clashes
 // in place, and shows the Done card after answering.
 import { useCall, useMatterVariables } from "@matter/sdk/window";
-import { Button, Icon, ProblemNotice, Tooltip, useAsking, useWindowKeys } from "@matter/ui";
+import {
+  Button,
+  Icon,
+  ProblemNotice,
+  Tooltip,
+  useAsking,
+  useFinger,
+  useWindowKeys,
+} from "@matter/ui";
 import {
   useCallback,
   useEffect,
@@ -31,6 +39,7 @@ import { DeckControls, type DeckControlsHandle } from "./DeckControls.js";
 import { DeckDoneView } from "./DeckDone.js";
 import { type DeckPlace, DeckStage } from "./DeckStage.js";
 import {
+  bringsSummary,
   type DeckDone,
   type DeckSide,
   defaultSideFor,
@@ -105,6 +114,34 @@ type AnswerProblem = {
 const IDLE_ASK: AnswerAsk = { kind: "idle" };
 const NO_PARTS: readonly PartWire[] = [];
 const NO_CARDS: readonly CardWire[] = [];
+const WIDE_DECK_MIN_PX = 720;
+
+/** Wide bar layout applies in pane/window at 720 px or more with a fine pointer; chat cards and touch stay stacked. */
+function useWideDeck(el: HTMLElement | null, place: DeckPlace): boolean {
+  const finger = useFinger();
+  const eligible = place !== "preview" && !finger;
+  const [measured, setMeasured] = useState<number>();
+
+  useLayoutEffect(() => {
+    if (!eligible || !el) return;
+    const host =
+      place === "window" && el.parentElement?.classList.contains("screens-deck-overlay")
+        ? el.parentElement
+        : el;
+    const measure = () => {
+      const w = host.clientWidth;
+      if (w > 0) setMeasured((prev) => (prev === w ? prev : w));
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(host);
+    return () => observer.disconnect();
+  }, [eligible, el, place]);
+
+  if (!eligible) return false;
+  return measured === undefined ? true : measured >= WIDE_DECK_MIN_PX;
+}
 
 /** Single-change proposal option with cards; undefined for named options or cardless proposals. */
 export function deckOptionOf(proposal: ProposalWire | undefined):
@@ -146,6 +183,8 @@ export function Deck({
   const [heldAsk, setAsk] = useState<AnswerAsk>(IDLE_ASK);
   const [undoProblem, setUndoProblem] = useState<string>();
   const [deckEl, setDeckEl] = useState<HTMLElement | null>(null);
+  const [showDetails, setShowDetails] = useState(false);
+  const wide = useWideDeck(deckEl, place);
 
   const controlsRef = useRef<DeckControlsHandle>(null);
   // Apply `initialCard` only on first open or when the person explicitly navigates to a new one.
@@ -208,6 +247,10 @@ export function Deck({
 
   const safeIndex = cards.length > 0 ? Math.min(state.index, cards.length - 1) : 0;
   const card = cards[safeIndex] ?? cards[0];
+  const cardId = card?.id;
+  useEffect(() => {
+    setShowDetails(false);
+  }, [cardId]);
   const currentSide: DeckSide = card
     ? (state.sideByCard[card.id] ?? defaultSideFor(card))
     : "after";
@@ -540,6 +583,7 @@ export function Deck({
       className="screens-deck"
       data-place={place}
       data-framed={framed ? "" : undefined}
+      data-wide={wide ? "" : undefined}
       tabIndex={place !== "window" ? -1 : undefined}
       aria-label="Review waiting change"
     >
@@ -551,32 +595,73 @@ export function Deck({
         })}
       </div>
 
-      {framedCard ? (
-        <div className="screens-deck-title-row">
-          <h2 className="screens-deck-title">{card.title}</h2>
-          {nav}
-        </div>
-      ) : (
+      {wide ? (
         <>
-          <div className="screens-deck-head">
-            <span className="screens-deck-file">
-              <Glyph name="layers" size={14} />
-              <span className="screens-deck-file-name">
-                <b>{open.title}</b>
-              </span>
-            </span>
+          <div className="screens-deck-bar-head">
+            <h2 className="screens-deck-title" title={card.title}>
+              {card.title}
+            </h2>
+            {card.look || card.brings.length > 0 ? (
+              <button
+                type="button"
+                className="screens-deck-look-btn"
+                aria-expanded={showDetails}
+                title={card.look || undefined}
+                onClick={() => setShowDetails((open) => !open)}
+              >
+                {card.look && <span className="screens-deck-look-text">{card.look}</span>}
+                {card.brings.length > 0 && (
+                  <span className="screens-deck-parts-tag">
+                    · {bringsSummary(card.brings.length)}
+                  </span>
+                )}
+              </button>
+            ) : (
+              <span className="screens-deck-head-spacer" />
+            )}
             {nav}
           </div>
-          <h2 className="screens-deck-title">{card.title}</h2>
+          {showDetails && (card.look || card.brings.length > 0) && (
+            <div className="screens-deck-details">
+              {card.look && <p className="screens-deck-details-look">{card.look}</p>}
+              {card.brings.length > 0 && (
+                <p className="screens-deck-brings screens-deck-brings-detail">
+                  Comes with {nameList(card.brings)}
+                </p>
+              )}
+            </div>
+          )}
         </>
-      )}
-      {card.look && (
-        <p className="screens-deck-look" title={card.look}>
-          {card.look}
-        </p>
-      )}
-      {card.brings.length > 0 && (
-        <p className="screens-deck-brings">Comes with {nameList(card.brings)}</p>
+      ) : (
+        <>
+          {framedCard ? (
+            <div className="screens-deck-title-row">
+              <h2 className="screens-deck-title">{card.title}</h2>
+              {nav}
+            </div>
+          ) : (
+            <>
+              <div className="screens-deck-head">
+                <span className="screens-deck-file">
+                  <Glyph name="layers" size={14} />
+                  <span className="screens-deck-file-name">
+                    <b>{open.title}</b>
+                  </span>
+                </span>
+                {nav}
+              </div>
+              <h2 className="screens-deck-title">{card.title}</h2>
+            </>
+          )}
+          {card.look && (
+            <p className="screens-deck-look" title={card.look}>
+              {card.look}
+            </p>
+          )}
+          {card.brings.length > 0 && (
+            <p className="screens-deck-brings">Comes with {nameList(card.brings)}</p>
+          )}
+        </>
       )}
 
       <DeckStage
@@ -626,6 +711,7 @@ export function Deck({
           cardId={card.id}
           savedWords={savedAnswer?.words}
           currentVerdict={savedAnswer?.verdict}
+          wide={wide}
           busy={answerCall.busy}
           onDraft={saveDraft}
           onAnswer={handleAnswer}

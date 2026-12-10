@@ -183,7 +183,7 @@ const StoryLine = Schema.Struct({
     description: "What changed, in the person's words.",
   }),
   look: Schema.String.check(Schema.isMinCodePoints(1), Schema.isMaxCodePoints(200)).annotate({
-    description: "What to look at to judge it, in one or two short sentences.",
+    description: "What to look at to judge it, in one short sentence, under 100 characters.",
   }),
 });
 export type StoryLine = typeof StoryLine.Type;
@@ -714,7 +714,7 @@ export const Design = defineService("design", {
       story: optional(
         Schema.Array(StoryLine).check(Schema.isMinLength(1), Schema.isMaxLength(40)).annotate({
           description:
-            "Offer this as one waiting change the person judges card by card: per changed screen or component, what changed and what to look at. A later line for the same one replaces it.",
+            "Offer this as one waiting change the person judges card by card: per changed screen or component, what changed and what to look at (one short sentence, under 100 characters). A later line for the same one replaces it.",
         }),
       ),
     },

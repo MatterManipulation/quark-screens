@@ -30,6 +30,19 @@ const factCacheMax = 12;
 
 type CachedReport = { readonly at: number; readonly report: PictureReport };
 
+function missingLayerNote(
+  layer: string,
+  cases: readonly NonNullable<PictureReport["cases"]>[number][],
+): string | undefined {
+  const missed = cases.filter((item) => item.uncropped);
+  if (missed.length === 0) return undefined;
+  if (cases.length === 1) return `Layer ${layer} isn't in this state. Showing the whole screen.`;
+  if (missed.length === cases.length)
+    return `Layer ${layer} isn't in these states. Showing the whole screen.`;
+  const states = [...new Set(missed.map((item) => item.state ?? "default"))];
+  return `Layer ${layer} isn't in ${states.slice(0, 6).join(", ")}. Showing the whole screen there.`;
+}
+
 function factKey(
   entry: { readonly row?: { readonly id: string; readonly rev: number } },
   proposal: { readonly id: string; readonly rev: number } | undefined,
@@ -95,7 +108,11 @@ export function designLook(core: Core) {
         return { facts: "cursor pages facts against a reference: add against: true." };
       const budget = detail
         ? {}
-        : { maxScale: input.layer !== undefined ? 2 : 1, maxPixels: lookMaxPixels };
+        : {
+            maxScale: 1,
+            ...(input.layer !== undefined && { cropScale: 2 }),
+            maxPixels: lookMaxPixels,
+          };
       const key = input.against
         ? factKey(entry, seen.proposal, {
             screen: input.screen,
@@ -142,11 +159,16 @@ export function designLook(core: Core) {
       const mimeType = sniff(drawn.png)?.type === "image/webp" ? "image/webp" : "image/png";
       yield* Call.attach({ image: drawn.png, mimeType });
       const clean = !(drawn.report.cases ?? []).some((item) => item.problems?.length);
+      const layerNote =
+        input.layer !== undefined
+          ? missingLayerNote(input.layer, drawn.report.cases ?? [])
+          : undefined;
       const first = firstPage(drawn.report);
       const report = first.page;
       return {
         ...report,
         cases: lookCases(report, plan.component),
+        ...(layerNote && { layer: layerNote }),
         ...(first.left > 0 && {
           facts: `${first.left} more facts (every layer, worst first); look again with the same arguments and cursor ${first.cursor}.`,
           cursor: first.cursor,

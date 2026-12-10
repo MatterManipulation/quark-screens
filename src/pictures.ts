@@ -34,6 +34,8 @@ export type PictureJob = {
   readonly scale?: number;
   /** Fit budget when `scale` is unset (defaults: 2× max, 4M px). */
   readonly maxScale?: number;
+  /** Higher scale cap used only when every case actually cropped to `layer`. */
+  readonly cropScale?: number;
   readonly maxPixels?: number;
   readonly format?: "png" | "webp";
 };
@@ -46,6 +48,8 @@ export type PictureReport = {
     readonly size: string;
     readonly fonts?: readonly string[];
     readonly problems?: readonly string[];
+    /** True when the requested `layer` crop wasn't drawn in this case, so the whole screen was shown. */
+    readonly uncropped?: true;
     /** Against its reference: how much differs, and where. */
     readonly diff?: CaseDiff;
   }[];

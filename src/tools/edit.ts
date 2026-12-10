@@ -7,6 +7,7 @@ import { applyOps, type Op, screenById } from "../model/edit.js";
 import { assetExtensions } from "../model/files.js";
 import { sanitizeFontFamily } from "../model/font-meta.js";
 import { isIcon } from "../model/icons.js";
+import { effectiveTokens } from "../model/library-view.js";
 import { mergeDocs } from "../model/merge.js";
 import { boundaryProblem, brokenBoundary, targetOption } from "../model/options.js";
 import { splitRestore } from "../model/restore.js";
@@ -326,11 +327,20 @@ function makeEditLocked(core: Core) {
       );
     }
     const named = options.map((item) => item.name).filter(Boolean);
+    const finalDoc = propose ? result.file : mergedDirect;
     const first = result.touched[0];
-    if (first && screenById(propose ? result.file : mergedDirect, first.screen))
+    if (first && screenById(finalDoc, first.screen))
       yield* attach(entry.row.id, first.screen, first.state);
     else yield* attach(entry.row.id);
     const counted = changes(before.doc, result.file);
+    const tokens = counted.tokens
+      ? {
+          ...(counted.tokenDiff.added && { added: counted.tokenDiff.added }),
+          ...(counted.tokenDiff.changed && { changed: counted.tokenDiff.changed }),
+          ...(counted.tokenDiff.removed && { removed: counted.tokenDiff.removed }),
+          total: Object.keys(effectiveTokens(finalDoc).set).length,
+        }
+      : undefined;
     // Missing words are never refused: the answer names what has none yet.
     const wordless =
       propose && told && options.length === 1 && options[0]?.name === ""
@@ -345,7 +355,7 @@ function makeEditLocked(core: Core) {
           item.state ? `${item.screen}:${item.state}` : item.screen,
         ),
       ],
-      ...(counted.tokens && { tokens: counted.tokens }),
+      ...(tokens && { tokens }),
       ...(counted.links && { links: counted.links }),
       ...(counted.data && { data: counted.data }),
       ...(counted.checks && { checks: counted.checks }),

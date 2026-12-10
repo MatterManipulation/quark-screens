@@ -17,6 +17,7 @@ import {
   ownParts,
   tokenProvenance,
 } from "./model/library-view.js";
+import { motionCodeBytes } from "./model/motions.js";
 import { linksAt } from "./model/routes.js";
 import { starterNames, starters } from "./model/starters.js";
 import { countNodes, findNode, stateTree } from "./model/states.js";
@@ -97,20 +98,30 @@ function motionsOutline(motions: Readonly<Record<string, Motion>> | undefined) {
   };
 }
 
+const motionSourceNote = "Read again with source: true for the motion's code.";
+
 export type MotionAnswer = {
   readonly rev: number;
   readonly motion: {
     readonly id: string;
     readonly name: string;
-    readonly code: string;
     readonly fps?: number;
     readonly stillAt?: number;
-    readonly tokens?: readonly string[];
     readonly params?: Readonly<Record<string, MotionParam>>;
+    readonly tokens?: readonly string[];
+    readonly codeBytes: number;
+    readonly code?: string;
   };
+  /** Said when the source was left out. */
+  readonly source?: string;
 };
 
-export function readMotion(file: DesignFile, rev: number, id: string): MotionAnswer | undefined {
+export function readMotion(
+  file: DesignFile,
+  rev: number,
+  id: string,
+  source = false,
+): MotionAnswer | undefined {
   // A linked motion reads as `<kit>.<id>`, as canvas layers name it.
   const motions = effectiveMotions(file);
   const motion = motions && Object.hasOwn(motions, id) ? motions[id] : undefined;
@@ -120,12 +131,14 @@ export function readMotion(file: DesignFile, rev: number, id: string): MotionAns
     motion: {
       id,
       name: motion.name,
-      code: motion.code,
       ...(motion.fps !== undefined && { fps: motion.fps }),
       ...(motion.stillAt !== undefined && { stillAt: motion.stillAt }),
-      ...(motion.tokens?.length && { tokens: motion.tokens }),
       ...(motion.params && Object.keys(motion.params).length > 0 && { params: motion.params }),
+      ...(motion.tokens?.length && { tokens: motion.tokens }),
+      codeBytes: motionCodeBytes(motion.code),
+      ...(source && { code: motion.code }),
     },
+    ...(!source && { source: motionSourceNote }),
   };
 }
 

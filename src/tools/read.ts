@@ -68,12 +68,24 @@ export function designRead(core: Core) {
       });
     }),
     read: Effect.fn(function* (input: DesignIn<"read">) {
-      const { file, screen, component, motion, state, layer, depth, cursor, expand, width } = input;
+      const {
+        file,
+        screen,
+        component,
+        motion,
+        source,
+        state,
+        layer,
+        depth,
+        cursor,
+        expand,
+        width,
+      } = input;
       const entry = yield* resolve(file);
       const view = yield* optionView(entry, authorOf((yield* Call).agent), input.option);
       if (input.brief) return json(briefAnswer(view.doc));
       if (motion !== undefined) {
-        const answer = readMotion(view.doc, entry.row.rev, motion);
+        const answer = readMotion(view.doc, entry.row.rev, motion, source);
         return answer ? json(answer) : yield* new MotionGone({ motion });
       }
       if (component !== undefined) {

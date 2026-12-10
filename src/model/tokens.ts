@@ -1,11 +1,29 @@
 import { pictureIn } from "./picture-modes.js";
 import type { Token, Tokens, TokenValue, Typography } from "./types.js";
 
-const refPattern = /^\{([a-z0-9][a-z0-9_-]*(?:\.[a-z0-9_-]+)*)\}$/i;
+const tokenNameSource = "[a-z0-9][a-z0-9_-]*(?:\\.[a-z0-9_-]+)*";
+export const tokenNamePattern = new RegExp(`^${tokenNameSource}$`, "i");
+const refPattern = new RegExp(`^\\{(${tokenNameSource})\\}$`, "i");
+const embeddedRefPattern = new RegExp(`\\{(${tokenNameSource})\\}`, "gi");
 
 /** The token a value refers to as a whole (`{color.text}`), if it is a reference. */
 export function tokenPath(value: unknown): string | undefined {
   return typeof value === "string" ? refPattern.exec(value)?.[1] : undefined;
+}
+
+/** Every token reference (`{color.text}`) inside a string; non-names like `{ }` are left alone. */
+export function tokenRefsIn(text: string): string[] {
+  if (!text.includes("{")) return [];
+  const refs: string[] = [];
+  for (const match of text.matchAll(embeddedRefPattern))
+    if (match[1] !== undefined) refs.push(match[1]);
+  return refs;
+}
+
+/** Replace every token reference (`{color.text}`) inside a string; leave non-names as written. */
+export function replaceTokenRefs(text: string, replace: (path: string) => string): string {
+  if (!text.includes("{")) return text;
+  return text.replace(embeddedRefPattern, (_, path: string) => replace(path));
 }
 
 /**
@@ -82,7 +100,7 @@ export function makeResolver(tokens: Tokens, mode: string): Resolver {
   };
   // Tokens inside a gradient or shadow string.
   const inside = (input: string): string =>
-    input.replace(/\{([^}]+)\}/g, (_, path: string) => {
+    replaceTokenRefs(input, (path) => {
       const found = resolveRef(path);
       return typeof found === "number" ? `${found}px` : String(found ?? "transparent");
     });
@@ -139,8 +157,7 @@ export function tokenUses(
                 )
                 .join(" ")
             : "";
-      for (const match of text.matchAll(/\{([^}]+)\}/g)) {
-        const name = match[1] ?? "";
+      for (const name of tokenRefsIn(text)) {
         const list = uses.get(name) ?? [];
         list.push({ screen, layer: String(record.id) });
         uses.set(name, list);

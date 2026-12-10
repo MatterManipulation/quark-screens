@@ -5,6 +5,7 @@ import { assetNames } from "./asset-names.js";
 import { effectiveComponents } from "./library-view.js";
 import { pictureIds } from "./picture-modes.js";
 import { applyDelta, findNode, stateTree } from "./states.js";
+import { tokenPath } from "./tokens.js";
 import type { Component, DesignFile, Node } from "./types.js";
 
 export type FindKind = "token" | "component" | "picture" | "text";
@@ -23,11 +24,10 @@ export type Use = {
 
 /** Fields whose words a text search reads and a replace may change. */
 export const wordFields: ReadonlySet<string> = new Set(["text", "placeholder", "label"]);
-const tokenRef = /^\{([^{}]+)\}$/;
 
 /** What a search string means: `{token}`, a component or picture ID, else words. */
 export function classify(file: DesignFile, query: string): Query {
-  const token = tokenRef.exec(query.trim())?.[1];
+  const token = tokenPath(query.trim());
   if (token) return { kind: "token", key: token };
   const components = effectiveComponents(file);
   if (components && Object.hasOwn(components, query)) return { kind: "component", key: query };

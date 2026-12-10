@@ -620,7 +620,10 @@ export const Design = defineService("design", {
       screen: optional(id),
       component: optional(id.annotate({ description: "Read this component instead of a screen." })),
       motion: optional(
-        id.annotate({ description: "Read this motion's source, params and bound tokens." }),
+        id.annotate({ description: "Read this motion's params, bound tokens and code size." }),
+      ),
+      source: optional(
+        Schema.Boolean.annotate({ description: "With motion: include its source code." }),
       ),
       state: optional(id),
       layer: optional(Schema.String.check(Schema.isMinCodePoints(1), Schema.isMaxCodePoints(200))),

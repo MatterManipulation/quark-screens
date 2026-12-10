@@ -582,6 +582,11 @@ export function applyOps(
     readonly now?: number;
     /** Each `link_library` step's library, by its index in `ops`, as the tool layer read it. */
     readonly libraries?: ReadonlyMap<number, LinkSource>;
+    /**
+     * `false` skips checking the whole file: only for the board's live drag preview, which is
+     * drawn and never kept. Every edit that is kept is checked.
+     */
+    readonly validate?: false;
   } = {},
 ): EditResult {
   const touched = new Map<string, Set<string>>();
@@ -616,6 +621,11 @@ export function applyOps(
       throw error;
     }
   }
+  const touchedScopes = () =>
+    [...touched].flatMap(([screen, states]) =>
+      [...states].map((state) => ({ screen, ...(state !== "default" && { state }) })),
+    );
+  if (options.validate === false) return { ok: true, file: next, touched: touchedScopes(), notes };
   const checked = checkFile(next, options);
   if (!checked.ok) {
     // A link's problem names the link and the step that wrote it, not its index.
@@ -652,9 +662,7 @@ export function applyOps(
   return {
     ok: true,
     file: checked.value,
-    touched: [...touched].flatMap(([screen, states]) =>
-      [...states].map((state) => ({ screen, ...(state !== "default" && { state }) })),
-    ),
+    touched: touchedScopes(),
     notes,
   };
 }

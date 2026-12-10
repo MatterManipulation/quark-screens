@@ -934,6 +934,33 @@ const underCss: CSSProperties = {
   pointerEvents: "none",
 };
 
+/** What every screen draws from beside its own layers; the pages only reach it through `under`. */
+export const drawnFrom = [
+  "tokens",
+  "components",
+  "motions",
+  "libraries",
+  "breakpoints",
+  "data",
+  "assets",
+] as const satisfies readonly (keyof DesignFile)[];
+
+const drawsUnder = (screen: Screen) =>
+  screen.under !== undefined || (screen.states ?? []).some((state) => state.under !== undefined);
+
+/**
+ * Art draws again only when what it draws from changed: another screen's edit gives the file a
+ * new identity but keeps these fields, so the board's other screens stay as they are. A screen
+ * with a screen beneath it reads the pages, so it draws again with any change to the file.
+ */
+export function sameArtProps(prev: ArtProps, next: ArtProps): boolean {
+  const keys = new Set([...Object.keys(prev), ...Object.keys(next)]) as Set<keyof ArtProps>;
+  for (const key of keys) if (key !== "file" && !Object.is(prev[key], next[key])) return false;
+  if (prev.file === next.file) return true;
+  if (drawsUnder(prev.screen) || drawsUnder(next.screen)) return false;
+  return drawnFrom.every((key) => prev.file[key] === next.file[key]);
+}
+
 export const Art = memo(function Art({
   file,
   screen,
@@ -1012,4 +1039,4 @@ export const Art = memo(function Art({
       />
     </div>
   );
-});
+}, sameArtProps);

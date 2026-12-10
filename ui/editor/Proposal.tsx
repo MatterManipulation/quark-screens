@@ -1,19 +1,20 @@
-// An agent's waiting change, on the stage: who proposes what, Compare, Discard, Keep.
-// When the agent offers named options, a segmented choice picks one: Compare sets it
-// against now, Keep keeps it, Discard drops them all.
-// Compare sets each changed screen as it is now beside the proposal, at one scale, then the
-// rest part by part; with one change each part can be unchecked, and Keep keeps the chosen
-// ones with what they need while the rest stays waiting. A clash shows both values.
+// An agent's waiting change, on the stage.
+// For a single change with cards: line one is the agent's note, line two is how many things
+// to look at and who it is from; Review (filled) opens the deck over the board, alongside
+// Discard and Keep all (Decision 9).
+// For named options: a segmented choice picks one; Compare sets it side by side against now,
+// Keep keeps it, Discard all drops them all.
 import { Button, ConfirmModal, ProblemNotice, Segmented, useWindowKeys } from "@matter/ui";
-import { useLayoutEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import type { DesignFile } from "../../src/model/types.js";
 import type { OpenFile, PartWire } from "../../src/service.js";
+import { Deck, deckOptionOf } from "../deck/Deck.js";
+import { clearDeck } from "../deck/store.js";
 import { offerLine, optionChoices, pickedOption } from "../held/choices.js";
 import { changedIn, nameList } from "./keep/bar-words.js";
 import { ClashChoice } from "./keep/ClashChoice.js";
 import { Compare } from "./keep/Compare.js";
 import type { AssetUrlOf } from "./keep/SideView.js";
-import { useParts } from "./keep/useParts.js";
 import { parseDoc } from "./useDesign.js";
 import { useProposal } from "./useProposal.js";
 
@@ -25,12 +26,17 @@ type Props = {
   /** Where a document's pictures are: each side draws from its own. */
   readonly assetUrlOf: AssetUrlOf;
   readonly onGoTo: (screen: string) => void;
-  /** Compare takes the stage; the editor draws no board meanwhile. */
+  /** Review deck or Compare takes the stage; the editor draws no board meanwhile. */
   readonly comparing: boolean;
   readonly onCompare: (on: boolean) => void;
   /** The picked option's name, when the agent offered options. */
   readonly picked: string | undefined;
   readonly onPick: (name: string) => void;
+  /** Card ID to focus when opening the review deck from a chat card. */
+  readonly initialCard?: string;
+  /** True while the deck is submitting or showing Done after the proposal left `open`. */
+  readonly holdingDeck?: boolean;
+  readonly onHoldChange?: (holding: boolean) => void;
 };
 
 const none: readonly PartWire[] = [];
@@ -46,113 +52,182 @@ export function ProposalBar({
   onCompare: setComparing,
   picked,
   onPick,
+  initialCard,
+  holdingDeck = false,
+  onHoldChange,
 }: Props) {
   const proposal = open.proposals[0];
   const option = pickedOption(proposal, picked);
-  const bar = useBarHeight();
+  const deck = deckOptionOf(proposal);
+  const showDeck = Boolean((deck && comparing) || holdingDeck);
+  const bar = useBarHeight(Boolean(proposal && option && !showDeck));
   const { ask, clearAsk, keep, discard, busy } = useProposal(open, option?.name);
   const choices = proposal ? optionChoices(proposal) : [];
-  // Part by part only for one change: named options are kept whole.
-  const parts: readonly PartWire[] = (choices.length > 1 ? undefined : option?.parts) ?? none;
-  const picks = useParts(parts, `${proposal?.id}/${proposal?.rev}/${option?.name}`);
-  useWindowKeys((event) => {
-    if (comparing && event.key === "Escape") setComparing(false);
-  });
-  if (!proposal || !option) return null;
-  const proposed = parseDoc(option.doc);
-  // What Keep would make: the proposal over the file as it is now, when the person changed it.
-  const candidate = option.merged ? parseDoc(option.merged) : proposed;
-  const brought = parts.filter((part) => picks.brought.has(part.id)).map((part) => part.name);
-  const nothing = picks.partial && picks.chosen.size === 0;
-  const keepThese = async () => {
-    if (await keep(picks.partial ? { parts: [...picks.chosen] } : {})) done();
-  };
-  // Measured on what Keep would make, so a token the person changed since is not the agent's.
-  const what = changedIn(option, current, candidate);
-  const done = () => setComparing(false);
+  const parts: readonly PartWire[] = option?.parts ?? none;
 
+  useWindowKeys((event) => {
+    if (comparing && !deck && !holdingDeck && event.key === "Escape") setComparing(false);
+  });
+
+  useEffect(() => {
+    if (!deck && !holdingDeck) clearDeck(open.id);
+  }, [open.id, deck, holdingDeck]);
+
+  if (!proposal && !holdingDeck) return null;
+
+  const done = () => setComparing(false);
+  const proposed = option ? parseDoc(option.doc) : undefined;
+  // What Keep would make: the proposal over the file as it is now, when the person changed it.
+  const candidate = option ? (option.merged ? parseDoc(option.merged) : proposed) : undefined;
+  // Measured on what Keep would make, so a token the person changed since is not the agent's.
+  const what = option && candidate ? changedIn(option, current, candidate) : "";
+  const cardCount = deck?.cards.length ?? 0;
+
+  // Keep `<Deck>` in one stable Fragment slot so clearing `proposal` after the last answer
+  // never remounts `<Deck>` or interrupts its `Library.answer` call. The bar steps aside while
+  // the deck is open so the deck owns the stage cleanly.
   return (
     <>
-      <section ref={bar} className="screens-proposal" aria-label="Waiting change">
-        <div className="screens-proposal-words">
-          <span className="screens-proposal-who">
-            <strong>{proposal.by.name}</strong>{" "}
-            {choices.length ? offerLine(choices) : `changed ${what}`}
-          </span>
-          <span className="screens-proposal-note">
-            {choices.length ? `${option.name || "This"} changes ${what}` : proposal.note}
-          </span>
-          {option.boundary && option.boundary.length > 0 && (
-            <span className="screens-proposal-note">
-              Leaves {nameList(option.boundary)} as they are
-            </span>
+      {proposal && option && !showDeck && (
+        <section ref={bar} className="screens-proposal" aria-label="Waiting change">
+          {deck ? (
+            <>
+              <div className="screens-proposal-words">
+                <span className="screens-proposal-who">
+                  <strong>{proposal.note || `Changes ${what}`}</strong>
+                </span>
+                <span className="screens-proposal-note">
+                  {cardCount === 1 ? "1 thing to look at" : `${cardCount} things to look at`} · from{" "}
+                  {proposal.by.name}
+                </span>
+              </div>
+              <div className="screens-proposal-acts">
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  disabled={busy}
+                  onClick={async () => {
+                    if (await discard()) done();
+                  }}
+                >
+                  Discard
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  busy={busy}
+                  disabled={!saved}
+                  title={!saved ? "Saving your last change first" : undefined}
+                  onClick={async () => {
+                    if (await keep({})) done();
+                  }}
+                >
+                  Keep all
+                </Button>
+                <Button
+                  size="sm"
+                  variant="primary"
+                  aria-pressed={comparing}
+                  onClick={() => setComparing(!comparing)}
+                >
+                  Review
+                </Button>
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="screens-proposal-words">
+                <span className="screens-proposal-who">
+                  <strong>{proposal.by.name}</strong>{" "}
+                  {choices.length ? offerLine(choices) : `changed ${what}`}
+                </span>
+                <span className="screens-proposal-note">
+                  {choices.length ? `${option.name || "This"} changes ${what}` : proposal.note}
+                </span>
+                {option.boundary && option.boundary.length > 0 && (
+                  <span className="screens-proposal-note">
+                    Leaves {nameList(option.boundary)} as they are
+                  </span>
+                )}
+              </div>
+              {choices.length > 1 && (
+                <Segmented
+                  label="Options"
+                  className="screens-proposal-options"
+                  value={option.name}
+                  options={choices}
+                  onChange={onPick}
+                />
+              )}
+              <div className="screens-proposal-acts">
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  aria-pressed={comparing}
+                  onClick={() => setComparing(!comparing)}
+                >
+                  Compare
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  disabled={busy}
+                  onClick={async () => {
+                    if (await discard()) done();
+                  }}
+                >
+                  {choices.length > 1 ? "Discard all" : "Discard"}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="primary"
+                  busy={busy}
+                  disabled={!saved}
+                  title={!saved ? "Saving your last change first" : undefined}
+                  onClick={async () => {
+                    if (await keep({})) done();
+                  }}
+                >
+                  {choices.length > 1 ? `Keep ${option.name}` : "Keep"}
+                </Button>
+              </div>
+            </>
           )}
-          {picks.partial && brought.length > 0 && (
-            <span className="screens-proposal-note">Comes with: {brought.join(", ")}</span>
-          )}
-        </div>
-        {choices.length > 1 && (
-          <Segmented
-            label="Options"
-            className="screens-proposal-options"
-            value={option.name}
-            options={choices}
-            onChange={onPick}
-          />
-        )}
-        <div className="screens-proposal-acts">
-          <Button
-            size="sm"
-            variant="ghost"
-            aria-pressed={comparing}
-            onClick={() => setComparing(!comparing)}
-          >
-            Compare
-          </Button>
-          <Button
-            size="sm"
-            variant="ghost"
-            disabled={busy}
-            onClick={async () => {
-              if (await discard()) done();
-            }}
-          >
-            {choices.length > 1 ? "Discard all" : "Discard"}
-          </Button>
-          <Button
-            size="sm"
-            variant="primary"
-            busy={busy}
-            disabled={!saved || nothing}
-            title={
-              !saved
-                ? "Saving your last change first"
-                : nothing
-                  ? "Check something to keep"
-                  : undefined
-            }
-            onClick={keepThese}
-          >
-            {choices.length > 1 ? `Keep ${option.name}` : picks.partial ? "Keep selected" : "Keep"}
-          </Button>
-        </div>
-        {ask.kind === "failed" && <ProblemNotice problem={{ message: ask.message }} />}
-      </section>
-      {comparing && (
-        <Compare
-          current={current}
-          proposed={candidate}
-          option={option}
-          mode={mode}
-          assetUrlOf={assetUrlOf}
-          onGoTo={(id) => {
-            setComparing(false);
-            onGoTo(id);
-          }}
-          {...(parts.length > 0 && { choice: picks })}
-        />
+          {ask.kind === "failed" && <ProblemNotice problem={{ message: ask.message }} />}
+        </section>
       )}
-      {ask.kind === "clashes" && ask.clashes.length > 0 && (
+      {showDeck ? (
+        <div className="screens-deck-overlay">
+          <Deck
+            open={open}
+            current={current}
+            place="window"
+            mode={mode}
+            assetUrlOf={assetUrlOf}
+            initialCard={initialCard}
+            onClose={done}
+            onHoldChange={onHoldChange}
+          />
+        </div>
+      ) : (
+        proposal &&
+        option &&
+        candidate &&
+        comparing && (
+          <Compare
+            current={current}
+            proposed={candidate}
+            option={option}
+            mode={mode}
+            assetUrlOf={assetUrlOf}
+            onGoTo={(id) => {
+              setComparing(false);
+              onGoTo(id);
+            }}
+          />
+        )
+      )}
+      {proposal && proposed && ask.kind === "clashes" && ask.clashes.length > 0 && (
         <ClashChoice
           clashes={ask.clashes}
           names={ask.names}
@@ -168,7 +243,7 @@ export function ProposalBar({
           }}
         />
       )}
-      {ask.kind === "clashes" && ask.clashes.length === 0 && (
+      {proposal && ask.kind === "clashes" && ask.clashes.length === 0 && (
         <ConfirmModal
           title="Keep the agent's version?"
           body={`You changed ${nameList(ask.names)} after the agent started. Keep puts the agent's version in their place; Undo brings yours back.`}
@@ -183,13 +258,13 @@ export function ProposalBar({
   );
 }
 
-/** The bar's height on its board, so Compare starts below it however many lines it has. */
-function useBarHeight() {
+/** The bar's height on its board, so Compare and Review start below it however many lines it has. */
+function useBarHeight(shown: boolean) {
   const ref = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
     const element = ref.current;
     const board = element?.parentElement;
-    if (!element || !board) return;
+    if (!shown || !element || !board) return;
     const set = () => board.style.setProperty("--screens-bar-h", `${element.offsetHeight}px`);
     set();
     const watch = new ResizeObserver(set);
@@ -198,6 +273,6 @@ function useBarHeight() {
       watch.disconnect();
       board.style.removeProperty("--screens-bar-h");
     };
-  });
+  }, [shown]);
   return ref;
 }

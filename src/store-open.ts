@@ -73,6 +73,10 @@ const STEPS: readonly string[] = [
   // link this one as a library are offered only these.
   `ALTER TABLE versions ADD COLUMN saved INTEGER NOT NULL DEFAULT 0 CHECK (saved IN (0, 1));
   UPDATE versions SET saved = 1 WHERE kind = 'keep';`,
+  // 6: a waiting change keeps the agent that offered it (told when the person answers; none on
+  // a change stored before), and its story: what to look for on each screen or component.
+  `ALTER TABLE proposals ADD COLUMN agent TEXT CHECK (agent IS NULL OR json_valid(agent));
+  ALTER TABLE proposals ADD COLUMN story TEXT CHECK (story IS NULL OR json_valid(story));`,
 ];
 export const STORE_VERSION = STEPS.length;
 

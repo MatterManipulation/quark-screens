@@ -9,7 +9,7 @@ import {
   useUnreached,
 } from "@matter/sdk/window";
 import { Button, Icon, ListState, SearchField, Tooltip, useSidebar } from "@matter/ui";
-import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { Op } from "../../src/model/edit.js";
 import type { DesignFile, Node, Screen } from "../../src/model/types.js";
 import {
@@ -106,6 +106,7 @@ function FileRow({
   children?: ReactNode;
 }) {
   const label = `Actions for ${file.title}`;
+  const waitingId = useId();
   return (
     <li className="screens-file" data-open={active || undefined}>
       <div className="screens-row screens-file-row" aria-current={active ? "true" : undefined}>
@@ -113,6 +114,7 @@ function FileRow({
           type="button"
           className="screens-row-pick"
           aria-expanded={expanded}
+          aria-describedby={file.proposal ? waitingId : undefined}
           onClick={onOpen}
         >
           <span className="screens-file-title">
@@ -130,10 +132,17 @@ function FileRow({
               <span className="screens-row-changed" role="img" aria-label="Changed elsewhere" />
             )}
           </span>
-          {file.proposal && (
-            <span className="screens-row-meta screens-row-waiting">A change waits for you</span>
-          )}
         </button>
+        {file.proposal && (
+          <Tooltip label="A change waits for you">
+            <span
+              id={waitingId}
+              className="screens-row-waiting"
+              role="img"
+              aria-label="A change waits for you"
+            />
+          </Tooltip>
+        )}
         {!away && (
           <RowMenu
             label={label}

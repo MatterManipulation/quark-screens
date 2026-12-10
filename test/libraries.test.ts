@@ -569,7 +569,9 @@ describe("saved Versions in the store", () => {
     first.close();
     // Back to how version 4 left it.
     const raw = new Database(join(dir, "screens-v2.sqlite"));
-    raw.exec("ALTER TABLE versions DROP COLUMN saved");
+    raw.exec(
+      "ALTER TABLE proposals DROP COLUMN agent; ALTER TABLE proposals DROP COLUMN story; ALTER TABLE versions DROP COLUMN saved;",
+    );
     raw.pragma("user_version = 4");
     raw.close();
     const store = openStore(dir);

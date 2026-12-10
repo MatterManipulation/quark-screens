@@ -27,8 +27,18 @@ export function emptyFrames(tree: Node, most = 40): readonly string[] {
   return found;
 }
 
-function Mark({ frame, layer }: { frame: HTMLElement; layer: string }) {
-  const box = useLayerBox(frame, layer);
+function Mark({
+  frame,
+  layer,
+  version,
+  shared,
+}: {
+  frame: HTMLElement;
+  layer: string;
+  version: Node;
+  shared?: unknown;
+}) {
+  const box = useLayerBox(frame, layer, version, shared);
   if (!box) return null;
   return (
     <div
@@ -39,12 +49,20 @@ function Mark({ frame, layer }: { frame: HTMLElement; layer: string }) {
   );
 }
 
-export function EmptyFrames({ frame, tree }: { frame: HTMLElement | null; tree: Node }) {
+export function EmptyFrames({
+  frame,
+  tree,
+  shared,
+}: {
+  frame: HTMLElement | null;
+  tree: Node;
+  shared?: unknown;
+}) {
   if (!frame) return null;
   return (
     <>
       {emptyFrames(tree).map((id) => (
-        <Mark key={id} frame={frame} layer={id} />
+        <Mark key={id} frame={frame} layer={id} version={tree} shared={shared} />
       ))}
     </>
   );

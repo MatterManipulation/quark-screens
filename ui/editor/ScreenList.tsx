@@ -315,7 +315,7 @@ export function ScreenList(props: Props) {
           act(made.ops, "Add page");
         }}
       >
-        <Glyph name="plus" size={12} />
+        <Glyph name="plus" size={13} className="screens-row-glyph" />
         Add page
       </button>
       {deleting && (

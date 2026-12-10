@@ -10,7 +10,7 @@ import {
 import { ListState, SidebarLayout, useCompact, useFinger, useWindowKeys } from "@matter/ui";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { screenById } from "../../src/model/edit.js";
-import { assetUrlIn } from "../../src/model/files.js";
+import { assetPath, assetUrlIn } from "../../src/model/files.js";
 import {
   componentProvenance,
   effectiveComponents,
@@ -24,6 +24,7 @@ import type { DesignFile, Node, Screen } from "../../src/model/types.js";
 import type { Use } from "../../src/model/uses.js";
 import { atWidth, editingAt, opsAt, widthLabel } from "../../src/model/widths.js";
 import { commands, type FileSummary, Library } from "../../src/service.js";
+import { deckOptionOf } from "../deck/Deck.js";
 import { pickedOption } from "../held/choices.js";
 import { Player } from "../play/Player.js";
 import type { views } from "../views.js";
@@ -281,9 +282,14 @@ export function EditorPlace({ params, client }: PlaceProps<typeof views, "main">
   const shownTree =
     doc && screen && tree && editingWidth ? atWidth(tree, doc, screen.w, editingWidth) : tree;
 
+  // Kept while the pictures stay the same, so an edit doesn't redraw every screen on the board.
+  const docAssets = doc?.assets;
   const assetUrl = useCallback(
-    (id: string) => (doc ? assetUrlIn(doc, assets, (path) => client.fileUrl(path))(id) : undefined),
-    [doc, assets, client],
+    (id: string) => {
+      const asset = docAssets?.[id];
+      return asset ? client.fileUrl(assetPath(assets, id, asset.type)) : undefined;
+    },
+    [docAssets, assets, client],
   );
   /** Pictures of another document (a proposal's side in Compare), from that document. */
   const assetUrlOf = useCallback(
@@ -575,13 +581,19 @@ export function EditorPlace({ params, client }: PlaceProps<typeof views, "main">
   );
 
   const proposal = design.open?.proposals[0];
-  const [comparingNow, setComparing] = useState(false);
+  const [comparingNow, setComparing] = useState(Boolean(params.review));
+  const [holdingDeck, setHoldingDeck] = useState(false);
+  useEffect(() => {
+    if (params.review) setComparing(true);
+  }, [params.review, params.card]);
   const comparing = showsCompare(comparingNow, proposal !== undefined, onVersion);
+  const deckOpen = Boolean((deckOptionOf(proposal) && comparing) || holdingDeck);
+  const reviewingDeck = comparing || holdingDeck;
   const reviewingUpdate = Boolean(
     libraryUpdate && fileId && libraryUpdate.fileId === fileId && doc && !onVersion,
   );
   const showingComponents = Boolean(
-    doc && stage === "components" && !onVersion && !comparing && !reviewingUpdate,
+    doc && stage === "components" && !onVersion && !reviewingDeck && !reviewingUpdate,
   );
   // The component open in the Workbench, in place of the gallery.
   const benchId = showingComponents
@@ -658,7 +670,7 @@ export function EditorPlace({ params, client }: PlaceProps<typeof views, "main">
   });
 
   useWindowKeys((event) => {
-    if (playing) return;
+    if (playing || reviewingDeck || reviewingUpdate) return;
     const mod = event.metaKey || event.ctrlKey;
     // Keys and chords typed in a field are the text's, never the layers'.
     if (keyIsTheTarget(event.target, event.key)) return;
@@ -742,6 +754,7 @@ export function EditorPlace({ params, client }: PlaceProps<typeof views, "main">
     setEditing(undefined);
     setFinding(false);
     setComparing(false);
+    setHoldingDeck(false);
     setStage("board");
     setSelectedComponent(undefined);
     setLinkingLibrary(false);
@@ -901,13 +914,14 @@ export function EditorPlace({ params, client }: PlaceProps<typeof views, "main">
   // design panel back beside the Workbench, except in Try mode (where TryStrip owns the right).
   const galleryWide = showingComponents && !benchId && !galleryPanel;
   const benchTry = Boolean(benchId && workbenchMode === "try");
-  const endPanel = playing ? undefined : doc && versions.open ? (
-    <VersionsPanel view={versions} sheet={sheet} />
-  ) : doc && comments.on ? (
-    comments.panel
-  ) : galleryWide || benchTry ? undefined : !compact || designAsk !== undefined ? (
-    designPanel
-  ) : undefined;
+  const endPanel =
+    playing || deckOpen ? undefined : doc && versions.open ? (
+      <VersionsPanel view={versions} sheet={sheet} />
+    ) : doc && comments.on ? (
+      comments.panel
+    ) : galleryWide || benchTry ? undefined : !compact || designAsk !== undefined ? (
+      designPanel
+    ) : undefined;
   const panelAsk = versions.open
     ? `versions-${versionsAsk}`
     : !compact
@@ -1017,7 +1031,7 @@ export function EditorPlace({ params, client }: PlaceProps<typeof views, "main">
               }}
             />
           )}
-          {proposal && design.open && doc && !onVersion && !reviewingUpdate && (
+          {(proposal || holdingDeck) && design.open && doc && !onVersion && !reviewingUpdate && (
             <ProposalBar
               open={design.open}
               current={doc}
@@ -1028,6 +1042,9 @@ export function EditorPlace({ params, client }: PlaceProps<typeof views, "main">
               onCompare={setComparing}
               picked={option?.name}
               onPick={setPicked}
+              initialCard={params.card}
+              holdingDeck={holdingDeck}
+              onHoldChange={setHoldingDeck}
               onGoTo={(id) => {
                 setStage("board");
                 setSelectedComponent(undefined);
@@ -1037,7 +1054,7 @@ export function EditorPlace({ params, client }: PlaceProps<typeof views, "main">
               }}
             />
           )}
-          {comparing || reviewingUpdate ? null : onVersion ? (
+          {reviewingDeck || reviewingUpdate ? null : onVersion ? (
             versionDoc && versionPage ? (
               <Board
                 key={computerOn ? `${computerOn}:version` : "version"}
@@ -1189,7 +1206,7 @@ export function EditorPlace({ params, client }: PlaceProps<typeof views, "main">
             finger={finger}
             sheet={sheet}
             hasDoc={Boolean(doc)}
-            comparing={comparing || reviewingUpdate || showingComponents}
+            comparing={reviewingDeck || reviewingUpdate || showingComponents}
             playing={Boolean(playing)}
             onVersion={onVersion}
             narrow={stageWidth < NARROW_STAGE}

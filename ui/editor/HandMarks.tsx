@@ -1,6 +1,6 @@
 // The hand's marks on a frame: the chosen layer's handles, where a drag will land, and the
 // words of a text layer being typed in place. Boxes are in the screen's own pixels.
-import { type PointerEvent, useLayoutEffect, useRef, useState } from "react";
+import { type PointerEvent, useCallback, useLayoutEffect, useRef, useState } from "react";
 import { typeNewline } from "./newline.js";
 
 export type Box = {
@@ -12,38 +12,51 @@ export type Box = {
 export type Handle = "e" | "s" | "se";
 
 /** A layer's box inside its frame, in design pixels, kept current as the layout moves. */
-export function useLayerBox(frame: HTMLElement | null, layer: string | undefined): Box | undefined {
+export function useLayerBox(
+  frame: HTMLElement | null,
+  layer: string | undefined,
+  version?: unknown,
+  shared?: unknown,
+): Box | undefined {
   const [box, setBox] = useState<Box | undefined>();
-  useLayoutEffect(() => {
+  const measure = useCallback(() => {
     if (!frame || !layer) return setBox(undefined);
-    const measure = () => {
-      const target = frame.querySelector(`[data-layer="${CSS.escape(layer)}"]`);
-      const art = frame.querySelector<HTMLElement>(".screens-art");
-      if (!target || !art) return setBox(undefined);
-      const a = art.getBoundingClientRect();
-      const t = target.getBoundingClientRect();
-      const scale = a.width / art.offsetWidth || 1;
-      setBox((last) => {
-        const next = {
-          x: (t.x - a.x) / scale,
-          y: (t.y - a.y) / scale,
-          w: t.width / scale,
-          h: t.height / scale,
-        };
-        return last &&
-          last.x === next.x &&
-          last.y === next.y &&
-          last.w === next.w &&
-          last.h === next.h
-          ? last
-          : next;
-      });
-    };
-    measure();
+    const target = frame.querySelector(`[data-layer="${CSS.escape(layer)}"]`);
+    const art = frame.querySelector<HTMLElement>(".screens-art");
+    if (!target || !art) return setBox(undefined);
+    const a = art.getBoundingClientRect();
+    const t = target.getBoundingClientRect();
+    const scale = a.width / art.offsetWidth || 1;
+    setBox((last) => {
+      const next = {
+        x: (t.x - a.x) / scale,
+        y: (t.y - a.y) / scale,
+        w: t.width / scale,
+        h: t.height / scale,
+      };
+      return last &&
+        last.x === next.x &&
+        last.y === next.y &&
+        last.w === next.w &&
+        last.h === next.h
+        ? last
+        : next;
+    });
+  }, [frame, layer]);
+
+  useLayoutEffect(() => {
+    if (!frame || !layer) return;
     const observer = new ResizeObserver(measure);
     observer.observe(frame);
     return () => observer.disconnect();
-  });
+  }, [frame, layer, measure]);
+
+  useLayoutEffect(() => {
+    void version;
+    void shared;
+    measure();
+  }, [measure, version, shared]);
+
   return box;
 }
 

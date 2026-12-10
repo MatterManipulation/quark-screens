@@ -132,6 +132,62 @@ const PartWire = Schema.Struct({
   needs: Schema.Array(Schema.String),
 });
 export type PartWire = typeof PartWire.Type;
+
+/**
+ * One thing the person judges in a single waiting change: a screen or a component it changes,
+ * with the parts that come along, or `rest`: every part no other card needs, as one.
+ */
+const CardWire = Schema.Struct({
+  /** What an answer names: the card's own part ID (`screen:home`, `component:dock`), or `rest`. */
+  id: Schema.String,
+  kind: Schema.Literals(["screen", "component", "rest"]),
+  change: Schema.Literals(["added", "changed", "removed"]),
+  /** The agent's words; the part's name and the change's note where it gave none. */
+  title: Schema.String,
+  look: Schema.String,
+  /** A screen card's picture: the screen, and the state and mode it shows the change in. */
+  screen: optional(id),
+  state: optional(id),
+  mode: optional(id),
+  /** The layer the picture is fitted to, when the agent named one. */
+  layer: optional(Schema.String),
+  /** A component card's component. */
+  component: optional(id),
+  /** Names of the parts that come with this card: what it needs and no other card holds. */
+  brings: Schema.Array(Schema.String),
+  /** For `rest`: the parts it holds, by ID, drawn as rows. */
+  parts: Schema.Array(Schema.String),
+});
+export type CardWire = typeof CardWire.Type;
+
+/** The person's answer to one card; `words` go to the agent with whichever verdict, and Almost needs them. */
+const CardAnswer = Schema.Struct({
+  card: Schema.String.check(Schema.isMaxCodePoints(2000)),
+  verdict: Schema.Literals(["keep", "almost", "drop"]),
+  words: optional(Schema.String.check(Schema.isMinCodePoints(1), Schema.isMaxCodePoints(600))),
+});
+export type CardAnswer = typeof CardAnswer.Type;
+
+/** What to look for on one changed screen or component, in the agent's words. */
+const StoryLine = Schema.Struct({
+  screen: optional(id.annotate({ description: "The changed screen; or name component." })),
+  component: optional(id.annotate({ description: "The changed component, by ID." })),
+  state: optional(id.annotate({ description: "The state that shows the change." })),
+  mode: optional(id.annotate({ description: "The mode that shows it (light, dark)." })),
+  layer: optional(
+    Schema.String.check(Schema.isMinCodePoints(1), Schema.isMaxCodePoints(200)).annotate({
+      description: "The layer to fit the picture to, so a small change is seen.",
+    }),
+  ),
+  title: Schema.String.check(Schema.isMinCodePoints(1), Schema.isMaxCodePoints(60)).annotate({
+    description: "What changed, in the person's words.",
+  }),
+  look: Schema.String.check(Schema.isMinCodePoints(1), Schema.isMaxCodePoints(200)).annotate({
+    description: "What to look at to judge it, in one or two short sentences.",
+  }),
+});
+export type StoryLine = typeof StoryLine.Type;
+
 const partIds = Schema.Array(Schema.String.check(Schema.isMaxCodePoints(2000))).check(
   Schema.isMaxLength(4000),
 );
@@ -163,6 +219,8 @@ export const ProposalWire = Schema.Struct({
       boundary: optional(Schema.Array(Schema.String)),
       /** What it changes, part by part, for a partial Keep. */
       parts: optional(Schema.Array(PartWire)),
+      /** A single change as cards to judge one at a time; absent for named options. */
+      cards: optional(Schema.Array(CardWire)),
     }),
   ),
 });
@@ -302,6 +360,39 @@ export const Library = defineService("library", {
     ],
   },
   discard: { input: { file: id, proposal: id }, errors: [FileGone, ProposalGone, StoreFailed] },
+  /**
+   * The person's answers to a single waiting change, card by card, in one act: kept cards go
+   * into the file, dropped cards leave the change, the rest stays waiting, and the agent that
+   * offered it is told once what was answered, with each comment.
+   */
+  answer: {
+    input: {
+      file: id,
+      proposal: id,
+      base: rev,
+      proposalRev: rev,
+      answers: Schema.Array(CardAnswer).check(Schema.isMinLength(1), Schema.isMaxLength(400)),
+      /** Keep even where the person changed the same screens or tokens since. */
+      replace: optional(Schema.Boolean),
+    },
+    output: Schema.Struct({
+      rev,
+      /** The waiting change's own revision once the answer settled; absent when it is gone. */
+      waiting: optional(rev),
+      /** Whether the agent that offered the change was told; `why` when it was not. */
+      told: Schema.Literals(["sent", "failed"]),
+      why: optional(Schema.String),
+    }),
+    errors: [
+      FileGone,
+      ProposalGone,
+      ProposalChanged,
+      ProposalClashes,
+      FileChanged,
+      EditRejected,
+      StoreFailed,
+    ],
+  },
   /** A picture the person pinned, stored by its content; the window adds it to the file. */
   addAsset: {
     input: {
@@ -599,7 +690,9 @@ export const Design = defineService("design", {
   edit: {
     input: {
       file: fileRef,
-      ops: Schema.Array(Op).check(Schema.isMinLength(1), Schema.isMaxLength(400)),
+      ops: Schema.Array(Op).check(Schema.isMaxLength(400)).annotate({
+        description: "The ops, in order; may be empty when story alone describes your change.",
+      }),
       note: optional(note.annotate({ description: "What changed, in a few words." })),
       base: optional(
         rev.annotate({
@@ -618,6 +711,12 @@ export const Design = defineService("design", {
           description: "Layer, screen or token names this option leaves as they are; checked.",
         }),
       ),
+      story: optional(
+        Schema.Array(StoryLine).check(Schema.isMinLength(1), Schema.isMaxLength(40)).annotate({
+          description:
+            "Offer this as one waiting change the person judges card by card: per changed screen or component, what changed and what to look at. A later line for the same one replaces it.",
+        }),
+      ),
     },
     output: Schema.Json,
     errors: [FileGone, EditRejected, FileChanged, StoreFailed],
@@ -625,7 +724,7 @@ export const Design = defineService("design", {
     tool: {
       title: "Edit a design",
       description:
-        "Apply a checked batch of ops (screens, layers, states, links, tokens, pictures). All or nothing.",
+        "Apply a checked batch of ops (screens, layers, states, links, tokens, pictures). All or nothing. With story, it waits as one change the person judges card by card.",
       describes: true,
     },
   },

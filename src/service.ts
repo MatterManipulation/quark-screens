@@ -522,25 +522,25 @@ const Look = {
   component: optional(
     id.annotate({ description: "Look at this component alone; state all draws each variant." }),
   ),
-  state: optional(id.annotate({ description: "State ID, or all for every state." })),
+  state: optional(id.annotate({ description: "State ID, or all." })),
   mode: optional(id.annotate({ description: "Mode name, or all." })),
   width: optional(
     Schema.Union([
       Schema.Int.check(Schema.isBetween({ minimum: 120, maximum: 4000 })),
       id,
-    ]).annotate({ description: "Width in px, a breakpoint name, or all of the screen's widths." }),
+    ]).annotate({ description: "Width in px, a breakpoint name, or all." }),
   ),
   layer: optional(id.annotate({ description: "Crop to this layer." })),
+  detail: optional(Schema.Boolean.annotate({ description: "Up to 2×, for small text." })),
   against: optional(
     Schema.Boolean.annotate({
       description:
-        "Compare each case with its reference picture (refs by state/mode): a verdict that follows from each layer's facts (where it is found, how alike, its colour) and what no layer explains. cursor pages every fact.",
+        "Compare with pinned references (refs by state/mode): verdict, per-layer facts and unexplained diffs. cursor pages facts.",
     }),
   ),
   boxes: optional(
     Schema.Boolean.annotate({
-      description:
-        "With against: every layer's box over the reference, not only the boxes of what differs.",
+      description: "With against: draw every layer's box over the reference, not only differences.",
     }),
   ),
   tolerance: optional(

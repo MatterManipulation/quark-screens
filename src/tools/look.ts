@@ -1,4 +1,5 @@
 import { Call, type Handlers } from "@matter/sdk/backend";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import { tryAnswer } from "../answers-try.js";
 import { sniff } from "../assets.js";
@@ -8,6 +9,7 @@ import { factsPage, firstPage } from "../look-pages.js";
 import { withSample } from "../model/data.js";
 import { screenById } from "../model/edit.js";
 import { replay } from "../model/journeys.js";
+import type { PictureReport } from "../pictures.js";
 import {
   ComponentGone,
   type Design,
@@ -21,9 +23,53 @@ import { authorOf, type InputOf, json } from "./shared.js";
 
 type DesignIn<K extends keyof Handlers<typeof Design>> = InputOf<Handlers<typeof Design>, K>;
 
+/** Default look picture budget: 1× for whole screens and grids, up to 2× for a layer crop. */
+const lookMaxPixels = 1_600_000;
+const factCacheMs = 2 * 60_000;
+const factCacheMax = 12;
+
+type CachedReport = { readonly at: number; readonly report: PictureReport };
+
+function factKey(
+  entry: { readonly row?: { readonly id: string; readonly rev: number } },
+  proposal: { readonly id: string; readonly rev: number } | undefined,
+  args: Record<string, unknown>,
+): string | undefined {
+  if (!entry.row) return undefined;
+  return JSON.stringify([
+    entry.row.id,
+    entry.row.rev,
+    proposal?.id ?? null,
+    proposal?.rev ?? null,
+    args,
+  ]);
+}
+
 /** How an agent checks its work: a picture (look), the routes (try), a journey (replay). */
 export function designLook(core: Core) {
   const { db, pictures, resolve, optionView } = core;
+  const factsCache = new Map<string, CachedReport>();
+  const readFacts = (key: string | undefined, now: number): PictureReport | undefined => {
+    if (!key) return undefined;
+    const hit = factsCache.get(key);
+    if (!hit) return undefined;
+    if (now - hit.at > factCacheMs) {
+      factsCache.delete(key);
+      return undefined;
+    }
+    return hit.report;
+  };
+  const keepFacts = (key: string | undefined, report: PictureReport, now: number) => {
+    if (!key || !(report.cases ?? []).some((item) => item.diff)) return;
+    for (const [old, item] of factsCache) if (now - item.at > factCacheMs) factsCache.delete(old);
+    factsCache.delete(key);
+    factsCache.set(key, { at: now, report });
+    while (factsCache.size > factCacheMax) {
+      const oldest = factsCache.keys().next().value;
+      if (oldest === undefined) break;
+      factsCache.delete(oldest);
+    }
+  };
   return {
     look: Effect.fn(function* ({
       file,
@@ -32,6 +78,7 @@ export function designLook(core: Core) {
       boxes,
       tolerance,
       cursor,
+      detail,
       ...input
     }: DesignIn<"look">) {
       const entry = yield* resolve(file);
@@ -46,21 +93,52 @@ export function designLook(core: Core) {
       const pinned = Boolean(shown?.ref || Object.keys(shown?.refs ?? {}).length);
       if (cursor !== undefined && !input.against)
         return { facts: "cursor pages facts against a reference: add against: true." };
+      const budget = detail
+        ? {}
+        : { maxScale: input.layer !== undefined ? 2 : 1, maxPixels: lookMaxPixels };
+      const key = input.against
+        ? factKey(entry, seen.proposal, {
+            screen: input.screen,
+            component: input.component,
+            state: input.state,
+            mode: input.mode,
+            width: input.width,
+            layer: input.layer,
+            tolerance,
+            data,
+            option,
+          })
+        : undefined;
+      // A later page is words alone: serve cached comparison facts for the same rev and args.
+      if (cursor !== undefined && input.against) {
+        const now = yield* Clock.currentTimeMillis;
+        const cached = readFacts(key, now);
+        const report =
+          cached ??
+          (yield* pictures.draw({
+            file: plan.file,
+            cases: plan.cases,
+            ...(plan.layer && { layer: plan.layer }),
+            ...(tolerance !== undefined && { tolerance }),
+            ...budget,
+            assets: db.assetsDir,
+          })).report;
+        if (!cached) keepFacts(key, report, yield* Clock.currentTimeMillis);
+        const page = factsPage(report, cursor);
+        return page
+          ? { facts: page }
+          : { facts: "No case has a reference picture to measure against." };
+      }
       const drawn = yield* pictures.draw({
         file: plan.file,
         cases: plan.cases,
         ...(plan.layer && { layer: plan.layer }),
         ...(boxes && input.against && { boxes: true }),
         ...(tolerance !== undefined && { tolerance }),
+        ...budget,
         assets: db.assetsDir,
       });
-      // A later page is words alone: the picture and the verdicts came with the first.
-      if (cursor !== undefined && input.against) {
-        const page = factsPage(drawn.report, cursor);
-        return page
-          ? { facts: page }
-          : { facts: "No case has a reference picture to measure against." };
-      }
+      if (key) keepFacts(key, drawn.report, yield* Clock.currentTimeMillis);
       const mimeType = sniff(drawn.png)?.type === "image/webp" ? "image/webp" : "image/png";
       yield* Call.attach({ image: drawn.png, mimeType });
       const clean = !(drawn.report.cases ?? []).some((item) => item.problems?.length);

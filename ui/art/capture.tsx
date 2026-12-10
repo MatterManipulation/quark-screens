@@ -22,10 +22,24 @@ import { applyScrolls } from "./scroll.js";
 import { boundsOf, cancelZoom, zoomOf } from "./unzoom.js";
 
 const maxPixels = 4_000_000;
+const maxScale = 2;
 /** Motion stills are drawn at least this crisp, whatever scale the picture itself takes. */
 const motionStillScale = 2;
 const label = 28;
 const gap = 24;
+
+/** The drawing scale for a capture job: an explicit still scale, or fit to its budget. */
+export function captureScale(
+  fullW: number,
+  fullH: number,
+  job: Pick<PictureJob, "scale" | "maxScale" | "maxPixels">,
+): number {
+  if (job.scale !== undefined) return job.scale;
+  return Math.min(
+    job.maxScale ?? maxScale,
+    Math.sqrt((job.maxPixels ?? maxPixels) / (fullW * fullH)),
+  );
+}
 
 type Job = PictureJob & { readonly id: string };
 
@@ -105,8 +119,8 @@ async function draw(
   const cellH = Math.max(...cell.map((c) => c.height));
   const fullW = single ? cellW : columns * cellW + (columns - 1) * gap;
   const fullH = single ? cellH : rows * (cellH + label) + (rows - 1) * gap;
-  // A still asks for its own scale (1× or 2×); a look fits what it shows into the budget.
-  const scale = job.scale ?? Math.min(2, Math.sqrt(maxPixels / (fullW * fullH)));
+  // A still asks for its own scale (1× or 2×); a look fits what it shows into its budget.
+  const scale = captureScale(fullW, fullH, job);
   const canvas = document.createElement("canvas");
   canvas.width = Math.ceil(fullW * scale);
   canvas.height = Math.ceil(fullH * scale);

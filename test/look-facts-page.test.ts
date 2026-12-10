@@ -14,6 +14,7 @@ import { makePictures, type PictureJob } from "../src/pictures.js";
 import type { Core } from "../src/tools/core.js";
 import { designLook } from "../src/tools/look.js";
 import { captureScale } from "../ui/art/capture.js";
+import { compare, sheetLayout } from "../ui/art/compare.js";
 
 const doc = {
   format: 2,
@@ -305,8 +306,8 @@ describe("look picture scale budget", () => {
     return { jobs, lookWith, replayWith };
   }
 
-  const px = (w: number, h: number, job: PictureJob) => {
-    const s = captureScale(w, h, job);
+  const px = (w: number, h: number, job: PictureJob, cropped = false) => {
+    const s = captureScale(w, h, job, cropped);
     return [Math.ceil(w * s), Math.ceil(h * s)];
   };
 
@@ -317,30 +318,36 @@ describe("look picture scale budget", () => {
     await lookWith({ screen: "desk" });
     const whole = jobs.at(-1) as PictureJob;
     expect(whole.maxScale).toBe(1);
+    expect(whole.cropScale).toBeUndefined();
     expect(whole.maxPixels).toBe(1_600_000);
     expect(px(1440, 900, whole)).toEqual([1440, 900]);
     expect(px(390, 844, whole)).toEqual([390, 844]);
     expect(px(2904, 928, whole)).toEqual([2238, 716]);
     expect(px(1440, 2000, whole)).toEqual([1074, 1491]);
 
-    // Component grid without explicit `layer` uses the same 1× / 1.6M grid budget.
+    // Component grid without explicit `layer` uses the same 1× / 1.6M grid budget even when cropped to sheet.
     await lookWith({ component: "btn", state: "all" });
     const comp = jobs.at(-1) as PictureJob;
     expect(comp.maxScale).toBe(1);
+    expect(comp.cropScale).toBeUndefined();
     expect(comp.maxPixels).toBe(1_600_000);
+    expect(px(390, 844, comp, true)).toEqual([390, 844]);
 
-    // 2. Cropped to one `layer`: up to 2× inside 1.6M px.
+    // 2. Cropped to one `layer`: up to 2× when the layer matched, whole-screen 1× when it missed.
     await lookWith({ screen: "desk", layer: "root" });
     const crop = jobs.at(-1) as PictureJob;
-    expect(crop.maxScale).toBe(2);
+    expect(crop.maxScale).toBe(1);
+    expect(crop.cropScale).toBe(2);
     expect(crop.maxPixels).toBe(1_600_000);
-    expect(px(400, 60, crop)).toEqual([800, 120]);
-    expect(px(1200, 800, crop)).toEqual([1550, 1033]);
+    expect(px(400, 60, crop, true)).toEqual([800, 120]);
+    expect(px(1200, 800, crop, true)).toEqual([1550, 1033]);
+    expect(px(390, 844, crop, false)).toEqual([390, 844]);
 
     // 3. `detail: true`: restores the 2× / 4M fit.
     await lookWith({ screen: "desk", detail: true });
     const detailed = jobs.at(-1) as PictureJob;
     expect(detailed.maxScale).toBeUndefined();
+    expect(detailed.cropScale).toBeUndefined();
     expect(detailed.maxPixels).toBeUndefined();
     expect(px(1440, 900, detailed)).toEqual([2530, 1582]);
 
@@ -352,6 +359,192 @@ describe("look picture scale budget", () => {
     expect(replayed.maxScale).toBeUndefined();
     expect(replayed.maxPixels).toBeUndefined();
     expect(px(1440, 900, replayed)).toEqual([2530, 1582]);
+  });
+
+  test("missing layer crop tells the agent and strips the internal uncropped flag", async () => {
+    let casesOut: Record<string, unknown>[] = [];
+    const tools = designLook({
+      db: { assetsDir: "/tmp/none" },
+      pictures: {
+        draw: () =>
+          Effect.succeed({
+            png: new Uint8Array([137, 80, 78, 71]),
+            report: { cases: casesOut },
+          }),
+      },
+      resolve: () => Effect.succeed({ row: { id: "desk", rev: 1 } }),
+      optionView: () => Effect.succeed({ doc }),
+    } as unknown as Core);
+    const call = {
+      attach: () => Effect.void,
+      id: "call",
+      caller: { kind: "agent" },
+      agent: undefined,
+      ownAgent: undefined,
+    };
+    const run = (input: Record<string, unknown>) =>
+      Effect.runPromise(
+        Effect.provideService(
+          tools.look({ file: "desk", screen: "desk", ...input } as never) as Effect.Effect<
+            Record<string, unknown>,
+            unknown,
+            Call
+          >,
+          Call,
+          call as never,
+        ),
+      );
+
+    // Single case missed: names the layer and says the whole screen is shown.
+    casesOut = [{ screen: "desk", mode: "light", size: "390×844", uncropped: true }];
+    const one = await run({ layer: "menu" });
+    expect(one.layer).toBe("Layer menu isn't in this state. Showing the whole screen.");
+    expect((one.cases as Record<string, unknown>[])[0]?.uncropped).toBeUndefined();
+
+    // Multiple cases where only one state missed: names that state.
+    casesOut = [
+      { screen: "desk", mode: "light", size: "390×844", uncropped: true },
+      { screen: "desk", state: "open", mode: "light", size: "390×844" },
+    ];
+    const some = await run({ layer: "menu" });
+    expect(some.layer).toBe("Layer menu isn't in default. Showing the whole screen there.");
+
+    // Matched crop: no layer note.
+    casesOut = [{ screen: "desk", mode: "light", size: "390×844" }];
+    const hit = await run({ layer: "root" });
+    expect(hit.layer).toBeUndefined();
+  });
+
+  test("comparison sheet obeys the 1.6M budget by default and keeps identical facts with detail", async () => {
+    const sheetPx = (w: number, h: number, budget?: number) => {
+      const s = sheetLayout(w, h, budget);
+      return [Math.round(s.totalW * s.k), Math.round(s.totalH * s.k)];
+    };
+    // 1440×900 stacked comparison: 905×1767 (~1.6M px) by default, 1440×2810 with detail.
+    expect(sheetPx(1440, 900, 1_600_000)).toEqual([905, 1767]);
+    expect(sheetPx(1440, 900)).toEqual([1440, 2810]);
+    // 390×844 portrait 3-up comparison: 1487×1076 (~1.6M px) by default, 1600×1158 with detail.
+    expect(sheetPx(390, 844, 1_600_000)).toEqual([1487, 1076]);
+    expect(sheetPx(390, 844)).toEqual([1600, 1158]);
+
+    // End-to-end compare(): identical report with and without maxPixels, smaller canvas without detail.
+    const W = 120;
+    const H = 80;
+    const makePixels = (cardX: number) => {
+      const data = new Uint8ClampedArray(W * H * 4);
+      for (let y = 0; y < H; y++)
+        for (let x = 0; x < W; x++) {
+          const inCard = x >= cardX && x < cardX + 40 && y >= 10 && y < 40;
+          const rgb = inCard ? [60, 90, 180] : [245, 245, 248];
+          data.set([rgb[0] ?? 0, rgb[1] ?? 0, rgb[2] ?? 0, 255], (y * W + x) * 4);
+        }
+      return data;
+    };
+    const oursPixels = makePixels(10);
+    const refPixels = makePixels(14);
+    type FakeSource = { width: number; height: number; _pixels?: Uint8ClampedArray };
+    const prevDoc = globalThis.document;
+    const prevImageData = globalThis.ImageData;
+    const prevFetch = globalThis.fetch;
+    const prevBitmap = globalThis.createImageBitmap;
+    try {
+      class FakeImageData {
+        readonly data: Uint8ClampedArray;
+        readonly width: number;
+        readonly height: number;
+        constructor(a: Uint8ClampedArray | number, b: number, c?: number) {
+          if (typeof a === "number") {
+            this.width = a;
+            this.height = b;
+            this.data = new Uint8ClampedArray(a * b * 4);
+          } else {
+            this.data = a;
+            this.width = b;
+            this.height = c ?? a.length / (4 * b);
+          }
+        }
+      }
+      const makeCanvas = () => {
+        const canvas: FakeSource & { getContext: () => unknown } = {
+          width: 0,
+          height: 0,
+          getContext: () => ({
+            fillStyle: "",
+            strokeStyle: "",
+            lineWidth: 1,
+            globalAlpha: 1,
+            font: "",
+            textBaseline: "top",
+            fillRect() {},
+            strokeRect() {},
+            fillText() {},
+            beginPath() {},
+            rect() {},
+            clip() {},
+            moveTo() {},
+            lineTo() {},
+            stroke() {},
+            save() {},
+            restore() {},
+            scale() {},
+            measureText: (t: string) => ({ width: t.length * 6 }),
+            putImageData(img: { data: Uint8ClampedArray }) {
+              canvas._pixels = new Uint8ClampedArray(img.data);
+            },
+            drawImage(source: FakeSource) {
+              if (source._pixels) canvas._pixels = new Uint8ClampedArray(source._pixels);
+            },
+            getImageData: (_x: number, _y: number, w: number, h: number) =>
+              new FakeImageData(canvas._pixels ?? new Uint8ClampedArray(w * h * 4), w, h),
+          }),
+        };
+        return canvas;
+      };
+      Object.assign(globalThis, {
+        document: { createElement: () => makeCanvas() },
+        ImageData: FakeImageData,
+        fetch: async () => ({ ok: true, blob: async () => new Blob([new Uint8Array(8)]) }),
+        createImageBitmap: async () => ({
+          width: W,
+          height: H,
+          _pixels: refPixels,
+          close() {},
+        }),
+      });
+      const ours = { width: W, height: H, _pixels: oursPixels } as unknown as HTMLCanvasElement;
+      const refFile = {
+        ...doc,
+        assets: { ref1: { name: "ref.png", type: "image/png", w: W, h: H, bytes: 8 } },
+      } as unknown as DesignFile;
+      const baseJob = {
+        ours,
+        shown: ours,
+        assetsDir: "/tmp/none",
+        asset: "ref1",
+        file: refFile,
+        layers: [{ id: "card", x: 10, y: 10, w: 40, h: 30, kind: "shape" as const }],
+        tolerance: 1,
+      };
+      const withDetail = await compare(baseJob);
+      const budgeted = await compare({ ...baseJob, maxPixels: 20_000 });
+      expect(withDetail).toBeDefined();
+      expect(budgeted).toBeDefined();
+      expect(budgeted?.report).toEqual(withDetail?.report);
+      expect(budgeted?.report.verdict).toBe("differs");
+      expect((budgeted?.canvas.width ?? 0) * (budgeted?.canvas.height ?? 0)).toBeLessThanOrEqual(
+        21_000,
+      );
+      expect((budgeted?.canvas.width ?? 0) * (budgeted?.canvas.height ?? 0)).toBeLessThan(
+        (withDetail?.canvas.width ?? 0) * (withDetail?.canvas.height ?? 0),
+      );
+    } finally {
+      Object.assign(globalThis, {
+        document: prevDoc,
+        ImageData: prevImageData,
+        fetch: prevFetch,
+        createImageBitmap: prevBitmap,
+      });
+    }
   });
 });
 

@@ -32,13 +32,12 @@ const gap = 24;
 export function captureScale(
   fullW: number,
   fullH: number,
-  job: Pick<PictureJob, "scale" | "maxScale" | "maxPixels">,
+  job: Pick<PictureJob, "scale" | "maxScale" | "cropScale" | "maxPixels">,
+  cropped = false,
 ): number {
   if (job.scale !== undefined) return job.scale;
-  return Math.min(
-    job.maxScale ?? maxScale,
-    Math.sqrt((job.maxPixels ?? maxPixels) / (fullW * fullH)),
-  );
+  const cap = cropped ? (job.cropScale ?? job.maxScale ?? maxScale) : (job.maxScale ?? maxScale);
+  return Math.min(cap, Math.sqrt((job.maxPixels ?? maxPixels) / (fullW * fullH)));
 }
 
 type Job = PictureJob & { readonly id: string };
@@ -120,7 +119,9 @@ async function draw(
   const fullW = single ? cellW : columns * cellW + (columns - 1) * gap;
   const fullH = single ? cellH : rows * (cellH + label) + (rows - 1) * gap;
   // A still asks for its own scale (1× or 2×); a look fits what it shows into its budget.
-  const scale = captureScale(fullW, fullH, job);
+  // A crop that missed falls back to the whole-screen scale.
+  const cropped = Boolean(job.layer) && frames.every((frame) => frame.crop !== undefined);
+  const scale = captureScale(fullW, fullH, job, cropped);
   const canvas = document.createElement("canvas");
   canvas.width = Math.ceil(fullW * scale);
   canvas.height = Math.ceil(fullH * scale);
@@ -169,6 +170,7 @@ async function draw(
             },
           }),
           ...(job.boxes && { allBoxes: true }),
+          ...(job.maxPixels !== undefined && { maxPixels: job.maxPixels }),
         })
       : undefined;
     diffs.push(compared?.report);
@@ -225,6 +227,7 @@ async function draw(
           (family) => !/system-ui|sans-serif|serif|monospace|ui-monospace/.test(family),
         ),
         ...(frame.problems.length && { problems: frame.problems }),
+        ...(job.layer && !frame.crop && { uncropped: true as const }),
         ...(diffs[index] && { diff: diffs[index] }),
       })),
     },

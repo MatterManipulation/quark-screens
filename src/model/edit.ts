@@ -16,6 +16,7 @@ import { insertAt, namedLinks, touchIn } from "./edit-parts.js";
 import { applyRemoveScreenOp, applyScreenOp } from "./edit-screen.js";
 import { fieldAllowed, isFieldName, type NodeType } from "./fields.js";
 import { applyFixtureOp, applyPicks } from "./fixture-ops.js";
+import { keepUnseen, unfold } from "./folded.js";
 import { applyJourneyOp } from "./journey-ops.js";
 import { applyLibraryOp, type LinkSource } from "./libraries.js";
 import { effectiveComponents } from "./library-view.js";
@@ -159,7 +160,7 @@ function applyOp(
 
   switch (op.op) {
     case "screen":
-      return applyScreenOp(file, op, { needScreen, touch, notes, made, stateOnlyIds });
+      return applyScreenOp(file, op, { needScreen, touch, notes, made, stateOnlyIds, by: who.by });
     case "remove_screen":
       return applyRemoveScreenOp(file, op, { needScreen, notes });
     case "page": {
@@ -186,14 +187,19 @@ function applyOp(
     case "layer": {
       const screen = needScreen(op.screen);
       // Clear of every layer in Default and in each state, so no state finds two.
-      const node = withIds(op.node, stateIdsWithout(screen, op.node), {
+      const sent = withIds(op.node, stateIdsWithout(screen, op.node), {
         ids: made,
         screen: op.screen,
-      }) as Node;
+      });
       touch(op.screen, op.state);
+      const where = `screens/${op.screen}`;
       return replaceScreen(file, op.screen, (current) =>
         editTree(current, op.state, (tree) => {
-          if (findNode(tree, node.id)) {
+          // A folded layer sent back is kept as stored.
+          const node = unfold(sent, tree, where) as Node;
+          const stored = findNode(tree, node.id);
+          if (stored) {
+            if (who.by === "agent") keepUnseen(stored, node, where);
             if (node.id === tree.id) return node;
             return updateNode(tree, node.id, () => node);
           }

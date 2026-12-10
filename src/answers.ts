@@ -8,6 +8,7 @@ import { drawnTree, ownerOf } from "./model/components.js";
 import { picksFor } from "./model/data.js";
 import { allScreens, screenById } from "./model/edit.js";
 import { type FieldSpec, fields, fieldsFor, nodeTypes } from "./model/fields.js";
+import { foldedOf, foldsInRead } from "./model/folded.js";
 import { iconCount, searchIconGroups, searchIcons } from "./model/icons.js";
 import {
   effectiveComponents,
@@ -224,28 +225,13 @@ export function outline(
 
 type Shown = { readonly id: string; readonly children?: readonly Shown[] | number };
 
-/** A layer the read state hides, with layers inside: shown as itself and how many it holds. */
-type Folded = {
-  readonly id: string;
-  readonly type: string;
-  readonly hidden: true;
-  readonly layers: number;
-};
-
-const foldedNote = "Hidden layers show only their layer count; read with layer to open one.";
+const foldedNote =
+  "Hidden layers show only their layer count; read with layer to open one. Sent back as read, one is kept as it is.";
 
 /** The tree with each hidden layer that holds others folded; `found` says whether any was. */
 function foldHidden(node: Node): { readonly tree: Node; readonly found: boolean } {
+  if (foldsInRead(node)) return { tree: foldedOf(node) as unknown as Node, found: true };
   if (!node.children?.length) return { tree: node, found: false };
-  if (node.hidden === true) {
-    const folded: Folded = {
-      id: node.id,
-      type: node.type,
-      hidden: true,
-      layers: countNodes(node) - 1,
-    };
-    return { tree: folded as unknown as Node, found: true };
-  }
   const kids = node.children.map(foldHidden);
   if (!kids.some((kid) => kid.found)) return { tree: node, found: false };
   return { tree: { ...node, children: kids.map((kid) => kid.tree) }, found: true };
@@ -863,7 +849,10 @@ export function kitAnswer(topic?: string, query?: string) {
       );
       return Object.keys(common).length || Object.keys(byType).length
         ? { types: full.types, common, byType }
-        : full;
+        : {
+            types: full.types,
+            none: `No field matches "${query.trim()}"; query a field or type name, or leave query out for the whole guide.`,
+          };
     }
     case "ops": {
       if (!query?.trim()) return opsAnswer;

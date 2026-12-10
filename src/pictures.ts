@@ -90,7 +90,7 @@ const isWebp = (bytes: Uint8Array) =>
   Buffer.from(bytes.subarray(0, 4)).toString("latin1") === "RIFF" &&
   Buffer.from(bytes.subarray(8, 12)).toString("latin1") === "WEBP";
 const maxBytes = 5_800_000;
-const waitSeconds = 120;
+const waitSeconds = 35;
 
 export const makePictures = Effect.gen(function* () {
   const pending = yield* State.memory(Capture.pending, {});
@@ -109,7 +109,7 @@ export const makePictures = Effect.gen(function* () {
               orElse: () =>
                 Effect.fail(
                   new PictureFailed({
-                    reason: "Screens was busy drawing other pictures. Ask again.",
+                    reason: `it waited ${waitSeconds} seconds behind other pictures. Ask again.`,
                   }),
                 ),
             }),

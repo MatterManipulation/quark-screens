@@ -410,16 +410,16 @@ describe("picture lane timeouts", () => {
     );
   });
 
-  test("a draw that waits past 120 seconds fails as busy without breaking the lane", async () => {
+  test("a draw that waits past 35 seconds fails as busy without breaking the lane", async () => {
     await Effect.runPromise(
       Effect.scoped(
         Effect.gen(function* () {
           const pictures = yield* makePictures;
-          // Seven 18-second draws ahead of the eighth keep the lane busy past 120 seconds.
-          const ahead = yield* Effect.forEach(Array.from({ length: 7 }), () =>
+          // Two 18-second draws ahead of the third keep the lane busy past 35 seconds.
+          const ahead = yield* Effect.forEach(Array.from({ length: 2 }), () =>
             Effect.forkScoped(pictures.draw(sampleJob)),
           );
-          const eighth = yield* Effect.forkScoped(pictures.draw(sampleJob));
+          const third = yield* Effect.forkScoped(pictures.draw(sampleJob));
           yield* Effect.yieldNow;
 
           for (const fiber of ahead) {
@@ -431,11 +431,13 @@ describe("picture lane timeouts", () => {
             yield* Effect.yieldNow;
           }
 
-          // Eighth waited 7 × 18 = 126 s (> 120 s) and failed with the busy message.
-          const failed = yield* Effect.flip(Fiber.join(eighth));
+          // Third waited 2 × 18 = 36 s (> 35 s) and failed with the busy message.
+          const failed = yield* Effect.flip(Fiber.join(third));
           expect(failed._tag).toBe("SCREENS_PICTURE_FAILED");
-          expect(failed.reason).toContain("busy drawing other pictures");
-          expect(failed.reason).not.toContain("20 seconds");
+          expect(failed.reason).toBe("it waited 35 seconds behind other pictures. Ask again.");
+          expect(failed.message).toBe(
+            "Screens couldn't draw that picture: it waited 35 seconds behind other pictures. Ask again.",
+          );
 
           // The lane is still healthy for the next draw.
           const next = yield* Effect.forkScoped(pictures.draw(sampleJob));

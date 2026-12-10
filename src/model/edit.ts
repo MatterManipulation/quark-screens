@@ -186,17 +186,16 @@ function applyOp(
     }
     case "layer": {
       const screen = needScreen(op.screen);
-      // Clear of every layer in Default and in each state, so no state finds two.
-      const sent = withIds(op.node, stateIdsWithout(screen, op.node), {
-        ids: made,
-        screen: op.screen,
-      });
       touch(op.screen, op.state);
       const where = `screens/${op.screen}`;
       return replaceScreen(file, op.screen, (current) =>
         editTree(current, op.state, (tree) => {
-          // A folded layer sent back is kept as stored.
-          const node = unfold(sent, tree, where) as Node;
+          // A folded layer sent back is put back as stored before IDs are made for the rest;
+          // made IDs steer clear of every layer in Default and in each state.
+          const node = withIds(unfold(op.node, tree, where), stateIdsWithout(screen, op.node), {
+            ids: made,
+            screen: op.screen,
+          }) as Node;
           const stored = findNode(tree, node.id);
           if (stored) {
             if (who.by === "agent") keepUnseen(stored, node, where);

@@ -22,7 +22,7 @@ const root: Node = {
           type: "frame",
           hidden: true,
           children: [
-            { id: "menu-rename", type: "text", text: "Rename" },
+            { id: "rename", type: "text", text: "Rename" },
             { id: "menu-share", type: "text", text: "Share with Tomas" },
           ],
         },
@@ -128,5 +128,77 @@ describe("hidden contents the agent never saw", () => {
     ]);
     expect(problemOf(result)).toBeUndefined();
     if (result.ok) expect(findNode(screenOf(result.file).root, "menu-share")).toBeUndefined();
+  });
+});
+
+describe("read and edit agree on what is folded", () => {
+  test("a layer hidden only at a width reads whole there, so what it holds is seen", () => {
+    const bar = findNode(root, "bar") as Node;
+    const menu = findNode(root, "menu") as Node;
+    const wide: DesignFile = {
+      ...desk,
+      breakpoints: { desk: 1280 },
+      pages: [
+        {
+          id: "page-1",
+          name: "Page 1",
+          screens: [
+            {
+              ...screenOf(desk),
+              root: {
+                ...root,
+                children: [
+                  {
+                    ...bar,
+                    children: [
+                      bar.children?.[0] as Node,
+                      { ...menu, hidden: undefined, at: { desk: { hidden: true } } } as Node,
+                    ],
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      ],
+    };
+    const answer = readScreen(
+      wide,
+      1,
+      screenOf(wide),
+      undefined,
+      undefined,
+      undefined,
+      0,
+      false,
+      1280,
+    );
+    expect(answer.folded).toBeUndefined();
+    expect(findNode(answer.tree as Node, "menu-share")).toBeTruthy();
+  });
+
+  test("a hidden layer read with layer is the agent's to replace, even with nothing", () => {
+    const menu = readScreen(desk, 1, screenOf(desk), undefined, "menu").tree as unknown as Node;
+    expect(findNode(menu, "menu-share")).toBeTruthy();
+    const result = edit([
+      { op: "layer", screen: "desk", node: { id: "menu", type: "frame", hidden: true } },
+    ]);
+    expect(problemOf(result)).toBeUndefined();
+    if (result.ok) expect(findNode(screenOf(result.file).root, "menu-share")).toBeUndefined();
+  });
+
+  test("a new unnamed layer beside a folded one gets an ID clear of what the fold keeps", () => {
+    const bar = readBar();
+    const label = { type: "text", text: "Rename" };
+    const result = edit([
+      { op: "layer", screen: "desk", node: { ...bar, children: [...(bar.children ?? []), label] } },
+    ]);
+    expect(problemOf(result)).toBeUndefined();
+    if (!result.ok) return;
+    const after = screenOf(result.file).root;
+    expect(findNode(after, "menu")).toEqual(findNode(root, "menu"));
+    const made = (findNode(after, "bar") as Node).children?.at(-1);
+    expect(made).toMatchObject({ type: "text", text: "Rename" });
+    expect(made?.id).not.toBe("rename");
   });
 });

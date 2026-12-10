@@ -8,7 +8,7 @@ import { drawnTree, ownerOf } from "./model/components.js";
 import { picksFor } from "./model/data.js";
 import { allScreens, screenById } from "./model/edit.js";
 import { type FieldSpec, fields, fieldsFor, nodeTypes } from "./model/fields.js";
-import { foldedOf, foldsInRead } from "./model/folded.js";
+import { foldsIn, foldTree } from "./model/folded.js";
 import { iconCount, searchIconGroups, searchIcons } from "./model/icons.js";
 import {
   effectiveComponents,
@@ -241,15 +241,6 @@ type Shown = { readonly id: string; readonly children?: readonly Shown[] | numbe
 const foldedNote =
   "Hidden layers show only their layer count; read with layer to open one. Sent back as read, one is kept as it is.";
 
-/** The tree with each hidden layer that holds others folded; `found` says whether any was. */
-function foldHidden(node: Node): { readonly tree: Node; readonly found: boolean } {
-  if (foldsInRead(node)) return { tree: foldedOf(node) as unknown as Node, found: true };
-  if (!node.children?.length) return { tree: node, found: false };
-  const kids = node.children.map(foldHidden);
-  if (!kids.some((kid) => kid.found)) return { tree: node, found: false };
-  return { tree: { ...node, children: kids.map((kid) => kid.tree) }, found: true };
-}
-
 function trim(node: Node, depth: number | undefined): Shown {
   if (depth === undefined || !node.children) return node as Shown;
   if (depth <= 1) return { ...node, children: node.children.length };
@@ -327,8 +318,10 @@ export function readScreen(
       ? drawnTree(file, screen, state)
       : stateTree(screen, state);
   const tree = wide && !expand ? atWidth(stored, file, screen.w, width) : stored;
-  // A whole screen folds what its state hides (menus another state opens); a layer read opens.
-  const fold = layer === undefined && !expand ? foldHidden(tree) : undefined;
+  // A whole screen folds what its state's stored tree hides (menus another state opens), the
+  // layers an edit protects; a layer read opens. Hidden only at a width, a layer reads whole.
+  const fold =
+    layer === undefined && !expand ? foldTree(tree, foldsIn(stateTree(screen, state))) : undefined;
   const root = layer === undefined ? (fold?.tree ?? tree) : findNode(tree, layer);
   // In a state, the links that apply there (its own replace Default's); else every link.
   const own =

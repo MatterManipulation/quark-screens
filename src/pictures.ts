@@ -32,6 +32,9 @@ export type PictureJob = {
   readonly assets: string;
   /** A still's own scale; a look fits its cases to a pixel budget. */
   readonly scale?: number;
+  /** Fit budget when `scale` is unset (defaults: 2× max, 4M px). */
+  readonly maxScale?: number;
+  readonly maxPixels?: number;
   readonly format?: "png" | "webp";
 };
 
@@ -87,6 +90,7 @@ const isWebp = (bytes: Uint8Array) =>
   Buffer.from(bytes.subarray(0, 4)).toString("latin1") === "RIFF" &&
   Buffer.from(bytes.subarray(8, 12)).toString("latin1") === "WEBP";
 const maxBytes = 5_800_000;
+const waitSeconds = 35;
 
 export const makePictures = Effect.gen(function* () {
   const pending = yield* State.memory(Capture.pending, {});
@@ -97,24 +101,37 @@ export const makePictures = Effect.gen(function* () {
     Effect.gen(function* () {
       const id = randomUUID();
       const answer = yield* Deferred.make<Answer, PictureFailed>();
-      return yield* lane
-        .withPermit(
-          Effect.acquireUseRelease(
+      return yield* Effect.scoped(
+        Effect.gen(function* () {
+          yield* lane.takeScoped(1).pipe(
+            Effect.timeoutOrElse({
+              duration: `${waitSeconds} seconds`,
+              orElse: () =>
+                Effect.fail(
+                  new PictureFailed({
+                    reason: `it waited ${waitSeconds} seconds behind other pictures. Ask again.`,
+                  }),
+                ),
+            }),
+          );
+          return yield* Effect.acquireUseRelease(
             Effect.andThen(
               Ref.set(waiting, { id, answer }),
               pending.set({ job: jobText(id, job) }),
             ),
             () => Deferred.await(answer),
             () => Effect.andThen(Ref.set(waiting, undefined), pending.set({})),
-          ),
-        )
-        .pipe(
-          Effect.timeoutOrElse({
-            duration: `${seconds} seconds`,
-            orElse: () =>
-              Effect.fail(new PictureFailed({ reason: `it took longer than ${seconds} seconds.` })),
-          }),
-        );
+          ).pipe(
+            Effect.timeoutOrElse({
+              duration: `${seconds} seconds`,
+              orElse: () =>
+                Effect.fail(
+                  new PictureFailed({ reason: `it took longer than ${seconds} seconds.` }),
+                ),
+            }),
+          );
+        }),
+      );
     });
 
   return {

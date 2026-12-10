@@ -112,6 +112,24 @@ function checkRefs(
   }
 }
 
+/** The refusal for a trimmed read's count sent back as a layer's children. */
+export const countedChildren = (id: unknown, count: number): string =>
+  `children: ${count} is the count a trimmed read shows, not layers. Read ${String(id)} with layer and send its layers; leaving children out would empty it.`;
+
+/** The first layer in a sent tree whose children are a count, as a problem. */
+export function countedIn(sent: unknown, where: string): Problem | undefined {
+  if (!record(sent)) return undefined;
+  const at = typeof sent.id === "string" ? `${where}/${sent.id}` : where;
+  if (typeof sent.children === "number")
+    return { at, message: countedChildren(sent.id, sent.children) };
+  if (!Array.isArray(sent.children)) return undefined;
+  for (const child of sent.children) {
+    const found = countedIn(child, at);
+    if (found) return found;
+  }
+  return undefined;
+}
+
 export function checkNode(
   context: Context,
   value: unknown,
@@ -144,6 +162,10 @@ export function checkNode(
     if (key === "children") {
       if (nodeType !== "frame" && nodeType !== "instance") {
         report(context, at, `children: only a frame holds layers; wrap this ${type} in a frame.`);
+        continue;
+      }
+      if (typeof field === "number") {
+        report(context, at, countedChildren(id, field));
         continue;
       }
       if (!Array.isArray(field)) {

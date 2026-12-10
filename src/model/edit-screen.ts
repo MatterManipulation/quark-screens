@@ -1,8 +1,7 @@
 import { type MadeIds, withIds } from "./auto-ids.js";
 import { copiedLinks } from "./copy-links.js";
-import { fail, pageOf, replaceScreen, screenById } from "./edit.js";
+import { fail, pageOf, refuseCounts, replaceScreen, screenById } from "./edit.js";
 import { blankRoot, mergeRefs, nextPosition, notesAfterPins, rootWithId } from "./edit-parts.js";
-import { keepUnseen, unfold } from "./folded.js";
 import type { Op } from "./op-types.js";
 import { pruneDelta } from "./states.js";
 import type { DesignFile, Destination, Node, Screen } from "./types.js";
@@ -18,12 +17,11 @@ export interface ScreenOpEnv {
   readonly notes: string[];
   readonly made: MadeIds;
   readonly stateOnlyIds: (screen: Screen) => Set<string>;
-  /** Who sends the batch: an agent's root may not drop what it was shown folded. */
-  readonly by?: "person" | "agent";
 }
 
 export function applyScreenOp(file: DesignFile, op: ScreenOp, env: ScreenOpEnv): DesignFile {
   if (!idPattern.test(op.id)) fail("screen", "id: use letters, digits, - or _.");
+  refuseCounts(op.root, `screens/${op.id}`);
   const existing = screenById(file, op.id);
   if (!existing) {
     const pageId = op.page ?? file.pages[0]?.id;
@@ -33,10 +31,7 @@ export function applyScreenOp(file: DesignFile, op: ScreenOp, env: ScreenOpEnv):
     const source = op.from === undefined ? undefined : env.needScreen(op.from);
     const root =
       op.root !== undefined
-        ? (withIds(unfold(rootWithId(op.root), blankRoot(), `screens/${op.id}`), new Set(), {
-            ids: env.made,
-            screen: op.id,
-          }) as Node)
+        ? (withIds(rootWithId(op.root), new Set(), { ids: env.made, screen: op.id }) as Node)
         : (source?.root ?? blankRoot());
     const spot = nextPosition(page);
     const screen: Screen = {
@@ -100,13 +95,10 @@ export function applyScreenOp(file: DesignFile, op: ScreenOp, env: ScreenOpEnv):
     let states = screen.states;
     if (op.root !== undefined) {
       // Clear of layers only a state added, which keep their place in that state.
-      const where = `screens/${op.id}`;
-      // A folded layer sent back is put back as stored before IDs are made for the rest.
-      root = withIds(unfold(rootWithId(op.root), screen.root, where), env.stateOnlyIds(screen), {
+      root = withIds(rootWithId(op.root), env.stateOnlyIds(screen), {
         ids: env.made,
         screen: op.id,
       }) as Node;
-      if (env.by === "agent") keepUnseen(screen.root, root, where);
       // Untouched layers keep their IDs; state changes for removed layers are dropped.
       states = screen.states?.map((state) => ({
         ...state,

@@ -16,11 +16,11 @@ import { insertAt, namedLinks, touchIn } from "./edit-parts.js";
 import { applyRemoveScreenOp, applyScreenOp } from "./edit-screen.js";
 import { fieldAllowed, isFieldName, type NodeType } from "./fields.js";
 import { applyFixtureOp, applyPicks } from "./fixture-ops.js";
-import { keepUnseen, unfold } from "./folded.js";
 import { applyJourneyOp } from "./journey-ops.js";
 import { applyLibraryOp, type LinkSource } from "./libraries.js";
 import { effectiveComponents } from "./library-view.js";
 import { applyMotionOp } from "./motions.js";
+import { countedIn } from "./node-check.js";
 import type { Op } from "./op-types.js";
 import { applyReplace } from "./replace.js";
 import { keepRuns } from "./runs.js";
@@ -63,6 +63,12 @@ class StepError extends Error {
 export const fail = (at: string, message: string): never => {
   throw new StepError(at, message);
 };
+
+/** Refuses a sent layer holding a trimmed read's count for children, before any tree walks it. */
+export function refuseCounts(sent: unknown, where: string): void {
+  const counted = countedIn(sent, where);
+  if (counted) fail(counted.at, counted.message);
+}
 
 export function allScreens(file: DesignFile): readonly Screen[] {
   return file.pages.flatMap((page) => page.screens);
@@ -160,7 +166,7 @@ function applyOp(
 
   switch (op.op) {
     case "screen":
-      return applyScreenOp(file, op, { needScreen, touch, notes, made, stateOnlyIds, by: who.by });
+      return applyScreenOp(file, op, { needScreen, touch, notes, made, stateOnlyIds });
     case "remove_screen":
       return applyRemoveScreenOp(file, op, { needScreen, notes });
     case "page": {
@@ -186,19 +192,16 @@ function applyOp(
     }
     case "layer": {
       const screen = needScreen(op.screen);
+      refuseCounts(op.node, `screens/${op.screen}`);
+      // Clear of every layer in Default and in each state, so no state finds two.
+      const node = withIds(op.node, stateIdsWithout(screen, op.node), {
+        ids: made,
+        screen: op.screen,
+      }) as Node;
       touch(op.screen, op.state);
-      const where = `screens/${op.screen}`;
       return replaceScreen(file, op.screen, (current) =>
         editTree(current, op.state, (tree) => {
-          // A folded layer sent back is put back as stored before IDs are made for the rest;
-          // made IDs steer clear of every layer in Default and in each state.
-          const node = withIds(unfold(op.node, tree, where), stateIdsWithout(screen, op.node), {
-            ids: made,
-            screen: op.screen,
-          }) as Node;
-          const stored = findNode(tree, node.id);
-          if (stored) {
-            if (who.by === "agent") keepUnseen(stored, node, where);
+          if (findNode(tree, node.id)) {
             if (node.id === tree.id) return node;
             return updateNode(tree, node.id, () => node);
           }

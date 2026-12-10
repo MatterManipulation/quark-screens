@@ -8,7 +8,6 @@ import { drawnTree, ownerOf } from "./model/components.js";
 import { picksFor } from "./model/data.js";
 import { allScreens, screenById } from "./model/edit.js";
 import { type FieldSpec, fields, fieldsFor, nodeTypes } from "./model/fields.js";
-import { foldsIn, foldTree } from "./model/folded.js";
 import { iconCount, searchIconGroups, searchIcons } from "./model/icons.js";
 import {
   effectiveComponents,
@@ -45,7 +44,7 @@ type OutlineScreen = {
   readonly id: string;
   readonly name: string;
   readonly size: string;
-  /** Every layer in its stored tree, hidden ones too (a read folds those). */
+  /** Every layer in its stored tree, hidden ones too (a read trims those). */
   readonly layers: number;
   readonly states?: readonly string[];
   readonly links?: number;
@@ -239,12 +238,33 @@ export function outline(
 type Shown = { readonly id: string; readonly children?: readonly Shown[] | number };
 
 const foldedNote =
-  "Hidden layers show only their layer count; read with layer to open one. Sent back as read, one is kept as it is.";
+  "Hidden layers show a count for children; read one with layer to open it. An edit that replaces its parent must send it whole.";
 
-function trim(node: Node, depth: number | undefined): Shown {
-  if (depth === undefined || !node.children) return node as Shown;
-  if (depth <= 1) return { ...node, children: node.children.length };
-  return { ...node, children: node.children.map((child) => trim(child, depth - 1)) };
+/**
+ * The layer as read shows it: a layer below `depth` levels, or (with `fold`) one hidden in the
+ * tree shown that holds others, has a count for its children. `folded` says if any was hidden.
+ */
+function trim(
+  node: Node,
+  depth: number | undefined,
+  fold: boolean,
+): { readonly shown: Shown; readonly folded: boolean } {
+  let folded = false;
+  const walk = (item: Node, left: number | undefined, top: boolean): Shown => {
+    const kids = item.children;
+    if (!kids) return item as Shown;
+    if (fold && !top && item.hidden === true && kids.length) {
+      folded = true;
+      return { ...item, children: kids.length };
+    }
+    if (left !== undefined && left <= 1) return { ...item, children: kids.length };
+    const next = kids.map((child) => walk(child, left === undefined ? undefined : left - 1, false));
+    return next.some((child, index) => child !== kids[index])
+      ? { ...item, children: next }
+      : (item as Shown);
+  };
+  const shown = walk(node, depth, true);
+  return { shown, folded };
 }
 
 function shownIds(node: Shown, into = new Set<string>()): Set<string> {
@@ -280,7 +300,7 @@ export type ReadAnswer = {
   /** The width the tree is drawn at, when not the screen's own. */
   readonly width?: number;
   readonly tree: Shown | null;
-  /** Said once when hidden layers were folded. */
+  /** Said once when hidden layers were trimmed to a count. */
   readonly folded?: string;
   readonly states?: readonly {
     readonly id: string;
@@ -318,11 +338,7 @@ export function readScreen(
       ? drawnTree(file, screen, state)
       : stateTree(screen, state);
   const tree = wide && !expand ? atWidth(stored, file, screen.w, width) : stored;
-  // A whole screen folds what its state's stored tree hides (menus another state opens), the
-  // layers an edit protects; a layer read opens. Hidden only at a width, a layer reads whole.
-  const fold =
-    layer === undefined && !expand ? foldTree(tree, foldsIn(stateTree(screen, state))) : undefined;
-  const root = layer === undefined ? (fold?.tree ?? tree) : findNode(tree, layer);
+  const root = layer === undefined ? tree : findNode(tree, layer);
   // In a state, the links that apply there (its own replace Default's); else every link.
   const own =
     state && state !== "default"
@@ -338,6 +354,9 @@ export function readScreen(
       .map(linkText);
   };
   const whole = layer === undefined;
+  // A whole screen trims what the tree shown hides (menus another state or width opens); a
+  // layer read or an expanded one opens.
+  const trimmed = root ? trim(root, depth, whole && !expand) : undefined;
   const head = {
     rev,
     screen: {
@@ -353,7 +372,7 @@ export function readScreen(
     ...(state && state !== "default" && { state }),
     ...(underOf(screen, state) && { under: underOf(screen, state) }),
     ...(wide && { width }),
-    ...(fold?.found && { folded: foldedNote }),
+    ...(trimmed?.folded && { folded: foldedNote }),
     ...(Object.keys(picksFor(screen, state)).length > 0 && { data: picksFor(screen, state) }),
     ...(screen.states?.length && {
       states: screen.states.map((item) => ({
@@ -364,8 +383,8 @@ export function readScreen(
       })),
     }),
   };
-  if (!root) return { ...head, tree: null, links: linksOf(null, whole) };
-  const shown = trim(root, depth);
+  if (!root || !trimmed) return { ...head, tree: null, links: linksOf(null, whole) };
+  const { shown } = trimmed;
   const full = { ...head, tree: shown, links: linksOf(shown, whole) };
   if (cursor === 0 && sizeOf(full) <= answerBudget) return full;
   const kids = Array.isArray(shown.children) ? shown.children : [];

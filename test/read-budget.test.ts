@@ -1,6 +1,8 @@
 import { describe, expect, test } from "vitest";
 import { answerBudget, outline, readMotion, readScreen } from "../src/answers.js";
 import { findAnswer } from "../src/answers-find.js";
+import { applyOps } from "../src/model/edit.js";
+import type { Op } from "../src/model/op-types.js";
 import { findNode } from "../src/model/states.js";
 import type { DesignFile, Link, Node, Screen } from "../src/model/types.js";
 
@@ -147,7 +149,19 @@ describe("read answers stay inside the byte budget", () => {
   });
 });
 
-describe("read folds the layers a state hides", () => {
+/** A layer in a read's tree, where a trimmed layer's children are a count. */
+const shownNode = (tree: unknown, id: string): Node | undefined => {
+  const node = tree as Node & { children?: unknown };
+  if (node.id === id) return node;
+  if (!Array.isArray(node.children)) return undefined;
+  for (const child of node.children) {
+    const found = shownNode(child, id);
+    if (found) return found;
+  }
+  return undefined;
+};
+
+describe("read trims the layers a state hides", () => {
   const menu: Screen = {
     id: "desk",
     name: "Desk",
@@ -191,18 +205,19 @@ describe("read folds the layers a state hides", () => {
     links: [{ from: { screen: "desk", layer: "menu-share" }, to: "back" }],
   } as unknown as DesignFile;
 
-  test("a hidden frame reads as its id, type and layer count, and says how to open it", () => {
+  test("a hidden frame reads as itself with a count for children, and says how to open it", () => {
     const answer = readScreen(desk, 3, menu);
     expect(layerIds(answer.tree)).toEqual(["root", "title", "menu", "note"]);
-    expect(findNode(answer.tree as Node, "menu")).toEqual({
+    expect(shownNode(answer.tree as Node, "menu")).toEqual({
       id: "menu",
       type: "frame",
       hidden: true,
-      layers: 3,
+      pad: 8,
+      children: 2,
     });
     // A hidden layer with nothing inside reads whole.
-    expect(findNode(answer.tree as Node, "note")).toMatchObject({ text: "Booked" });
-    expect(answer.folded).toMatch(/layer/);
+    expect(shownNode(answer.tree as Node, "note")).toMatchObject({ text: "Booked" });
+    expect(answer.folded).toMatch(/children.*layer.*send it whole/);
     // Links from inside it still come with the screen.
     expect(answer.links).toEqual([{ layer: "menu-share", to: "back" }]);
   });
@@ -214,6 +229,61 @@ describe("read folds the layers a state hides", () => {
     const shown = readScreen(desk, 3, menu, "open");
     expect(layerIds(shown.tree)).toContain("menu-share");
     expect(shown.folded).toBeUndefined();
+  });
+
+  test("decided on the tree shown: hidden only at a width, it is trimmed at that width alone", () => {
+    const at = (fields: Record<string, unknown>, hidden: boolean): DesignFile => {
+      const root = menu.root;
+      const children = root.children?.map((child) =>
+        child.id === "menu" ? ({ ...child, hidden, at: { desk: fields } } as Node) : child,
+      );
+      const screen = { ...menu, root: { ...root, children } };
+      return {
+        ...desk,
+        breakpoints: { desk: 1280 },
+        pages: [{ id: "main", name: "Main", screens: [screen] }],
+      } as DesignFile;
+    };
+    const read = (doc: DesignFile, width?: number) =>
+      readScreen(
+        doc,
+        3,
+        doc.pages[0]?.screens[0] as Screen,
+        undefined,
+        undefined,
+        undefined,
+        0,
+        false,
+        width,
+      );
+    const deskOnly = at({ hidden: true }, false);
+    expect(shownNode(read(deskOnly).tree as Node, "menu-share")).toBeTruthy();
+    expect(shownNode(read(deskOnly, 1280).tree as Node, "menu")).toMatchObject({ children: 2 });
+    const shownAtDesk = at({ hidden: null }, true);
+    expect(shownNode(read(shownAtDesk).tree as Node, "menu")).toMatchObject({ children: 2 });
+    expect(shownNode(read(shownAtDesk, 1280).tree as Node, "menu-share")).toBeTruthy();
+  });
+
+  test("a depth read is unchanged", () => {
+    const answer = readScreen(desk, 3, menu, undefined, undefined, 1);
+    expect(answer.tree).toMatchObject({ id: "root", children: 3 });
+    expect(answer.folded).toBeUndefined();
+  });
+
+  test("a count sent back is refused, saying how to send the layers instead", () => {
+    const trimmed = shownNode(readScreen(desk, 3, menu).tree, "menu");
+    const shallow = readScreen(desk, 3, menu, undefined, "menu", 1).tree;
+    for (const node of [trimmed, shallow]) {
+      const result = applyOps(desk, [{ op: "layer", screen: "desk", node }] as Op[], {
+        by: "agent",
+        now: 1,
+      });
+      expect(result.ok).toBe(false);
+      if (!result.ok)
+        expect(result.problems[0]?.message).toBe(
+          "children: 2 is the count a trimmed read shows, not layers. Read menu with layer and send its layers; leaving children out would empty it.",
+        );
+    }
   });
 
   test("outline says how many layers each screen has, hidden ones too", () => {

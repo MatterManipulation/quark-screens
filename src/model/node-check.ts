@@ -114,17 +114,26 @@ function checkRefs(
 
 /** The refusal for a trimmed read's count sent back as a layer's children. */
 export const countedChildren = (id: unknown, count: number): string =>
-  `children: ${count} is the count a trimmed read shows, not layers. Read ${String(id)} with layer and send its layers; leaving children out would empty it.`;
+  `children: ${count} is the count a trimmed read shows, not layers. Read ${typeof id === "string" ? id : "that layer"} with layer and send its layers; leaving children out would empty it.`;
 
-/** The first layer in a sent tree whose children are a count, as a problem. */
+/**
+ * The first place anywhere in what an op sent (a layer, a root, a state's or a variant's delta,
+ * the fields of a set) where children are a count, as a problem.
+ */
 export function countedIn(sent: unknown, where: string): Problem | undefined {
+  if (Array.isArray(sent)) {
+    for (const item of sent) {
+      const found = countedIn(item, where);
+      if (found) return found;
+    }
+    return undefined;
+  }
   if (!record(sent)) return undefined;
   const at = typeof sent.id === "string" ? `${where}/${sent.id}` : where;
   if (typeof sent.children === "number")
     return { at, message: countedChildren(sent.id, sent.children) };
-  if (!Array.isArray(sent.children)) return undefined;
-  for (const child of sent.children) {
-    const found = countedIn(child, at);
+  for (const inner of Object.values(sent)) {
+    const found = countedIn(inner, at);
     if (found) return found;
   }
   return undefined;

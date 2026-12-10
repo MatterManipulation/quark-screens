@@ -70,4 +70,33 @@ describe("a count sent back for children", () => {
     const ops = [{ op: "component", id: "card", root: { ...root, children: [trimmed] } }];
     expect(refusal(fileWith(), ops)).toBe(words);
   });
+
+  test("in a component variant's delta", () => {
+    const ops = [
+      {
+        op: "component",
+        id: "card",
+        root: { id: "root", type: "frame", children: [{ id: "label", type: "text", text: "Hi" }] },
+        props: {
+          state: {
+            kind: "variant",
+            options: ["rest", "open"],
+            default: "rest",
+            deltas: { open: { add: [{ parent: "root", node: trimmed }] } },
+          },
+        },
+      },
+    ];
+    expect(refusal(fileWith(), ops)).toBe(words);
+  });
+
+  test("in the fields of a set, where no layer is named", () => {
+    const ops = [{ op: "set", screen: start.id, layers: ["menu"], fields: { children: 2 } }];
+    expect(refusal(fileWith(), ops)).toBe(words.replace("Read menu", "Read that layer"));
+  });
+
+  test("a data row may have a field named children", () => {
+    const ops = [{ op: "data", id: "people", samples: { some: [{ name: "Ana", children: 2 }] } }];
+    expect(refusal(fileWith(), ops) ?? "").not.toContain("trimmed read");
+  });
 });

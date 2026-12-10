@@ -4,7 +4,7 @@
 import { withIds } from "./auto-ids.js";
 import { propsProblem } from "./component-check.js";
 import { drawnTree, expandTree, innerId, ownerOf, usedComponents } from "./components.js";
-import { allScreens, fail, refuseCounts, replaceScreen, screenById, setFields } from "./edit.js";
+import { allScreens, fail, replaceScreen, screenById, setFields } from "./edit.js";
 import { rootWithId } from "./edit-parts.js";
 import { componentProvenance, effectiveComponents } from "./library-view.js";
 import { diffNode, findNode, stateTree, updateNode } from "./states.js";
@@ -73,7 +73,6 @@ function putComponent(
   const existing = file.components?.[op.id];
   if (!existing && op.root === undefined)
     fail("component", "root: give the component's root frame.");
-  refuseCounts(op.root, `components/${op.id}`);
   const root =
     op.root === undefined
       ? (existing?.root as Node)

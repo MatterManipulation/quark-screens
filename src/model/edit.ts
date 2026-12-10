@@ -64,10 +64,26 @@ export const fail = (at: string, message: string): never => {
   throw new StepError(at, message);
 };
 
-/** Refuses a sent layer holding a trimmed read's count for children, before any tree walks it. */
-export function refuseCounts(sent: unknown, where: string): void {
-  const counted = countedIn(sent, where);
-  if (counted) fail(counted.at, counted.message);
+/** The ops that carry layers: a layer, a root, a delta, or fields a layer takes. */
+const layerOps: ReadonlySet<string> = new Set(["screen", "layer", "set", "state", "component"]);
+
+/**
+ * Refuses an op that carries a trimmed read's count for children anywhere in what it sent,
+ * before any tree walks it. One rule for every op that carries layers; data rows and the
+ * like, whose own fields may be named anything, are left alone.
+ */
+function refuseCounts(op: Op): void {
+  const kind: string = op.op;
+  if (!layerOps.has(kind)) return;
+  const sent = op as unknown as Readonly<Record<string, unknown>>;
+  const home = kind === "component" ? "components" : "screens";
+  const owner = kind === "screen" || kind === "component" ? sent.id : sent.screen;
+  const where = typeof owner === "string" ? `${home}/${owner}` : home;
+  for (const [key, value] of Object.entries(sent)) {
+    if (key === "op") continue;
+    const counted = countedIn(value, where);
+    if (counted) fail(counted.at, counted.message);
+  }
 }
 
 export function allScreens(file: DesignFile): readonly Screen[] {
@@ -164,6 +180,7 @@ function applyOp(
     screenById(file, id) ??
     fail(`screens/${id}`, `screen: ${id} isn't in the file. Read outline for screen IDs.`);
 
+  refuseCounts(op);
   switch (op.op) {
     case "screen":
       return applyScreenOp(file, op, { needScreen, touch, notes, made, stateOnlyIds });
@@ -192,7 +209,6 @@ function applyOp(
     }
     case "layer": {
       const screen = needScreen(op.screen);
-      refuseCounts(op.node, `screens/${op.screen}`);
       // Clear of every layer in Default and in each state, so no state finds two.
       const node = withIds(op.node, stateIdsWithout(screen, op.node), {
         ids: made,

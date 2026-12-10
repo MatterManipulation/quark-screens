@@ -1,6 +1,6 @@
 import { type MadeIds, withIds } from "./auto-ids.js";
 import { copiedLinks } from "./copy-links.js";
-import { fail, pageOf, refuseCounts, replaceScreen, screenById } from "./edit.js";
+import { fail, pageOf, replaceScreen, screenById } from "./edit.js";
 import { blankRoot, mergeRefs, nextPosition, notesAfterPins, rootWithId } from "./edit-parts.js";
 import type { Op } from "./op-types.js";
 import { pruneDelta } from "./states.js";
@@ -21,7 +21,6 @@ export interface ScreenOpEnv {
 
 export function applyScreenOp(file: DesignFile, op: ScreenOp, env: ScreenOpEnv): DesignFile {
   if (!idPattern.test(op.id)) fail("screen", "id: use letters, digits, - or _.");
-  refuseCounts(op.root, `screens/${op.id}`);
   const existing = screenById(file, op.id);
   if (!existing) {
     const pageId = op.page ?? file.pages[0]?.id;

@@ -321,6 +321,15 @@ describe("direct apply by default; proposals on option, boundary or conflict", (
               total: beforeTotal + 1,
             });
             expect(afterOut.tokens).toBe(beforeTotal + 1);
+
+            // A mode-only tokens op still answers { total } even with zero added/changed/removed.
+            const modeOnly = answer(
+              yield* quark.agent.call(Design.edit, {
+                file,
+                ops: [{ op: "tokens", modes: ["light", "dark", "contrast"] }],
+              }),
+            );
+            expect(modeOnly.tokens).toEqual({ total: beforeTotal + 1 });
           }),
         ),
       ),

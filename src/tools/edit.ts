@@ -333,14 +333,16 @@ function makeEditLocked(core: Core) {
       yield* attach(entry.row.id, first.screen, first.state);
     else yield* attach(entry.row.id);
     const counted = changes(before.doc, result.file);
-    const tokens = counted.tokens
-      ? {
-          ...(counted.tokenDiff.added && { added: counted.tokenDiff.added }),
-          ...(counted.tokenDiff.changed && { changed: counted.tokenDiff.changed }),
-          ...(counted.tokenDiff.removed && { removed: counted.tokenDiff.removed }),
-          total: Object.keys(effectiveTokens(finalDoc).set).length,
-        }
-      : undefined;
+    const hasTokensOp = (prepared.ops as Op[]).some((op) => op.op === "tokens");
+    const tokens =
+      counted.tokens || hasTokensOp
+        ? {
+            ...(counted.tokenDiff.added && { added: counted.tokenDiff.added }),
+            ...(counted.tokenDiff.changed && { changed: counted.tokenDiff.changed }),
+            ...(counted.tokenDiff.removed && { removed: counted.tokenDiff.removed }),
+            total: Object.keys(effectiveTokens(finalDoc).set).length,
+          }
+        : undefined;
     // Missing words are never refused: the answer names what has none yet.
     const wordless =
       propose && told && options.length === 1 && options[0]?.name === ""

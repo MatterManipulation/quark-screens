@@ -466,6 +466,19 @@ describe("safe inline vector layer", () => {
     expect("vector" in fieldsFiltered.byType).toBe(true);
     expect("svg" in (fieldsFiltered.byType.vector ?? {})).toBe(true);
     expect("frame" in fieldsFiltered.byType).toBe(false);
+    // A type's name brings that type's fields and the common ones once; notes come unasked only.
+    const textFields = kitAnswer("fields", "text") as {
+      common: Record<string, string>;
+      byType: Record<string, Record<string, string>>;
+      notes?: readonly string[];
+    };
+    expect(Object.keys(textFields.byType)).toEqual(["text"]);
+    expect(Object.keys(textFields.common)).toEqual(
+      Object.keys((kitAnswer("fields") as { common: object }).common),
+    );
+    expect(textFields.notes).toBeUndefined();
+    expect((kitAnswer("fields", "radius") as { notes?: unknown }).notes).toBeUndefined();
+    expect((kitAnswer("fields") as { notes?: unknown }).notes).toBeTruthy();
   });
 
   it("catalogs project assets with layer uses, reference pins, and SVG/GIF kind labels", () => {

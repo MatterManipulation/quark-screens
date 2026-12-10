@@ -105,9 +105,10 @@ export function designRead(core: Core) {
       );
     }),
     kit: ({ topic, query }: DesignIn<"kit">) => Effect.succeed(kitAnswer(topic, query) as never),
-    tokens: Effect.fn(function* ({ file, query, cursor }: DesignIn<"tokens">) {
+    tokens: Effect.fn(function* ({ file, query, cursor, unchanged }: DesignIn<"tokens">) {
       const entry = yield* resolve(file);
-      return json(tokensAnswer(agentView(entry, authorOf((yield* Call).agent)).doc, query, cursor));
+      const { doc } = agentView(entry, authorOf((yield* Call).agent));
+      return json(tokensAnswer(doc, query, cursor, unchanged));
     }),
   };
 }

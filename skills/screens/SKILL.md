@@ -11,10 +11,10 @@ A design file holds pages of screens. Each screen is a tree of layers (`frame`, 
 
 1. `matter_screens_list`, or `matter_screens_create` (`title`, `start`: `neutral` | `editorial` | `botanical` | `technical` | `glass` | `minimal` | `matter` | `android` | `empty`). Starts with one blank `screen-1`.
 2. `matter_screens_kit` with no topic first; then fetch only the topic you need (`ops`, `fields`, `components`, `motions`, `parts`, `icons`, `fonts`, `starters`), using `query` to filter.
-3. `matter_screens_outline`, then `matter_screens_read` for one screen or subtree before editing.
+3. `matter_screens_outline` (`layers` per screen), then `matter_screens_read` one screen or subtree before editing.
 4. `matter_screens_edit`: one checked batch per change (whole screens or subtrees at once; all or nothing).
 5. `matter_screens_look` before calling anything done: check `state: "all"` and `mode: "all"` (`detail: true` or `layer` for small text), plus `against: true` when references are pinned (`boxes: true` shows offsets; `cursor` pages facts; `refNotes` marks moving areas). Fix measured and visual issues.
-6. `matter_screens_try` to check reachability, checks, contrast, touch targets and unlinked controls.
+6. `matter_screens_try` for routes, checks and findings; `kind` lists one kind of finding.
 7. `matter_screens_replay` to list or run recorded journeys.
 8. `matter_screens_feedback` for the person's notes (`picture` attaches a crop; use `resolve` after a direct edit, or `reply` with `fix: true` when you have a waiting proposal).
 9. `matter_screens_export` for a PNG/WebP still, a `.screens` file or a code packet from an accepted Version.
@@ -31,5 +31,5 @@ A design file holds pages of screens. Each screen is a tree of layers (`frame`, 
 - Repeated parts belong in components (`kit components`); responsive screens use `breakpoints` + `widths` + `set` with `at` (`look` with `width: "all"`).
 - A shared design system is another file linked as a library: `op link_library` pins one of its saved Versions; its components and motions draw as `<kit>.<id>` and its tokens join the file's (a local token of the same name overrides). `outline` lists `libraries` with `latestRev`; link again with a newer `version` to update, `op unlink_library` to copy what is used in and drop it.
 - Live motion (`kit motions`): `op motion` adds a sandboxed WebGL2/Canvas module (`export default mount(canvas, initial, kit)`); a `canvas` layer plays it by `motion` ID with `params`. It plays live where people look (a hovered or selected screen, Components, Try it, Compare), shows a still elsewhere, and `look` captures that still and reports compile, init and frame errors as problems.
-- Bulk changes: `outline` with `find`, then `op replace`. Version rollback: `outline` with `versions: true`, then `op restore` first in a batch.
+- Bulk changes: `outline` with `find`, then `op replace`. Rollback: `outline` with `versions: true`, then `op restore` first in a batch.
 - Edits apply directly (Undo while open, Versions always); pass `base` to merge (conflicting edits wait as a proposal), or `boundary` to stage the edit as a proposal. To offer one change for the person to judge, pass `story`: a line per changed screen or component with a short `title` and what to `look` at in one short sentence under 100 characters (`state`, `mode`, `layer` frame the picture). They answer card by card (Keep, Almost with a comment, Not this) and you are told, with every comment they write; Almost cards stay in your change to revise. Pass `option` for two or three directions to pick from. Explain changes in plain words and never show raw IDs.

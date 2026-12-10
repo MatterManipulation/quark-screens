@@ -146,3 +146,78 @@ describe("read answers stay inside the byte budget", () => {
     expect(Object.keys(answer).slice(0, 4)).toEqual(["find", "kind", "uses", "where"]);
   });
 });
+
+describe("read folds the layers a state hides", () => {
+  const menu: Screen = {
+    id: "desk",
+    name: "Desk",
+    w: 390,
+    h: 844,
+    x: 0,
+    y: 0,
+    root: {
+      id: "root",
+      type: "frame",
+      children: [
+        { id: "title", type: "text", text: "Mira's desk" },
+        {
+          id: "menu",
+          type: "frame",
+          hidden: true,
+          pad: 8,
+          children: [
+            { id: "menu-rename", type: "text", text: "Rename" },
+            {
+              id: "menu-more",
+              type: "frame",
+              children: [{ id: "menu-share", type: "text", text: "Share with Tomas" }],
+            },
+          ],
+        },
+        { id: "note", type: "text", text: "Booked", hidden: true },
+      ],
+    },
+    states: [
+      {
+        id: "open",
+        name: "Menu open",
+        delta: { edit: [{ id: "menu", delta: { set: { hidden: null } } }] },
+      },
+    ],
+  };
+  const desk = {
+    ...file,
+    pages: [{ id: "main", name: "Main", screens: [menu] }],
+    links: [{ from: { screen: "desk", layer: "menu-share" }, to: "back" }],
+  } as unknown as DesignFile;
+
+  test("a hidden frame reads as its id, type and layer count, and says how to open it", () => {
+    const answer = readScreen(desk, 3, menu);
+    expect(layerIds(answer.tree)).toEqual(["root", "title", "menu", "note"]);
+    expect(findNode(answer.tree as Node, "menu")).toEqual({
+      id: "menu",
+      type: "frame",
+      hidden: true,
+      layers: 3,
+    });
+    // A hidden layer with nothing inside reads whole.
+    expect(findNode(answer.tree as Node, "note")).toMatchObject({ text: "Booked" });
+    expect(answer.folded).toMatch(/layer/);
+    // Links from inside it still come with the screen.
+    expect(answer.links).toEqual([{ layer: "menu-share", to: "back" }]);
+  });
+
+  test("read with its layer, or in the state that shows it, it opens as before", () => {
+    const opened = readScreen(desk, 3, menu, undefined, "menu");
+    expect(layerIds(opened.tree)).toEqual(["menu", "menu-rename", "menu-more", "menu-share"]);
+    expect(opened.folded).toBeUndefined();
+    const shown = readScreen(desk, 3, menu, "open");
+    expect(layerIds(shown.tree)).toContain("menu-share");
+    expect(shown.folded).toBeUndefined();
+  });
+
+  test("outline says how many layers each screen has, hidden ones too", () => {
+    const answer = outline(desk, 3);
+    expect(answer.pages[0]?.screens[0]).toMatchObject({ id: "desk", layers: 7 });
+  });
+});

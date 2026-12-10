@@ -6,6 +6,8 @@ import { describe, expect, test } from "vitest";
 import { Design } from "../src/service.js";
 
 const folder = join(import.meta.dirname, "..");
+/** An agent's call answers in text. */
+const parsed = <T>(value: unknown) => (typeof value === "string" ? JSON.parse(value) : value) as T;
 
 type Member = { readonly input?: { readonly fields?: Record<string, unknown> } };
 
@@ -54,6 +56,43 @@ describe("tool inputs", () => {
             expect(entry).not.toHaveProperty("id");
             const outline = yield* quark.call(Design.outline, { file: String(entry?.file) });
             expect(outline).toBeTruthy();
+          }),
+        ),
+      ),
+    60_000,
+  );
+
+  test(
+    "while the agent's change waits, list counts the screens its outline shows",
+    () =>
+      Effect.runPromise(
+        Effect.scoped(
+          Effect.gen(function* () {
+            const quark = yield* runQuark({ folder });
+            const made = (yield* quark.call(Design.create, { title: "Studio desk" })) as {
+              file: string;
+            };
+            // A named option waits for the person.
+            yield* quark.agent.call(Design.edit, {
+              file: made.file,
+              ops: [{ op: "screen", id: "booked", name: "Booked", w: 390, h: 844 }],
+              option: "A · Booked",
+            });
+            type Listed = { files: readonly { file: string; screens: number; proposal?: true }[] };
+            const listed = parsed<Listed>(yield* quark.agent.call(Design.list, {}));
+            const outlined = parsed<{ pages?: readonly { screens: readonly unknown[] }[] }>(
+              yield* quark.agent.call(Design.outline, { file: made.file }),
+            );
+            expect(outlined).toMatchObject({ proposal: expect.any(String) });
+            const shown = (outlined.pages ?? []).flatMap((page) => page.screens).length;
+            expect(shown).toBe(2);
+            expect(listed.files.find((item) => item.file === made.file)).toMatchObject({
+              screens: shown,
+              proposal: true,
+            });
+            // The person's own list still counts what they have.
+            const theirs = parsed<Listed>(yield* quark.call(Design.list, {}));
+            expect(theirs.files.find((item) => item.file === made.file)?.screens).toBe(1);
           }),
         ),
       ),

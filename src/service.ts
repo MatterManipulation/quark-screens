@@ -603,6 +603,9 @@ export const Design = defineService("design", {
           description: "List the saved Versions instead, newest first; restore op brings one back.",
         }),
       ),
+      components: optional(
+        Schema.Boolean.annotate({ description: "Every component, linked ones too, not pages." }),
+      ),
       cursor,
     },
     output: Schema.Json,

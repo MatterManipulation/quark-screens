@@ -7,7 +7,8 @@ import { join } from "node:path";
 import Database from "better-sqlite3";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { afterEach, describe, expect, test } from "vitest";
-import { outline, tokensAnswer } from "../src/answers.js";
+import { componentsList, outline, tokensAnswer } from "../src/answers.js";
+import { findAnswer } from "../src/answers-find.js";
 import { collectBundle } from "../src/archive/collect.js";
 import { packBundle } from "../src/archive/pack.js";
 import { unpackArchive } from "../src/archive/unpack.js";
@@ -244,6 +245,31 @@ describe("components: <kit>.<id> beside the file's own", () => {
     expect(String(css)).toMatch(/color-brand/);
     const home = packet.files.find((file) => file.path.endsWith("screens/Home.css"))?.data;
     expect(String(home)).toMatch(/color-brand/);
+  });
+
+  test("outline lists the linked components the file places, and the rest on asking", () => {
+    // Home places studio.button, which draws studio.chip; nothing places studio.badge.
+    const doc = linkedApp();
+    const head = outline(doc, 3) as { components?: object; unlisted?: string };
+    expect(Object.keys(head.components ?? {}).sort()).toEqual(["studio.button", "studio.chip"]);
+    expect(head.unlisted).toMatch(/^1 more .*components: true/);
+    const all = componentsList(doc, 3) as { components?: object; pages?: unknown };
+    expect(Object.keys(all.components ?? {}).sort()).toEqual([
+      "studio.badge",
+      "studio.button",
+      "studio.chip",
+    ]);
+    expect(all.pages).toBeUndefined();
+  });
+
+  test("find says when an ID is no component, screen, token or picture here", () => {
+    const doc = linkedApp();
+    expect(findAnswer(doc, "window-pill").hint).toBe(
+      "No component, screen, token or picture window-pill here, and no words match it.",
+    );
+    expect(findAnswer(doc, "chip").hint).toMatch(/linked: studio\.chip/);
+    expect(findAnswer(doc, "settings").hint).toMatch(/^settings is a screen/);
+    expect(findAnswer(doc, "{color.nope}").hint).toMatch(/^No token \{color\.nope\} here/);
   });
 
   test("a file can't draw a kit component it doesn't link, nor name a kit with a dot", () => {

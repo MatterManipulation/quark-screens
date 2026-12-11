@@ -192,3 +192,31 @@ export function findUses(file: DesignFile, query: Query, scope: Scope = {}): rea
       componentUses(file, id, component, query, uses);
   return uses;
 }
+
+/** The components a screen or a state places, the file's own, and every one those place. */
+export function placedComponents(file: DesignFile): ReadonlySet<string> {
+  const placed = new Set<string>(Object.keys(file.components ?? {}));
+  const components = effectiveComponents(file) ?? {};
+  const waiting = [...placed];
+  const visit = (node: Node) => {
+    if (node.type === "instance" && typeof node.of === "string" && !placed.has(node.of)) {
+      placed.add(node.of);
+      waiting.push(node.of);
+    }
+    for (const child of node.children ?? []) visit(child);
+  };
+  for (const screen of file.pages.flatMap((page) => page.screens)) {
+    visit(screen.root);
+    for (const state of screen.states ?? []) visit(stateTree(screen, state.id));
+  }
+  for (let id = waiting.pop(); id !== undefined; id = waiting.pop()) {
+    const component = Object.hasOwn(components, id) ? components[id] : undefined;
+    if (!component) continue;
+    visit(component.root);
+    for (const prop of Object.values(component.props ?? {}))
+      if (prop.kind === "variant")
+        for (const delta of Object.values(prop.deltas ?? {}))
+          visit(applyDelta(component.root, delta));
+  }
+  return placed;
+}

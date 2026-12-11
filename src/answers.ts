@@ -32,6 +32,7 @@ import type {
 } from "./model/types.js";
 import { limits } from "./model/types.js";
 import { underOf } from "./model/under.js";
+import { placedComponents } from "./model/uses.js";
 import { atWidth, shownAt } from "./model/widths.js";
 
 export const pageSize = 60;
@@ -149,6 +150,16 @@ export function outline(
   /** The newest saved Version of each file, for its links' `latestRev`. */
   latest: ReadonlyMap<string, number> = new Map(),
 ) {
+  // The file's own components, and a linked library's only where this file places them.
+  const all = effectiveComponents(file) ?? {};
+  const placed = placedComponents(file);
+  const listed = Object.entries(all).filter(([id]) => placed.has(id));
+  const signs = Object.entries(componentsOutline(Object.fromEntries(listed)).components ?? {});
+  const unlisted = Object.keys(all).length - listed.length;
+  const unlistedNote =
+    unlisted > 0
+      ? `${unlisted} more linked components, none placed here; outline with components: true lists every one.`
+      : undefined;
   const links = file.links ?? [];
   const count = (screen: string) => links.filter((link) => link.from.screen === screen).length;
   const libraries = librariesOutline(file, latest);
@@ -170,8 +181,6 @@ export function outline(
       start: file.start.state ? `${file.start.screen}:${file.start.state}` : file.start.screen,
     }),
   };
-  // Linked components follow the file's own, as `<kit>.<id>`.
-  const signs = Object.entries(componentsOutline(effectiveComponents(file)).components ?? {});
   const pages = file.pages.filter(
     (item) =>
       page === undefined ||
@@ -204,7 +213,8 @@ export function outline(
   // Components follow the screens on the same cursor, one signature each.
   const items: readonly (OutlineRow | readonly [string, string])[] = [...rows, ...signs];
   const frame = pages.map((item) => ({ id: item.id, name: item.name, screens: [] }));
-  const room = answerBudget - sizeOf({ ...head, pages: frame, components: {} }) - pageNote;
+  const room =
+    answerBudget - sizeOf({ ...head, pages: frame, components: {}, unlistedNote }) - pageNote;
   const { taken: both, next } = fitting(items, cursor, room, (item) =>
     Array.isArray(item) ? sizeOf(item) : sizeOf((item as OutlineRow).screen),
   );
@@ -214,6 +224,7 @@ export function outline(
   return {
     ...head,
     ...(components.length && { components: Object.fromEntries(components) }),
+    ...(unlistedNote && { unlisted: unlistedNote }),
     pages: pages
       .filter(
         (item) =>
@@ -230,6 +241,20 @@ export function outline(
       }),
     ...(next !== undefined && {
       more: `More ${next < rows.length ? "screens" : "components"} follow; outline again with cursor ${next}.`,
+      cursor: next,
+    }),
+  };
+}
+
+/** Every component, linked ones too, one signature each, paged by `cursor`. */
+export function componentsList(file: DesignFile, rev: number, cursor = 0) {
+  const signs = Object.entries(componentsOutline(effectiveComponents(file)).components ?? {});
+  const { taken, next } = fitting(signs, cursor, answerBudget - pageNote, sizeOf);
+  return {
+    rev,
+    components: Object.fromEntries(taken),
+    ...(next !== undefined && {
+      more: `More components follow; outline again with components: true and cursor ${next}.`,
       cursor: next,
     }),
   };

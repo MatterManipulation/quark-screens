@@ -1,6 +1,13 @@
 import { Call, type Handlers } from "@matter/sdk/backend";
 import * as Effect from "effect/Effect";
-import { kitAnswer, outline, readMotion, readScreen, tokensAnswer } from "../answers.js";
+import {
+  componentsList,
+  kitAnswer,
+  outline,
+  readMotion,
+  readScreen,
+  tokensAnswer,
+} from "../answers.js";
 import { readComponent } from "../answers-components.js";
 import { findAnswer } from "../answers-find.js";
 import { briefAnswer } from "../model/brief.js";
@@ -29,7 +36,14 @@ const VERSIONS_PAGE = 30;
 export function designRead(core: Core) {
   const { db, resolve, agentView, optionView } = core;
   return {
-    outline: Effect.fn(function* ({ file, page, find, versions, cursor }: DesignIn<"outline">) {
+    outline: Effect.fn(function* ({
+      file,
+      page,
+      find,
+      versions,
+      components,
+      cursor,
+    }: DesignIn<"outline">) {
       const entry = yield* resolve(file);
       if (versions) {
         const from = cursor ?? 0;
@@ -46,6 +60,7 @@ export function designRead(core: Core) {
       }
       const view = agentView(entry, authorOf((yield* Call).agent));
       if (find) return json(findAnswer(view.doc, find, cursor));
+      if (components) return json(componentsList(view.doc, entry.row.rev, cursor));
       const names = optionNames(view.proposal);
       const merged = view.proposal
         ? mergeDocs(view.proposal.baseDoc, view.doc, entry.doc)

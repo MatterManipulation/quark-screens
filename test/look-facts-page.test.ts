@@ -66,7 +66,7 @@ function core(): Core {
   return {
     db: { assetsDir: "/tmp/none" },
     pictures: { draw: () => Effect.succeed({ png: "AAAA", report }) },
-    resolve: () => Effect.succeed({}),
+    resolve: () => Effect.succeed({ row: { id: "desk", rev: 1 } }),
     optionView: () => Effect.succeed({ doc }),
   } as unknown as Core;
 }
@@ -277,6 +277,7 @@ describe("look's drawn boxes without a reference", () => {
         ),
       );
     const first = await run({});
+    expect(first.rev).toBe(1);
     expect(jobs[0]?.drawn).toBe(true);
     const page = first.boxes as { list: string[]; more?: string; cursor?: number };
     expect(page.list[0]).toBe("row-0 0,0 390×20");

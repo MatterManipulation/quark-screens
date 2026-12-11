@@ -173,7 +173,9 @@ export function designLook(core: Core) {
           : undefined;
       const first = firstPage(drawn.report);
       const report = first.page;
+      // The revision drawn, as read says it: a file saved between two looks shows in the answer.
       const answer = {
+        rev: entry.row.rev,
         ...report,
         cases: lookCases(report, plan.component),
         ...(layerNote && { layer: layerNote }),

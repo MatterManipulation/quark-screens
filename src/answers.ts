@@ -969,7 +969,19 @@ export function kitAnswer(topic?: string, query?: string) {
           brands: iconBrands,
         };
       }
-      return { icons: searchIcons(query, 30), brands: iconBrands };
+      const icons = searchIcons(query, 30);
+      const words = query.trim().split(/\s+/);
+      if (icons.length || words.length < 2) return { icons, brands: iconBrands };
+      // Several names in one query: each word on its own, keyed by the word that found them.
+      const each = searchIconGroups(words.join(","), 8);
+      return {
+        icons: each.groups,
+        note: "Nothing matched every word; each word alone.",
+        ...(each.omitted.length > 0 && {
+          omitted: `Only the first 16 words ran; skipped: ${each.omitted.join(", ")}`,
+        }),
+        brands: iconBrands,
+      };
     }
     case "fonts":
       return {

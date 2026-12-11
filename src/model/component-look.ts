@@ -28,6 +28,11 @@ export const sheetLayer = "sheet";
 /** The ID a layer inside the component has in the sheet. */
 export const sheetInner = (layer: string) => innerId(instanceId, layer);
 
+/** A sheet layer's ID as the component names it, as `layer` takes it; undefined for the
+ * sheet's own layers. */
+export const sheetOuter = (id: string): string | undefined =>
+  id.startsWith(`${instanceId}/`) ? id.slice(instanceId.length + 1) : undefined;
+
 export type ComponentSheet = {
   readonly screen: Screen;
   /** The state ID for a state ID, an option's name or "default". */

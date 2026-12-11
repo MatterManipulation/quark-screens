@@ -353,6 +353,47 @@ describe("linking and unlinking through edit ops", () => {
     expect(tokenValue(effectiveTokens(linked.file), "color.brand", "dark")).toBe("#6688ff");
   });
 
+  test("find of a token's bare name says it is a token and how to find its uses", () => {
+    expect(findAnswer(studioKit(), "color.brand").hint).toBe(
+      "color.brand is a token; find {color.brand} for its uses.",
+    );
+    expect(findAnswer(studioKit(), "color.brandy").hint).toMatch(/^No component, screen, token/);
+  });
+
+  test("a library whose first mode is dark brings dark too, though no token names it", () => {
+    const kit = studioKit();
+    const darkFirst = studioSnapshot({
+      ...kit,
+      tokens: {
+        modes: ["dark", "light"],
+        set: {
+          ...kit.tokens.set,
+          "color.brand": { type: "color", value: "#6688ff", modes: { light: "#3355ff" } },
+        },
+      },
+    });
+    const lightOnly = valid({
+      ...appFile(),
+      tokens: {
+        modes: ["light"],
+        set: {
+          "color.text": { type: "color", value: "#111111" },
+          "color.ground": { type: "color", value: "#ffffff" },
+        },
+      },
+    });
+    const linked = applyOps(
+      lightOnly,
+      [{ op: "link_library", id: "studio", from: "Studio kit" } as Op],
+      { libraries: new Map([[0, darkFirst]]) },
+    );
+    if (!linked.ok) throw new Error(JSON.stringify(linked.problems));
+    expect(linked.file.tokens.modes).toEqual(["light", "dark"]);
+    expect(linked.notes[0]).toMatch(/Added its mode dark\.$/);
+    expect(tokenValue(effectiveTokens(linked.file), "color.brand", "dark")).toBe("#6688ff");
+    expect(tokenValue(effectiveTokens(linked.file), "color.brand", "light")).toBe("#3355ff");
+  });
+
   test("unlink keep none refuses while anything uses the library, and unlinks once nothing does", () => {
     const refused = applyOps(linkedApp(), [
       { op: "unlink_library", id: "studio", keep: "none" } as Op,

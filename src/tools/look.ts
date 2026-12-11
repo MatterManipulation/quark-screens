@@ -5,7 +5,7 @@ import { answerBudget, pageNote, sizeOf } from "../answer-budget.js";
 import { tryAnswer } from "../answers-try.js";
 import { sniff } from "../assets.js";
 import { journeyIn, journeyList, replayAnswer } from "../journeys.js";
-import { lookCases, lookPlan, maxCases } from "../look.js";
+import { componentBoxes, lookCases, lookPlan, maxCases } from "../look.js";
 import { boxesPage, factsPage, firstPage } from "../look-pages.js";
 import { withSample } from "../model/data.js";
 import { screenById } from "../model/edit.js";
@@ -107,6 +107,7 @@ export function designLook(core: Core) {
       const pinned = Boolean(shown?.ref || Object.keys(shown?.refs ?? {}).length);
       // Without a reference, boxes lists each layer's drawn box: a page of words like facts.
       const listing = boxes === true && !input.against;
+      const listed = (report: PictureReport) => (plan.component ? componentBoxes(report) : report);
       if (cursor !== undefined && !input.against && !listing)
         return json({ facts: "cursor pages facts against a reference: add against: true." });
       const budget = detail
@@ -147,10 +148,13 @@ export function designLook(core: Core) {
             assets: db.assetsDir,
           })).report;
         if (!cached) keepFacts(key, report, yield* Clock.currentTimeMillis);
-        if (listing) return json({ boxes: boxesPage(report, cursor) });
+        const rev = entry.row.rev;
+        if (listing) return json({ rev, boxes: boxesPage(listed(report), cursor) });
         const page = factsPage(report, cursor);
         return json(
-          page ? { facts: page } : { facts: "No case has a reference picture to measure against." },
+          page
+            ? { rev, facts: page }
+            : { rev, facts: "No case has a reference picture to measure against." },
         );
       }
       const drawn = yield* pictures.draw({
@@ -208,7 +212,7 @@ export function designLook(core: Core) {
       };
       if (!listing) return json(answer);
       const room = answerBudget - sizeOf(answer) - pageNote;
-      return json({ ...answer, boxes: boxesPage(drawn.report, 0, room) });
+      return json({ ...answer, boxes: boxesPage(listed(drawn.report), 0, room) });
     }),
     try: Effect.fn(function* ({ file, from, cursor, option, kind }: DesignIn<"try">) {
       const entry = yield* resolve(file);

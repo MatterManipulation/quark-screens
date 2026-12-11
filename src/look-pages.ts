@@ -146,7 +146,12 @@ function factLines(report: Report, most: number): { lines: string[]; shown: numb
 export function firstPage<R extends Report>(
   report: R,
 ): { readonly page: R; readonly cursor: number; readonly left: number } {
-  const cut = cutFor(report);
+  // Box lines are paged on their own: they take none of this page's room.
+  const lean = {
+    ...report,
+    cases: (report.cases ?? []).map(({ boxes: _boxes, ...rest }) => rest),
+  };
+  const cut = cutFor(lean);
   const { shown } = factLines(report, cut.most);
   const saying = (report.cases ?? []).reduce(
     (n, item) => n + (item.diff ? offWords(item.diff).length + item.diff.leftovers.length : 0),

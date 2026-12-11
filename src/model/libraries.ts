@@ -60,6 +60,8 @@ const listed = (items: readonly string[]) =>
 export type LibrarySnapshot = {
   readonly library: LinkedLibrary;
   readonly assets: Readonly<Record<string, Asset>>;
+  /** The source's modes as it declares them: its first holds its tokens' plain values. */
+  readonly modes?: readonly string[];
 };
 
 export type LibraryMeta = {
@@ -116,15 +118,20 @@ export function snapshotLibrary(source: DesignFile, meta: LibraryMeta, kit: stri
     ...(Object.keys(ownMotions).length && { motions: ownMotions }),
     ...(Object.keys(assets).length && { assets: Object.keys(assets) }),
   };
-  return { library, assets };
+  return { library, assets, modes: source.tokens.modes };
 }
 
-/** The modes a library's tokens give values for, in their order. */
-export const libraryModes = (library: LinkedLibrary): readonly string[] => [
-  ...new Set(
-    Object.values(library.tokens ?? {}).flatMap((token) => Object.keys(token.modes ?? {})),
-  ),
-];
+/** The modes a library's tokens tell apart: the ones it `declared` (its first holds the plain
+ * values, so no token names it) and any a token gives a value for; none when no token does. */
+export function libraryModes(
+  library: LinkedLibrary,
+  declared: readonly string[] = [],
+): readonly string[] {
+  const named = Object.values(library.tokens ?? {}).flatMap((token) =>
+    Object.keys(token.modes ?? {}),
+  );
+  return named.length ? [...new Set([...declared, ...named])] : [];
+}
 
 /**
  * The file with `library` linked as `kit`, or its link moved to this snapshot, and the
@@ -136,6 +143,7 @@ export function applyLibraryLink(
   kit: string,
   library: LinkedLibrary,
   assets: Readonly<Record<string, Asset>>,
+  declared?: readonly string[],
 ): LibraryResult {
   if (!kitIdPattern.test(kit))
     return refused("id: name the library with lowercase letters, digits or -, like matter.");
@@ -146,7 +154,7 @@ export function applyLibraryLink(
   for (const [id, asset] of Object.entries(assets))
     if (!Object.hasOwn(carried, id)) carried[id] = { ...asset, kit };
   const own = doc.tokens.modes;
-  const lacking = libraryModes(library).filter((mode) => !own.includes(mode));
+  const lacking = libraryModes(library, declared).filter((mode) => !own.includes(mode));
   const modes = own.length + lacking.length <= limits.modes ? [...own, ...lacking] : own;
   const next: DesignFile = {
     ...doc,
@@ -268,14 +276,16 @@ export function applyLibraryOp(
   if (op.op === "link_library") {
     if (!source) return fail("link_library", "from: name a design file to link.");
     if ("refused" in source) return fail("link_library", source.refused);
-    const linked = applyLibraryLink(file, op.id, source.library, source.assets);
+    const linked = applyLibraryLink(file, op.id, source.library, source.assets, source.modes);
     if (!linked.ok) return fail("link_library", linked.problem);
     const { library } = source;
     const ids = Object.keys(library.components ?? {}).map((id) => libraryComponentId(op.id, id));
     const tokens = Object.keys(library.tokens ?? {}).length;
     const motions = Object.keys(library.motions ?? {}).map((id) => libraryComponentId(op.id, id));
     const played = motions.length ? `, ${motions.length} motions (${listed(motions)})` : "";
-    const lacking = libraryModes(library).filter((mode) => !file.tokens.modes.includes(mode));
+    const lacking = libraryModes(library, source.modes).filter(
+      (mode) => !file.tokens.modes.includes(mode),
+    );
     const added = lacking.filter((mode) => linked.doc.tokens.modes.includes(mode));
     const modes = added.length
       ? ` Added its mode${added.length > 1 ? "s" : ""} ${added.join(", ")}.`

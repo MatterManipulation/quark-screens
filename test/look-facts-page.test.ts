@@ -8,6 +8,7 @@ import * as Ref from "effect/Ref";
 import * as TestClock from "effect/testing/TestClock";
 import { describe, expect, test } from "vitest";
 import { answerBudget, sizeOf } from "../src/answer-budget.js";
+import { componentBoxes } from "../src/look.js";
 import { boxesPage, boxWords, factsPage, firstPage } from "../src/look-pages.js";
 import type { DesignFile } from "../src/model/types.js";
 import { makePictures, type PictureJob } from "../src/pictures.js";
@@ -127,7 +128,7 @@ describe("paging look's facts", () => {
     const first = await look({});
     const { answer, attached } = await look({ cursor: first.answer.cursor });
     expect(attached).toEqual([]);
-    expect(Object.keys(answer)).toEqual(["facts"]);
+    expect(Object.keys(answer)).toEqual(["rev", "facts"]);
     const page = answer.facts as { list: string[]; cursor: number };
     // Rows 11 and 12 are the moved ones not named yet; then every layer alike.
     expect(page.list[0]).toContain("row-11 · moved");
@@ -285,11 +286,45 @@ describe("look's drawn boxes without a reference", () => {
     expect(sizeOf(first)).toBeLessThanOrEqual(answerBudget);
     expect(page.more).toMatch(/cursor \d+/);
     const second = await run({ cursor: page.cursor });
+    expect(second.rev).toBe(1);
     expect(jobs).toHaveLength(1);
     expect((second.boxes as { list: string[] }).list[0]).toBe(
       `row-${page.cursor} 0,${(page.cursor ?? 0) * 20} 390×20`,
     );
   });
+});
+
+test("box lists take none of the first page's room, so a measured problem stays", () => {
+  const boxes = Array.from({ length: 400 }, (_, n) =>
+    boxWords({ id: `row-${n}`, x: 0, y: n * 20, w: 390, h: 20 }),
+  );
+  const problem = "title: contrast 2.1:1 is under 4.5:1";
+  const four = {
+    cases: ["a", "b", "c", "d"].map((state) => ({
+      screen: "desk",
+      state,
+      mode: "light",
+      size: "390×844",
+      problems: [problem],
+      boxes,
+    })),
+  };
+  const first = firstPage(four);
+  expect(first.page.cases.every((item) => item.problems?.[0] === problem)).toBe(true);
+});
+
+test("a component's box lines name its layers as layer takes them", () => {
+  const sheet = {
+    cases: [
+      {
+        screen: "component-sheet",
+        mode: "light",
+        size: "200×88",
+        boxes: ["sheet 0,0 200×88", "component 24,24 152×40", "component/title 36,34 80×20"],
+      },
+    ],
+  };
+  expect(componentBoxes(sheet).cases?.[0]?.boxes).toEqual(["title 36,34 80×20"]);
 });
 
 test("box lines from several cases name the case, its size too", () => {

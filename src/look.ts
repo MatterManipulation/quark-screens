@@ -1,6 +1,6 @@
 // What `look` draws: the cases (state × mode) of one screen, or of one component alone,
 // and the file subset the window needs to draw them. Pure, so it is tested without a window.
-import { componentSheet, sheetInner, sheetLayer } from "./model/component-look.js";
+import { componentSheet, sheetInner, sheetLayer, sheetOuter } from "./model/component-look.js";
 import { allScreens, screenById } from "./model/edit.js";
 import { refPin } from "./model/states.js";
 import type { DesignFile, Screen } from "./model/types.js";
@@ -137,6 +137,22 @@ export function lookWidths(
   }
   const named = file.breakpoints?.[width];
   return named === undefined ? undefined : [named];
+}
+
+/** A component's box lines by the IDs its own layers have, so one can be sent back as
+ * `layer`; the sheet's own layers are left out. */
+export function componentBoxes(report: PictureReport): PictureReport {
+  const named = (line: string) => {
+    const at = line.indexOf(" ");
+    const id = sheetOuter(line.slice(0, at));
+    return id === undefined ? [] : [`${id}${line.slice(at)}`];
+  };
+  return {
+    ...report,
+    cases: (report.cases ?? []).map((item) =>
+      item.boxes ? { ...item, boxes: item.boxes.flatMap(named) } : item,
+    ),
+  };
 }
 
 type Case = Omit<NonNullable<PictureReport["cases"]>[number], "uncropped" | "boxes">;

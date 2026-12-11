@@ -44,6 +44,8 @@ function nothingHint(file: DesignFile, find: string, query: Query): string {
   if (query.kind !== "text" || !idLike.test(find.trim()))
     return "Nothing uses it. Words match text, placeholders and names read aloud; {token}, a component or a picture ID match those.";
   const id = find.trim();
+  if (Object.hasOwn(effectiveTokens(file).set, id))
+    return `${id} is a token; find {${id}} for its uses.`;
   if (screenById(file, id)) return `${id} is a screen; no words match it.`;
   const near = Object.keys(effectiveComponents(file) ?? {}).filter((name) =>
     name.endsWith(`.${id}`),

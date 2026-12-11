@@ -636,7 +636,7 @@ const opsAnswer = {
     link: '{"op":"link","from":{"screen":"pair","state"?,"layer"?:"scan"},"on"?:"press"|"after"|"event","after"?:ms,"event"?:"Code read","label"?,"kind"?:"success"|"failure"|"choice","transition"?:"instant"|"fade"|"push"|"sheet"|"modal"|"pop","to":{"screen":"scanner","state"?}|"back"|null} — null finishes',
     unlink: '{"op":"unlink","from":{"screen":"pair","layer"?:"scan"},"on"?,"event"?,"label"?}',
     link_library:
-      '{"op":"link_library","id":"matter","from":"Matter Design System","version"?:12} — another file (ID or title) as a library at a Version saved on purpose (its newest saved one when absent; a file never saved links its current state, which becomes its first saved Version); its components draw as matter.button (instance "of":"matter.button"), its motions play as matter.nucleus (canvas "motion":"matter.nucleus"), its tokens join yours (a token of yours with the same name wins); again with a newer version updates it',
+      '{"op":"link_library","id":"matter","from":"Matter Design System","version"?:12} — another file (ID or title) as a library at a Version saved on purpose (else its newest saved one; a file never saved links as it is, its first saved Version); components draw as "of":"matter.button", motions play as "motion":"matter.nucleus", tokens join yours (yours win on a name), and modes it has that yours lacks are added; again with a newer version updates it',
     unlink_library:
       '{"op":"unlink_library","id":"matter","keep"?:"used"|"none"} — used (default) copies the components, motions and tokens this file uses into it first; none refuses while anything uses them',
     tokens:

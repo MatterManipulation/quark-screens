@@ -119,9 +119,17 @@ export function snapshotLibrary(source: DesignFile, meta: LibraryMeta, kit: stri
   return { library, assets };
 }
 
+/** The modes a library's tokens give values for, in their order. */
+export const libraryModes = (library: LinkedLibrary): readonly string[] => [
+  ...new Set(
+    Object.values(library.tokens ?? {}).flatMap((token) => Object.keys(token.modes ?? {})),
+  ),
+];
+
 /**
- * The file with `library` linked as `kit`, or its link moved to this snapshot. Local tokens
- * that override the library's stay as they are; pictures only the old snapshot carried go.
+ * The file with `library` linked as `kit`, or its link moved to this snapshot, and the
+ * library's modes the file lacks added after its own while they fit. Local tokens that
+ * override the library's stay as they are; pictures only the old snapshot carried go.
  */
 export function applyLibraryLink(
   doc: DesignFile,
@@ -137,8 +145,12 @@ export function applyLibraryLink(
   const carried: Record<string, Asset> = { ...doc.assets };
   for (const [id, asset] of Object.entries(assets))
     if (!Object.hasOwn(carried, id)) carried[id] = { ...asset, kit };
+  const own = doc.tokens.modes;
+  const lacking = libraryModes(library).filter((mode) => !own.includes(mode));
+  const modes = own.length + lacking.length <= limits.modes ? [...own, ...lacking] : own;
   const next: DesignFile = {
     ...doc,
+    ...(modes !== own && { tokens: { ...doc.tokens, modes } }),
     libraries: { ...linked, [kit]: library },
     ...(Object.keys(carried).length && { assets: carried }),
   };
@@ -263,8 +275,15 @@ export function applyLibraryOp(
     const tokens = Object.keys(library.tokens ?? {}).length;
     const motions = Object.keys(library.motions ?? {}).map((id) => libraryComponentId(op.id, id));
     const played = motions.length ? `, ${motions.length} motions (${listed(motions)})` : "";
+    const lacking = libraryModes(library).filter((mode) => !file.tokens.modes.includes(mode));
+    const added = lacking.filter((mode) => linked.doc.tokens.modes.includes(mode));
+    const modes = added.length
+      ? ` Added its mode${added.length > 1 ? "s" : ""} ${added.join(", ")}.`
+      : lacking.length
+        ? ` Its modes ${lacking.join(", ")} aren't this file's: a file has up to ${limits.modes}.`
+        : "";
     notes.push(
-      `Linked ${library.title} (Version ${library.rev}) as ${op.id}: ${ids.length} components${ids.length ? ` (${listed(ids)})` : ""}${played} and ${tokens} tokens.`,
+      `Linked ${library.title} (Version ${library.rev}) as ${op.id}: ${ids.length} components${ids.length ? ` (${listed(ids)})` : ""}${played} and ${tokens} tokens.${modes}`,
     );
     return linked.doc;
   }

@@ -331,6 +331,28 @@ describe("linking and unlinking through edit ops", () => {
     );
   });
 
+  test("linking brings in the library's modes the file lacks, and says so", () => {
+    const lightOnly = valid({
+      ...appFile(),
+      tokens: {
+        modes: ["light"],
+        set: {
+          "color.text": { type: "color", value: "#111111" },
+          "color.ground": { type: "color", value: "#ffffff" },
+        },
+      },
+    });
+    const linked = applyOps(
+      lightOnly,
+      [{ op: "link_library", id: "studio", from: "Studio kit" } as Op],
+      { libraries: new Map([[0, source]]) },
+    );
+    if (!linked.ok) throw new Error(JSON.stringify(linked.problems));
+    expect(linked.file.tokens.modes).toEqual(["light", "dark"]);
+    expect(linked.notes[0]).toMatch(/Added its mode dark\.$/);
+    expect(tokenValue(effectiveTokens(linked.file), "color.brand", "dark")).toBe("#6688ff");
+  });
+
   test("unlink keep none refuses while anything uses the library, and unlinks once nothing does", () => {
     const refused = applyOps(linkedApp(), [
       { op: "unlink_library", id: "studio", keep: "none" } as Op,

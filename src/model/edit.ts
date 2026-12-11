@@ -168,6 +168,18 @@ function linkKey(link: Pick<Link, "from" | "on" | "event" | "label">) {
   ]);
 }
 
+/** Why `parent` can't take a layer: a frame does, and an instance whose component has a slot
+ * (its children fill the slot, as when it is written whole). */
+function parentRefusal(file: DesignFile, parent: Node): string | undefined {
+  if (parent.type === "frame") return undefined;
+  if (parent.type !== "instance")
+    return `parent: ${parent.id} is a ${parent.type}; only a frame or an instance with a slot holds layers.`;
+  const component = effectiveComponents(file)?.[String(parent.of)];
+  return Object.values(component?.props ?? {}).some((prop) => prop.kind === "slot")
+    ? undefined
+    : `parent: ${parent.id} is an instance of a component with no slot; add to a frame.`;
+}
+
 function applyOp(
   file: DesignFile,
   op: Op,
@@ -226,11 +238,8 @@ function applyOp(
           const parent =
             findNode(tree, parentId) ??
             fail(`screens/${op.screen}`, `parent: ${parentId} isn't a layer here.`);
-          if (parent.type !== "frame")
-            fail(
-              `screens/${op.screen}/${parentId}`,
-              `parent: ${parentId} is a ${parent.type}; only a frame holds layers.`,
-            );
+          const refused = parentRefusal(file, parent);
+          if (refused) fail(`screens/${op.screen}/${parentId}`, refused);
           return updateNode(tree, parentId, (target) => ({
             ...target,
             children: insertAt(target.children ?? [], node, op.at),
@@ -313,8 +322,8 @@ function applyOp(
           const target =
             findNode(tree, op.parent) ??
             fail(`screens/${op.screen}`, `parent: ${op.parent} isn't here.`);
-          if (target.type !== "frame")
-            fail(`screens/${op.screen}`, `parent: ${op.parent} isn't a frame.`);
+          const refused = parentRefusal(file, target);
+          if (refused) fail(`screens/${op.screen}`, refused);
           if (findNode(node, op.parent))
             fail(`screens/${op.screen}`, "parent: a layer can't move inside itself.");
           // `at` is the layer's index in its new parent after the move.

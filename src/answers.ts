@@ -599,10 +599,10 @@ function fieldsAnswer() {
         ]),
     ),
     notes: [
-      "Only frames hold children. A screen's root is a frame of the device size.",
+      "Only frames hold children, and an instance whose component has a slot. A screen's root is a frame of the device size.",
       "Frames lay out by flex: dir column (default) or row; align is the cross axis, justify the main axis.",
       "w/h fill grows along the parent's direction and stretches across it; hug fits content; px is fixed.",
-      "Any of top/right/bottom/left pins a layer free inside its parent. sticky pins a bar while the screen scrolls.",
+      "Any of top/right/bottom/left pins a layer free inside its parent, above its unpinned text and icon siblings (put words in a frame). sticky pins a bar while the screen scrolls.",
       "overlay center|top|bottom|full draws a frame over the whole screen on its scrim (dialogs, sheets, scanners); the screen's under draws the page it covers.",
       "leading below 5 is a multiple of size, else px. tracking is in em. lines clamps with an ellipsis.",
       "Layers without id get one from their text. Values may be {token} references; read tokens for names.",
@@ -619,7 +619,7 @@ const opsAnswer = {
     "Send one ops array; nothing is kept unless every op and the result are valid. Writing a layer whose id exists replaces it; untouched layers keep their IDs. Name (id) every layer a state or link will change. Add state to an op to change only that state. Component ops: kit components.",
   ops: {
     screen:
-      '{"op":"screen","id":"pair","name":"Pair","page"?:"p1","w"?:390,"h"?:844|"hug","x"?,"y"?,"root"?:{frame…},"mode"?,"ends"?,"ref"?:asset,"refs"?:{"default/light":asset,"default/dark":asset,"failed/dark":asset,"old":null},"refNotes"?:{"default/dark":{"ignore"?:[[x,y,w,h]],"changing"?:["clock"],"specks"?:true,"scale"?:2},"old":null},"widths"?:[390,768,1280],"insets"?:[47,34],"from"?:screenToCopy,"under"?:{"screen":"settings","state"?}|null} — add, replace root, rename, resize, move page; refs are reference pictures by state/mode for look against; refNotes say what about one never compares (ignore areas, changing layers, moving specks) and its scale; widths are drawn beside it; from copies states and links; under draws that screen (same width) beneath this one, for a sheet or menu over a page',
+      '{"op":"screen","id":"pair","name":"Pair","page"?:"p1","w"?:390,"h"?:844|"hug","x"?,"y"?,"root"?:{frame…},"mode"?,"ends"?,"ref"?:asset,"refs"?:{"default/light":asset,"default/dark":asset,"failed/dark":asset,"old":null},"refNotes"?:{"default/dark":{"ignore"?:[[x,y,w,h]],"changing"?:["clock"],"specks"?:true,"scale"?:2},"old":null},"widths"?:[390,768,1280],"insets"?:[47,34],"from"?:screenToCopy,"under"?:{"screen":"settings","state"?}|null} — add, replace root, rename, resize, move page; refs are reference pictures by state/mode for look against; refNotes say what about one never compares (ignore areas, changing layers, moving specks) and its scale; widths are drawn beside it; from copies its layers, states and links; under draws that screen (same width) beneath this one, for a sheet or menu over a page',
     remove_screen: '{"op":"remove_screen","id":"pair"}',
     page: '{"op":"page","id":"settings","name":"Settings","at"?:1}',
     remove_page: '{"op":"remove_page","id":"settings"}',

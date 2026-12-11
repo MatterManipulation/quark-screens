@@ -1,11 +1,12 @@
 import { Call, type Handlers } from "@matter/sdk/backend";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
+import { answerBudget, pageNote, sizeOf } from "../answer-budget.js";
 import { tryAnswer } from "../answers-try.js";
 import { sniff } from "../assets.js";
 import { journeyIn, journeyList, replayAnswer } from "../journeys.js";
 import { lookCases, lookPlan, maxCases } from "../look.js";
-import { factsPage, firstPage } from "../look-pages.js";
+import { boxesPage, factsPage, firstPage } from "../look-pages.js";
 import { withSample } from "../model/data.js";
 import { screenById } from "../model/edit.js";
 import { replay } from "../model/journeys.js";
@@ -73,7 +74,7 @@ export function designLook(core: Core) {
     return hit.report;
   };
   const keepFacts = (key: string | undefined, report: PictureReport, now: number) => {
-    if (!key || !(report.cases ?? []).some((item) => item.diff)) return;
+    if (!key || !(report.cases ?? []).some((item) => item.diff || item.boxes)) return;
     for (const [old, item] of factsCache) if (now - item.at > factCacheMs) factsCache.delete(old);
     factsCache.delete(key);
     factsCache.set(key, { at: now, report });
@@ -104,8 +105,10 @@ export function designLook(core: Core) {
       if (plan.gone === "width") return yield* new WidthGone({ width: plan.name });
       const shown = plan.component ? undefined : screenById(view.doc, plan.cases[0]?.screen ?? "");
       const pinned = Boolean(shown?.ref || Object.keys(shown?.refs ?? {}).length);
-      if (cursor !== undefined && !input.against)
-        return { facts: "cursor pages facts against a reference: add against: true." };
+      // Without a reference, boxes lists each layer's drawn box: a page of words like facts.
+      const listing = boxes === true && !input.against;
+      if (cursor !== undefined && !input.against && !listing)
+        return json({ facts: "cursor pages facts against a reference: add against: true." });
       const budget = detail
         ? {}
         : {
@@ -113,21 +116,23 @@ export function designLook(core: Core) {
             ...(input.layer !== undefined && { cropScale: 2 }),
             maxPixels: lookMaxPixels,
           };
-      const key = input.against
-        ? factKey(entry, seen.proposal, {
-            screen: input.screen,
-            component: input.component,
-            state: input.state,
-            mode: input.mode,
-            width: input.width,
-            layer: input.layer,
-            tolerance,
-            data,
-            option,
-          })
-        : undefined;
+      const key =
+        input.against || listing
+          ? factKey(entry, seen.proposal, {
+              screen: input.screen,
+              component: input.component,
+              state: input.state,
+              mode: input.mode,
+              width: input.width,
+              layer: input.layer,
+              tolerance,
+              data,
+              option,
+              listing,
+            })
+          : undefined;
       // A later page is words alone: serve cached comparison facts for the same rev and args.
-      if (cursor !== undefined && input.against) {
+      if (cursor !== undefined) {
         const now = yield* Clock.currentTimeMillis;
         const cached = readFacts(key, now);
         const report =
@@ -137,14 +142,16 @@ export function designLook(core: Core) {
             cases: plan.cases,
             ...(plan.layer && { layer: plan.layer }),
             ...(tolerance !== undefined && { tolerance }),
+            ...(listing && { drawn: true }),
             ...budget,
             assets: db.assetsDir,
           })).report;
         if (!cached) keepFacts(key, report, yield* Clock.currentTimeMillis);
+        if (listing) return json({ boxes: boxesPage(report, cursor) });
         const page = factsPage(report, cursor);
-        return page
-          ? { facts: page }
-          : { facts: "No case has a reference picture to measure against." };
+        return json(
+          page ? { facts: page } : { facts: "No case has a reference picture to measure against." },
+        );
       }
       const drawn = yield* pictures.draw({
         file: plan.file,
@@ -152,6 +159,7 @@ export function designLook(core: Core) {
         ...(plan.layer && { layer: plan.layer }),
         ...(boxes && input.against && { boxes: true }),
         ...(tolerance !== undefined && { tolerance }),
+        ...(listing && { drawn: true }),
         ...budget,
         assets: db.assetsDir,
       });
@@ -165,7 +173,7 @@ export function designLook(core: Core) {
           : undefined;
       const first = firstPage(drawn.report);
       const report = first.page;
-      return {
+      const answer = {
         ...report,
         cases: lookCases(report, plan.component),
         ...(layerNote && { layer: layerNote }),
@@ -179,10 +187,6 @@ export function designLook(core: Core) {
             compared: pinned
               ? "not compared: add against: true to set it beside its pinned pictures"
               : "not compared: no reference picture pinned",
-          }),
-        ...(boxes &&
-          !input.against && {
-            boxes: "Boxes are drawn over a reference: add against: true.",
           }),
         ...(boxes &&
           input.against &&
@@ -200,6 +204,9 @@ export function designLook(core: Core) {
           more: `Showing the first ${maxCases} cases; ask for one state, mode or width at a time.`,
         }),
       };
+      if (!listing) return json(answer);
+      const room = answerBudget - sizeOf(answer) - pageNote;
+      return json({ ...answer, boxes: boxesPage(drawn.report, 0, room) });
     }),
     try: Effect.fn(function* ({ file, from, cursor, option, kind }: DesignIn<"try">) {
       const entry = yield* resolve(file);

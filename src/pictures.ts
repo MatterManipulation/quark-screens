@@ -29,6 +29,8 @@ export type PictureJob = {
   readonly boxes?: boolean;
   /** px a layer may be off against a reference and still be in place (default 1). */
   readonly tolerance?: number;
+  /** Read every layer's drawn box into each case's `boxes` (inside `layer` when cropped). */
+  readonly drawn?: boolean;
   readonly assets: string;
   /** A still's own scale; a look fits its cases to a pixel budget. */
   readonly scale?: number;
@@ -52,6 +54,8 @@ export type PictureReport = {
     readonly uncropped?: true;
     /** Against its reference: how much differs, and where. */
     readonly diff?: CaseDiff;
+    /** With `drawn`: each layer's box as `boxWords` says it. */
+    readonly boxes?: readonly string[];
   }[];
   readonly diff?: CaseDiff;
 };

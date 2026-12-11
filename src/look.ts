@@ -139,7 +139,7 @@ export function lookWidths(
   return named === undefined ? undefined : [named];
 }
 
-type Case = Omit<NonNullable<PictureReport["cases"]>[number], "uncropped">;
+type Case = Omit<NonNullable<PictureReport["cases"]>[number], "uncropped" | "boxes">;
 type ComponentCase = Omit<Case, "screen" | "size"> & { readonly component: string };
 
 /** A component's cases name the component, not the stand-in screen that drew it, whose
@@ -148,7 +148,9 @@ export function lookCases(
   report: PictureReport,
   component?: string,
 ): readonly (Case | ComponentCase)[] {
-  const cases = (report.cases ?? []).map(({ uncropped: _uncropped, ...rest }) => rest);
+  const cases = (report.cases ?? []).map(
+    ({ uncropped: _uncropped, boxes: _boxes, ...rest }) => rest,
+  );
   if (component === undefined) return cases;
   return cases.map(({ screen: _screen, size: _size, ...rest }) => ({ component, ...rest }));
 }

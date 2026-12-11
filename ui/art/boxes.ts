@@ -1,6 +1,7 @@
 // Our layers' boxes read off the drawn screen (what each is, whether it is see-through or
 // clipped), and drawn over the reference so an agent sees which layer is off. Only
 // `layerBoxes` reads the DOM.
+import { boxWords } from "../../src/look-pages.js";
 import { pictureBoxes } from "../../src/model/paint.js";
 import type { Layer, LayerKind } from "./facts.js";
 import { boundsOf, unzoomed, zoomOf } from "./unzoom.js";
@@ -118,6 +119,16 @@ export function layerBoxes(surface: HTMLElement): LayerBox[] {
       ];
     },
   );
+}
+
+/** The boxes a look lists, as words: every layer's, or the cropped layer's and what it holds. */
+export function listedBoxes(boxes: readonly LayerBox[], layer?: Element | null): string[] {
+  const held =
+    layer &&
+    new Set(
+      [layer, ...layer.querySelectorAll("[data-layer]")].map((at) => at.getAttribute("data-layer")),
+    );
+  return boxes.filter((box) => !held || held.has(box.id)).map(boxWords);
 }
 
 type Placed = { x: number; y: number; w: number; h: number };

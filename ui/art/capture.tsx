@@ -12,7 +12,7 @@ type CaseDiff = NonNullable<NonNullable<PictureReport["cases"]>[number]["diff"]>
 
 import { Capture } from "../../src/service.js";
 import { Art } from "./Art.js";
-import { layerBoxes } from "./boxes.js";
+import { layerBoxes, listedBoxes } from "./boxes.js";
 import { compare, setFileUrl } from "./compare.js";
 import { registerDocFonts, registerFonts } from "./fonts.js";
 import { measure } from "./measure.js";
@@ -103,9 +103,10 @@ async function draw(
         : undefined;
       // Our layers' boxes: each is looked for in the reference (the whole screen, even when
       // the picture is cropped to one layer).
-      const boxes = item.ref ? layerBoxes(surface) : undefined;
+      const boxes = item.ref || job.drawn ? layerBoxes(surface) : undefined;
+      const listed = job.drawn && boxes ? listedBoxes(boxes, target) : undefined;
       const frozen = await freeze(surface, { file, assetUrl });
-      return { item, rect, problems, crop, frozen, boxes };
+      return { item, rect, problems, crop, frozen, boxes, listed };
     }),
   );
   const single = frames.length === 1;
@@ -229,6 +230,7 @@ async function draw(
         ...(frame.problems.length && { problems: frame.problems }),
         ...(job.layer && !frame.crop && { uncropped: true as const }),
         ...(diffs[index] && { diff: diffs[index] }),
+        ...(frame.listed && { boxes: frame.listed }),
       })),
     },
   };

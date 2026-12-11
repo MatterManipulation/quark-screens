@@ -541,7 +541,7 @@ const Look = {
   ),
   boxes: optional(
     Schema.Boolean.annotate({
-      description: "With against: draw every layer's box over the reference, not only differences.",
+      description: "Each layer's drawn box (x,y w×h), paged; with against, drawn on the reference.",
     }),
   ),
   tolerance: optional(

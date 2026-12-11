@@ -8,7 +8,7 @@ import * as Ref from "effect/Ref";
 import * as TestClock from "effect/testing/TestClock";
 import { describe, expect, test } from "vitest";
 import { answerBudget, sizeOf } from "../src/answer-budget.js";
-import { factsPage, firstPage } from "../src/look-pages.js";
+import { boxesPage, boxWords, factsPage, firstPage } from "../src/look-pages.js";
 import type { DesignFile } from "../src/model/types.js";
 import { makePictures, type PictureJob } from "../src/pictures.js";
 import type { Core } from "../src/tools/core.js";
@@ -242,6 +242,66 @@ describe("paging look's facts", () => {
       }).pipe(Effect.provide(TestClock.layer())),
     );
   });
+});
+
+describe("look's drawn boxes without a reference", () => {
+  test("boxes lists each layer's drawn box, paged, and asks the window to read them", async () => {
+    const jobs: PictureJob[] = [];
+    const boxes = Array.from({ length: 3000 }, (_, n) =>
+      boxWords({ id: `row-${n}`, x: 0, y: n * 20, w: 390, h: 20 }),
+    );
+    const drawnReport = { cases: [{ screen: "desk", mode: "light", size: "390×844", boxes }] };
+    const tools = designLook({
+      db: { assetsDir: "/tmp/none" },
+      pictures: {
+        draw: (job: PictureJob) => {
+          jobs.push(job);
+          return Effect.succeed({ png: new Uint8Array([137, 80, 78, 71]), report: drawnReport });
+        },
+      },
+      resolve: () => Effect.succeed({ row: { id: "desk", rev: 1 } }),
+      optionView: () => Effect.succeed({ doc }),
+    } as unknown as Core);
+    const call = { attach: () => Effect.void, id: "call", caller: { kind: "agent" } };
+    const run = (input: Record<string, unknown>) =>
+      Effect.runPromise(
+        Effect.provideService(
+          tools.look({
+            file: "desk",
+            screen: "desk",
+            boxes: true,
+            ...input,
+          } as never) as Effect.Effect<Record<string, unknown>, unknown, Call>,
+          Call,
+          call as never,
+        ),
+      );
+    const first = await run({});
+    expect(jobs[0]?.drawn).toBe(true);
+    const page = first.boxes as { list: string[]; more?: string; cursor?: number };
+    expect(page.list[0]).toBe("row-0 0,0 390×20");
+    expect((first.cases as Record<string, unknown>[])[0]?.boxes).toBeUndefined();
+    expect(sizeOf(first)).toBeLessThanOrEqual(answerBudget);
+    expect(page.more).toMatch(/cursor \d+/);
+    const second = await run({ cursor: page.cursor });
+    expect(jobs).toHaveLength(1);
+    expect((second.boxes as { list: string[] }).list[0]).toBe(
+      `row-${page.cursor} 0,${(page.cursor ?? 0) * 20} 390×20`,
+    );
+  });
+});
+
+test("box lines from several cases name the case, its size too", () => {
+  const two = {
+    cases: [
+      { screen: "desk", mode: "light", size: "390×844", boxes: ["title 16,80 120×20"] },
+      { screen: "desk", mode: "light", size: "768×844", boxes: ["title 16,80 360×20"] },
+    ],
+  };
+  expect(boxesPage(two).list).toEqual([
+    "default/light 390×844 · title 16,80 120×20",
+    "default/light 768×844 · title 16,80 360×20",
+  ]);
 });
 
 describe("look picture scale budget", () => {

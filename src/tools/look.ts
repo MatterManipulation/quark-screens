@@ -107,7 +107,8 @@ export function designLook(core: Core) {
       const pinned = Boolean(shown?.ref || Object.keys(shown?.refs ?? {}).length);
       // Without a reference, boxes lists each layer's drawn box: a page of words like facts.
       const listing = boxes === true && !input.against;
-      const listed = (report: PictureReport) => (plan.component ? componentBoxes(report) : report);
+      const listed = (report: PictureReport) =>
+        plan.component ? componentBoxes(report, plan.root) : report;
       if (cursor !== undefined && !input.against && !listing)
         return json({ facts: "cursor pages facts against a reference: add against: true." });
       const budget = detail

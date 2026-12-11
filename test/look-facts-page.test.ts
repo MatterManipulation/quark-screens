@@ -324,7 +324,10 @@ test("a component's box lines name its layers as layer takes them", () => {
       },
     ],
   };
-  expect(componentBoxes(sheet).cases?.[0]?.boxes).toEqual(["title 36,34 80×20"]);
+  expect(componentBoxes(sheet, "badge").cases?.[0]?.boxes).toEqual([
+    "badge 24,24 152×40",
+    "title 36,34 80×20",
+  ]);
 });
 
 test("box lines from several cases name the case, its size too", () => {

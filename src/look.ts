@@ -36,11 +36,18 @@ export type LookPlan =
       /** The layer the picture crops to. */
       readonly layer?: string;
       readonly component?: string;
+      /** A component's root layer, which its sheet draws as the instance. */
+      readonly root?: string;
     };
 
 type Target =
   | { readonly gone: "screen" | "component"; readonly name: string }
-  | { readonly gone?: undefined; readonly screen: Screen; readonly find: Finder };
+  | {
+      readonly gone?: undefined;
+      readonly screen: Screen;
+      readonly find: Finder;
+      readonly root?: string;
+    };
 type Finder = (name: string) => string | undefined;
 
 function target(doc: DesignFile, input: LookInput): Target {
@@ -48,7 +55,7 @@ function target(doc: DesignFile, input: LookInput): Target {
     const width = typeof input.width === "number" ? input.width : undefined;
     const sheet = componentSheet(doc, input.component, width);
     if (!sheet) return { gone: "component", name: input.component };
-    return { screen: sheet.screen, find: sheet.find };
+    return { screen: sheet.screen, find: sheet.find, root: sheet.root };
   }
   const id = input.screen ?? doc.start?.screen ?? allScreens(doc)[0]?.id ?? "";
   const screen = screenById(doc, id);
@@ -116,7 +123,8 @@ export function lookPlan(doc: DesignFile, input: LookInput): LookPlan {
     ...(input.component !== undefined
       ? {
           component: input.component,
-          layer: input.layer === undefined ? sheetLayer : sheetInner(input.layer),
+          ...(found.root !== undefined && { root: found.root }),
+          layer: input.layer === undefined ? sheetLayer : sheetInner(input.layer, found.root),
         }
       : input.layer !== undefined && { layer: input.layer }),
   };
@@ -139,12 +147,12 @@ export function lookWidths(
   return named === undefined ? undefined : [named];
 }
 
-/** A component's box lines by the IDs its own layers have, so one can be sent back as
- * `layer`; the sheet's own layers are left out. */
-export function componentBoxes(report: PictureReport): PictureReport {
+/** A component's box lines by the IDs its own layers have (its `root` for the whole of it),
+ * so one can be sent back as `layer`; the sheet's own layers are left out. */
+export function componentBoxes(report: PictureReport, root?: string): PictureReport {
   const named = (line: string) => {
     const at = line.indexOf(" ");
-    const id = sheetOuter(line.slice(0, at));
+    const id = sheetOuter(line.slice(0, at), root);
     return id === undefined ? [] : [`${id}${line.slice(at)}`];
   };
   return {

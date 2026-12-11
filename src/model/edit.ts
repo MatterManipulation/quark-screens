@@ -20,6 +20,7 @@ import { applyJourneyOp } from "./journey-ops.js";
 import { applyLibraryOp, type LinkSource } from "./libraries.js";
 import { effectiveComponents } from "./library-view.js";
 import { applyMotionOp } from "./motions.js";
+import { countedIn } from "./node-check.js";
 import type { Op } from "./op-types.js";
 import { applyReplace } from "./replace.js";
 import { keepRuns } from "./runs.js";
@@ -62,6 +63,29 @@ class StepError extends Error {
 export const fail = (at: string, message: string): never => {
   throw new StepError(at, message);
 };
+
+/** The ops that carry layers: a screen's root, a layer, a component's root and its deltas. */
+const layerOps: ReadonlySet<string> = new Set(["screen", "layer", "component"]);
+
+/**
+ * Refuses an op that carries a trimmed read's count for a layer's children anywhere in what
+ * it sent, before any tree walks it. One rule for every op that carries layers; a set takes
+ * no children at all and says so itself, and data rows, whose fields may be named anything,
+ * are left alone.
+ */
+function refuseCounts(op: Op): void {
+  const kind: string = op.op;
+  if (!layerOps.has(kind)) return;
+  const sent = op as unknown as Readonly<Record<string, unknown>>;
+  const home = kind === "component" ? "components" : "screens";
+  const owner = kind === "screen" || kind === "component" ? sent.id : sent.screen;
+  const where = typeof owner === "string" ? `${home}/${owner}` : home;
+  for (const [key, value] of Object.entries(sent)) {
+    if (key === "op") continue;
+    const counted = countedIn(value, where);
+    if (counted) fail(counted.at, counted.message);
+  }
+}
 
 export function allScreens(file: DesignFile): readonly Screen[] {
   return file.pages.flatMap((page) => page.screens);
@@ -144,6 +168,18 @@ function linkKey(link: Pick<Link, "from" | "on" | "event" | "label">) {
   ]);
 }
 
+/** Why `parent` can't take a layer: a frame does, and an instance whose component has a slot
+ * (its children fill the slot, as when it is written whole). */
+function parentRefusal(file: DesignFile, parent: Node): string | undefined {
+  if (parent.type === "frame") return undefined;
+  if (parent.type !== "instance")
+    return `parent: ${parent.id} is a ${parent.type}; only a frame or an instance with a slot holds layers.`;
+  const component = effectiveComponents(file)?.[String(parent.of)];
+  return Object.values(component?.props ?? {}).some((prop) => prop.kind === "slot")
+    ? undefined
+    : `parent: ${parent.id} is an instance of a component with no slot; add to a frame.`;
+}
+
 function applyOp(
   file: DesignFile,
   op: Op,
@@ -157,6 +193,7 @@ function applyOp(
     screenById(file, id) ??
     fail(`screens/${id}`, `screen: ${id} isn't in the file. Read outline for screen IDs.`);
 
+  refuseCounts(op);
   switch (op.op) {
     case "screen":
       return applyScreenOp(file, op, { needScreen, touch, notes, made, stateOnlyIds });
@@ -201,11 +238,8 @@ function applyOp(
           const parent =
             findNode(tree, parentId) ??
             fail(`screens/${op.screen}`, `parent: ${parentId} isn't a layer here.`);
-          if (parent.type !== "frame")
-            fail(
-              `screens/${op.screen}/${parentId}`,
-              `parent: ${parentId} is a ${parent.type}; only a frame holds layers.`,
-            );
+          const refused = parentRefusal(file, parent);
+          if (refused) fail(`screens/${op.screen}/${parentId}`, refused);
           return updateNode(tree, parentId, (target) => ({
             ...target,
             children: insertAt(target.children ?? [], node, op.at),
@@ -288,8 +322,8 @@ function applyOp(
           const target =
             findNode(tree, op.parent) ??
             fail(`screens/${op.screen}`, `parent: ${op.parent} isn't here.`);
-          if (target.type !== "frame")
-            fail(`screens/${op.screen}`, `parent: ${op.parent} isn't a frame.`);
+          const refused = parentRefusal(file, target);
+          if (refused) fail(`screens/${op.screen}`, refused);
           if (findNode(node, op.parent))
             fail(`screens/${op.screen}`, "parent: a layer can't move inside itself.");
           // `at` is the layer's index in its new parent after the move.
@@ -582,6 +616,11 @@ export function applyOps(
     readonly now?: number;
     /** Each `link_library` step's library, by its index in `ops`, as the tool layer read it. */
     readonly libraries?: ReadonlyMap<number, LinkSource>;
+    /**
+     * `false` skips checking the whole file: only for the board's live drag preview, which is
+     * drawn and never kept. Every edit that is kept is checked.
+     */
+    readonly validate?: false;
   } = {},
 ): EditResult {
   const touched = new Map<string, Set<string>>();
@@ -616,6 +655,11 @@ export function applyOps(
       throw error;
     }
   }
+  const touchedScopes = () =>
+    [...touched].flatMap(([screen, states]) =>
+      [...states].map((state) => ({ screen, ...(state !== "default" && { state }) })),
+    );
+  if (options.validate === false) return { ok: true, file: next, touched: touchedScopes(), notes };
   const checked = checkFile(next, options);
   if (!checked.ok) {
     // A link's problem names the link and the step that wrote it, not its index.
@@ -652,9 +696,7 @@ export function applyOps(
   return {
     ok: true,
     file: checked.value,
-    touched: [...touched].flatMap(([screen, states]) =>
-      [...states].map((state) => ({ screen, ...(state !== "default" && { state }) })),
-    ),
+    touched: touchedScopes(),
     notes,
   };
 }

@@ -801,3 +801,45 @@ test("clicking the currently open project collapses and re-expands its screen tr
   expect(projectButton("Planto")?.getAttribute("aria-expanded")).toBe("true");
   expect(container.textContent).toContain("Home");
 });
+
+test("a file with a change waiting shows a dot before its menu instead of a second line of text", async () => {
+  const mac = testWindowPort();
+  mac.set(LibraryService.files, {
+    files: [
+      { ...summary("waiting", "Fieldnote Market · Pickup flow", 200), proposal: true },
+      summary("quiet", "Sprout", 100),
+    ],
+    assets: "/mac/assets",
+    trash: [],
+  });
+  const peers = testPeers([{ name: "MacBook Pro", port: mac, icon: "laptop", here: true }], {
+    views,
+  });
+  const win = peers.window(
+    <Suspense>
+      <LibraryHarness current="waiting" onFile={() => {}} />
+    </Suspense>,
+    { at: { view: "main", params: {} } },
+  );
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  await act(async () => root.render(win.element));
+  cleanup = async () => {
+    await act(async () => root.unmount());
+    container.remove();
+  };
+
+  const rows = [...container.querySelectorAll(".screens-file-row")];
+  expect(rows).toHaveLength(2);
+  const [waitingRow, quietRow] = rows;
+  expect(waitingRow?.textContent).not.toContain("A change waits for you");
+
+  const dot = waitingRow?.querySelector<HTMLElement>('.screens-row-waiting[role="img"]');
+  const menu = waitingRow?.querySelector<HTMLElement>(".screens-row-menu");
+  expect(dot?.getAttribute("aria-label")).toBe("A change waits for you");
+  expect(
+    dot && menu && Boolean(dot.compareDocumentPosition(menu) & Node.DOCUMENT_POSITION_FOLLOWING),
+  ).toBe(true);
+  expect(quietRow?.querySelector(".screens-row-waiting")).toBeNull();
+});

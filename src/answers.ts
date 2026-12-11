@@ -1,5 +1,6 @@
 // What agents read. Names and counts first, then one item; no echo, no empty fields.
 
+import { isDeepStrictEqual } from "node:util";
 import fonts from "../assets/fonts/fonts.json" with { type: "json" };
 import { answerBudget, fitting, pageNote, sizeOf } from "./answer-budget.js";
 import { componentsKit, componentsOutline } from "./answers-components.js";
@@ -12,11 +13,13 @@ import {
   effectiveComponents,
   effectiveMotions,
   effectiveTokens,
+  ownParts,
   tokenProvenance,
 } from "./model/library-view.js";
+import { motionCodeBytes } from "./model/motions.js";
 import { linksAt } from "./model/routes.js";
 import { starterNames, starters } from "./model/starters.js";
-import { findNode, stateTree } from "./model/states.js";
+import { countNodes, findNode, stateTree } from "./model/states.js";
 import { tokenUses, tokenValue } from "./model/tokens.js";
 import type {
   DesignFile,
@@ -29,6 +32,7 @@ import type {
 } from "./model/types.js";
 import { limits } from "./model/types.js";
 import { underOf } from "./model/under.js";
+import { placedComponents } from "./model/uses.js";
 import { atWidth, shownAt } from "./model/widths.js";
 
 export const pageSize = 60;
@@ -41,6 +45,8 @@ type OutlineScreen = {
   readonly id: string;
   readonly name: string;
   readonly size: string;
+  /** Every layer in its stored tree, hidden ones too (a read trims those). */
+  readonly layers: number;
   readonly states?: readonly string[];
   readonly links?: number;
   readonly mode?: string;
@@ -92,20 +98,30 @@ function motionsOutline(motions: Readonly<Record<string, Motion>> | undefined) {
   };
 }
 
+const motionSourceNote = "Read again with source: true for the motion's code.";
+
 export type MotionAnswer = {
   readonly rev: number;
   readonly motion: {
     readonly id: string;
     readonly name: string;
-    readonly code: string;
     readonly fps?: number;
     readonly stillAt?: number;
-    readonly tokens?: readonly string[];
     readonly params?: Readonly<Record<string, MotionParam>>;
+    readonly tokens?: readonly string[];
+    readonly codeBytes: number;
+    readonly code?: string;
   };
+  /** Said when the source was left out. */
+  readonly source?: string;
 };
 
-export function readMotion(file: DesignFile, rev: number, id: string): MotionAnswer | undefined {
+export function readMotion(
+  file: DesignFile,
+  rev: number,
+  id: string,
+  source = false,
+): MotionAnswer | undefined {
   // A linked motion reads as `<kit>.<id>`, as canvas layers name it.
   const motions = effectiveMotions(file);
   const motion = motions && Object.hasOwn(motions, id) ? motions[id] : undefined;
@@ -115,12 +131,14 @@ export function readMotion(file: DesignFile, rev: number, id: string): MotionAns
     motion: {
       id,
       name: motion.name,
-      code: motion.code,
       ...(motion.fps !== undefined && { fps: motion.fps }),
       ...(motion.stillAt !== undefined && { stillAt: motion.stillAt }),
-      ...(motion.tokens?.length && { tokens: motion.tokens }),
       ...(motion.params && Object.keys(motion.params).length > 0 && { params: motion.params }),
+      ...(motion.tokens?.length && { tokens: motion.tokens }),
+      codeBytes: motionCodeBytes(motion.code),
+      ...(source && { code: motion.code }),
     },
+    ...(!source && { source: motionSourceNote }),
   };
 }
 
@@ -132,6 +150,16 @@ export function outline(
   /** The newest saved Version of each file, for its links' `latestRev`. */
   latest: ReadonlyMap<string, number> = new Map(),
 ) {
+  // The file's own components, and a linked library's only where this file places them.
+  const all = effectiveComponents(file) ?? {};
+  const placed = placedComponents(file);
+  const listed = Object.entries(all).filter(([id]) => placed.has(id));
+  const signs = Object.entries(componentsOutline(Object.fromEntries(listed)).components ?? {});
+  const unlisted = Object.keys(all).length - listed.length;
+  const unlistedNote =
+    unlisted > 0
+      ? `${unlisted} more linked components, none placed here; outline with components: true lists every one.`
+      : undefined;
   const links = file.links ?? [];
   const count = (screen: string) => links.filter((link) => link.from.screen === screen).length;
   const libraries = librariesOutline(file, latest);
@@ -153,8 +181,6 @@ export function outline(
       start: file.start.state ? `${file.start.screen}:${file.start.state}` : file.start.screen,
     }),
   };
-  // Linked components follow the file's own, as `<kit>.<id>`.
-  const signs = Object.entries(componentsOutline(effectiveComponents(file)).components ?? {});
   const pages = file.pages.filter(
     (item) =>
       page === undefined ||
@@ -168,6 +194,7 @@ export function outline(
         id: screen.id,
         name: screen.name,
         size: `${screen.w}×${screen.h}`,
+        layers: countNodes(screen.root),
         ...(screen.states?.length && {
           states: screen.states.map(
             (state) =>
@@ -186,7 +213,8 @@ export function outline(
   // Components follow the screens on the same cursor, one signature each.
   const items: readonly (OutlineRow | readonly [string, string])[] = [...rows, ...signs];
   const frame = pages.map((item) => ({ id: item.id, name: item.name, screens: [] }));
-  const room = answerBudget - sizeOf({ ...head, pages: frame, components: {} }) - pageNote;
+  const room =
+    answerBudget - sizeOf({ ...head, pages: frame, components: {}, unlistedNote }) - pageNote;
   const { taken: both, next } = fitting(items, cursor, room, (item) =>
     Array.isArray(item) ? sizeOf(item) : sizeOf((item as OutlineRow).screen),
   );
@@ -196,6 +224,7 @@ export function outline(
   return {
     ...head,
     ...(components.length && { components: Object.fromEntries(components) }),
+    ...(unlistedNote && { unlisted: unlistedNote }),
     pages: pages
       .filter(
         (item) =>
@@ -217,12 +246,50 @@ export function outline(
   };
 }
 
+/** Every component, linked ones too, one signature each, paged by `cursor`. */
+export function componentsList(file: DesignFile, rev: number, cursor = 0) {
+  const signs = Object.entries(componentsOutline(effectiveComponents(file)).components ?? {});
+  const { taken, next } = fitting(signs, cursor, answerBudget - pageNote, sizeOf);
+  return {
+    rev,
+    components: Object.fromEntries(taken),
+    ...(next !== undefined && {
+      more: `More components follow; outline again with components: true and cursor ${next}.`,
+      cursor: next,
+    }),
+  };
+}
+
 type Shown = { readonly id: string; readonly children?: readonly Shown[] | number };
 
-function trim(node: Node, depth: number | undefined): Shown {
-  if (depth === undefined || !node.children) return node as Shown;
-  if (depth <= 1) return { ...node, children: node.children.length };
-  return { ...node, children: node.children.map((child) => trim(child, depth - 1)) };
+const foldedNote =
+  "Hidden layers show a count for children; read one with layer to open it. An edit that replaces its parent must send it whole.";
+
+/**
+ * The layer as read shows it: a layer below `depth` levels, or (with `fold`) one hidden in the
+ * tree shown that holds others, has a count for its children. `folded` says if any was hidden.
+ */
+function trim(
+  node: Node,
+  depth: number | undefined,
+  fold: boolean,
+): { readonly shown: Shown; readonly folded: boolean } {
+  let folded = false;
+  const walk = (item: Node, left: number | undefined, top: boolean): Shown => {
+    const kids = item.children;
+    if (!kids) return item as Shown;
+    if (fold && !top && item.hidden === true && kids.length) {
+      folded = true;
+      return { ...item, children: kids.length };
+    }
+    if (left !== undefined && left <= 1) return { ...item, children: kids.length };
+    const next = kids.map((child) => walk(child, left === undefined ? undefined : left - 1, false));
+    return next.some((child, index) => child !== kids[index])
+      ? { ...item, children: next }
+      : (item as Shown);
+  };
+  const shown = walk(node, depth, true);
+  return { shown, folded };
 }
 
 function shownIds(node: Shown, into = new Set<string>()): Set<string> {
@@ -258,6 +325,8 @@ export type ReadAnswer = {
   /** The width the tree is drawn at, when not the screen's own. */
   readonly width?: number;
   readonly tree: Shown | null;
+  /** Said once when hidden layers were trimmed to a count. */
+  readonly folded?: string;
   readonly states?: readonly {
     readonly id: string;
     readonly name: string;
@@ -310,6 +379,9 @@ export function readScreen(
       .map(linkText);
   };
   const whole = layer === undefined;
+  // A whole screen trims what the tree shown hides (menus another state or width opens); a
+  // layer read or an expanded one opens.
+  const trimmed = root ? trim(root, depth, whole && !expand) : undefined;
   const head = {
     rev,
     screen: {
@@ -325,6 +397,7 @@ export function readScreen(
     ...(state && state !== "default" && { state }),
     ...(underOf(screen, state) && { under: underOf(screen, state) }),
     ...(wide && { width }),
+    ...(trimmed?.folded && { folded: foldedNote }),
     ...(Object.keys(picksFor(screen, state)).length > 0 && { data: picksFor(screen, state) }),
     ...(screen.states?.length && {
       states: screen.states.map((item) => ({
@@ -335,8 +408,8 @@ export function readScreen(
       })),
     }),
   };
-  if (!root) return { ...head, tree: null, links: linksOf(null, whole) };
-  const shown = trim(root, depth);
+  if (!root || !trimmed) return { ...head, tree: null, links: linksOf(null, whole) };
+  const { shown } = trimmed;
   const full = { ...head, tree: shown, links: linksOf(shown, whole) };
   if (cursor === 0 && sizeOf(full) <= answerBudget) return full;
   const kids = Array.isArray(shown.children) ? shown.children : [];
@@ -362,16 +435,49 @@ export function readScreen(
   };
 }
 
-export function tokensAnswer(file: DesignFile, query: string | undefined, cursor = 0) {
-  const uses = tokenUses(
-    allScreens(file).map((screen) => ({ screen: screen.id, root: screen.root })),
-  );
+/** The library a file's own token repeats unchanged (it changes nothing), if any. */
+function unchangedFrom(file: DesignFile, name: string): string | undefined {
+  const from = tokenProvenance(file, name);
+  if (from?.kind !== "overrides") return undefined;
+  const own = ownParts(file).tokens.set[name];
+  const theirs = file.libraries?.[from.kit]?.tokens?.[name];
+  const same =
+    own !== undefined &&
+    theirs !== undefined &&
+    isDeepStrictEqual(
+      { type: own.type, value: own.value, modes: own.modes },
+      { type: theirs.type, value: theirs.value, modes: theirs.modes },
+    );
+  return same ? from.kit : undefined;
+}
+
+export function tokensAnswer(
+  file: DesignFile,
+  query: string | undefined,
+  cursor = 0,
+  /** List the file's tokens that repeat their library's values too. */
+  unchanged = false,
+) {
+  // Uses in the file's own components count too: a library's tokens are used there.
+  const uses = tokenUses([
+    ...allScreens(file).map((screen) => ({ screen: screen.id, root: screen.root })),
+    ...Object.entries(file.components ?? {}).map(([id, component]) => ({
+      screen: id,
+      root: component.root,
+    })),
+  ]);
   // Linked libraries' tokens too: `from` the kit, or `overrides` where the file's own wins.
   const tokens = effectiveTokens(file);
-  const names = Object.keys(tokens.set)
+  const matching = Object.keys(tokens.set)
     .filter((name) => !query || name.includes(query.toLowerCase()))
     .sort();
+  const same = new Map(
+    unchanged ? [] : matching.map((name) => [name, unchangedFrom(file, name)] as const),
+  );
+  const names = matching.filter((name) => same.get(name) === undefined);
+  const repeated = matching.length - names.length;
   const page = names.slice(cursor, cursor + 200);
+  const kits = [...new Set([...same.values()].filter((kit) => kit !== undefined))].join(", ");
   return {
     modes: tokens.modes,
     tokens: Object.fromEntries(
@@ -394,6 +500,10 @@ export function tokensAnswer(file: DesignFile, query: string | undefined, cursor
         ];
       }),
     ),
+    ...(repeated > 0 &&
+      cursor === 0 && {
+        unchanged: `${repeated} the same as their library's (${kits}); unchanged: true lists them.`,
+      }),
     ...(names.length > cursor + 200 && { next: cursor + 200 }),
   };
 }
@@ -489,10 +599,10 @@ function fieldsAnswer() {
         ]),
     ),
     notes: [
-      "Only frames hold children. A screen's root is a frame of the device size.",
+      "Only frames hold children, and an instance whose component has a slot. A screen's root is a frame of the device size.",
       "Frames lay out by flex: dir column (default) or row; align is the cross axis, justify the main axis.",
       "w/h fill grows along the parent's direction and stretches across it; hug fits content; px is fixed.",
-      "Any of top/right/bottom/left pins a layer free inside its parent. sticky pins a bar while the screen scrolls.",
+      "Any of top/right/bottom/left pins a layer free inside its parent, above its unpinned text and icon siblings (put words in a frame). sticky pins a bar while the screen scrolls.",
       "overlay center|top|bottom|full draws a frame over the whole screen on its scrim (dialogs, sheets, scanners); the screen's under draws the page it covers.",
       "leading below 5 is a multiple of size, else px. tracking is in em. lines clamps with an ellipsis.",
       "Layers without id get one from their text. Values may be {token} references; read tokens for names.",
@@ -509,7 +619,7 @@ const opsAnswer = {
     "Send one ops array; nothing is kept unless every op and the result are valid. Writing a layer whose id exists replaces it; untouched layers keep their IDs. Name (id) every layer a state or link will change. Add state to an op to change only that state. Component ops: kit components.",
   ops: {
     screen:
-      '{"op":"screen","id":"pair","name":"Pair","page"?:"p1","w"?:390,"h"?:844|"hug","x"?,"y"?,"root"?:{frame…},"mode"?,"ends"?,"ref"?:asset,"refs"?:{"default/light":asset,"default/dark":asset,"failed/dark":asset,"old":null},"refNotes"?:{"default/dark":{"ignore"?:[[x,y,w,h]],"changing"?:["clock"],"specks"?:true,"scale"?:2},"old":null},"widths"?:[390,768,1280],"insets"?:[47,34],"from"?:screenToCopy,"under"?:{"screen":"settings","state"?}|null} — add, replace root, rename, resize, move page; refs are reference pictures by state/mode for look against; refNotes say what about one never compares (ignore areas, changing layers, moving specks) and its scale; widths are drawn beside it; from copies states and links; under draws that screen (same width) beneath this one, for a sheet or menu over a page',
+      '{"op":"screen","id":"pair","name":"Pair","page"?:"p1","w"?:390,"h"?:844|"hug","x"?,"y"?,"root"?:{frame…},"mode"?,"ends"?,"ref"?:asset,"refs"?:{"default/light":asset,"default/dark":asset,"failed/dark":asset,"old":null},"refNotes"?:{"default/dark":{"ignore"?:[[x,y,w,h]],"changing"?:["clock"],"specks"?:true,"scale"?:2},"old":null},"widths"?:[390,768,1280],"insets"?:[47,34],"from"?:screenToCopy,"under"?:{"screen":"settings","state"?}|null} — add, replace root, rename, resize, move page; refs are reference pictures by state/mode for look against; refNotes say what about one never compares (ignore areas, changing layers, moving specks) and its scale; widths are drawn beside it; from, for a new screen, copies another: layers (states too, unless root is given) and outgoing links; under draws that screen (same width) beneath this one, for a sheet or menu over a page',
     remove_screen: '{"op":"remove_screen","id":"pair"}',
     page: '{"op":"page","id":"settings","name":"Settings","at"?:1}',
     remove_page: '{"op":"remove_page","id":"settings"}',
@@ -526,7 +636,7 @@ const opsAnswer = {
     link: '{"op":"link","from":{"screen":"pair","state"?,"layer"?:"scan"},"on"?:"press"|"after"|"event","after"?:ms,"event"?:"Code read","label"?,"kind"?:"success"|"failure"|"choice","transition"?:"instant"|"fade"|"push"|"sheet"|"modal"|"pop","to":{"screen":"scanner","state"?}|"back"|null} — null finishes',
     unlink: '{"op":"unlink","from":{"screen":"pair","layer"?:"scan"},"on"?,"event"?,"label"?}',
     link_library:
-      '{"op":"link_library","id":"matter","from":"Matter Design System","version"?:12} — another file (ID or title) as a library at a Version saved on purpose (its newest saved one when absent; a file never saved links its current state, which becomes its first saved Version); its components draw as matter.button (instance "of":"matter.button"), its motions play as matter.nucleus (canvas "motion":"matter.nucleus"), its tokens join yours (a token of yours with the same name wins); again with a newer version updates it',
+      '{"op":"link_library","id":"matter","from":"Matter Design System","version"?:12} — another file (ID or title) as a library at a Version saved on purpose (else its newest saved one; a file never saved links as it is, its first saved Version); components draw as "of":"matter.button", motions play as "motion":"matter.nucleus", tokens join yours (yours win on a name), and modes it has that yours lacks are added; again with a newer version updates it',
     unlink_library:
       '{"op":"unlink_library","id":"matter","keep"?:"used"|"none"} — used (default) copies the components, motions and tokens this file uses into it first; none refuses while anything uses them',
     tokens:
@@ -768,31 +878,31 @@ export function kitAnswer(topic?: string, query?: string) {
         .toLowerCase()
         .split(/[\s,]+/)
         .filter(Boolean);
-      const common = Object.fromEntries(
-        Object.entries(full.common).filter(([name, spec]) =>
-          terms.some(
-            (term) => name.toLowerCase().includes(term) || spec.toLowerCase().includes(term),
-          ),
-        ),
-      );
+      // A term naming a type brings that type whole; the others find fields by name or meaning.
+      const named: readonly string[] = full.types.filter((type) => terms.includes(type));
+      const words = terms.filter((term) => !named.includes(term));
+      const matches = ([name, spec]: [string, string]) =>
+        words.some(
+          (term) => name.toLowerCase().includes(term) || spec.toLowerCase().includes(term),
+        );
+      const common = named.length
+        ? full.common
+        : Object.fromEntries(Object.entries(full.common).filter(matches));
       const byType = Object.fromEntries(
         Object.entries(full.byType)
-          .map(([type, group]) => {
-            if (terms.some((term) => type.toLowerCase().includes(term))) return [type, group];
-            const filtered = Object.fromEntries(
-              Object.entries(group).filter(([name, spec]) =>
-                terms.some(
-                  (term) => name.toLowerCase().includes(term) || spec.toLowerCase().includes(term),
-                ),
-              ),
-            );
-            return [type, filtered];
-          })
+          .map(([type, group]) =>
+            named.includes(type)
+              ? [type, group]
+              : [type, Object.fromEntries(Object.entries(group).filter(matches))],
+          )
           .filter(([, group]) => Object.keys(group as Record<string, string>).length > 0),
       );
       return Object.keys(common).length || Object.keys(byType).length
-        ? { types: full.types, common, byType, notes: full.notes }
-        : full;
+        ? { types: full.types, common, byType }
+        : {
+            types: full.types,
+            none: `No field matches "${query.trim()}"; query a field or type name, or leave query out for the whole guide.`,
+          };
     }
     case "ops": {
       if (!query?.trim()) return opsAnswer;
@@ -859,7 +969,19 @@ export function kitAnswer(topic?: string, query?: string) {
           brands: iconBrands,
         };
       }
-      return { icons: searchIcons(query, 30), brands: iconBrands };
+      const icons = searchIcons(query, 30);
+      const words = query.trim().split(/\s+/);
+      if (icons.length || words.length < 2) return { icons, brands: iconBrands };
+      // Several names in one query: each word on its own, keyed by the word that found them.
+      const each = searchIconGroups(words.join(","), 8);
+      return {
+        icons: each.groups,
+        note: "Nothing matched every word; each word alone.",
+        ...(each.omitted.length > 0 && {
+          omitted: `Only the first 16 words ran; skipped: ${each.omitted.join(", ")}`,
+        }),
+        brands: iconBrands,
+      };
     }
     case "fonts":
       return {

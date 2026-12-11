@@ -7,7 +7,7 @@
   "guides": [
     {
       "title": "Design a flow with your agent",
-      "body": "Ask Matter in chat to design a screen or flow in any visual style, or attach a reference picture to match. Edits land right on the board with Undo while open and automatic Versions always; ask for two directions to compare options side by side."
+      "body": "Ask Matter in chat to design a screen or flow in any visual style, or attach a reference picture to match. Edits land right on the board with Undo while open and automatic Versions always. A change your agent offers comes as cards to judge one at a time, in the chat or on the board: Not this, Almost or Keep, each with a comment for the agent (Almost needs one). Ask for two directions to compare them side by side."
     },
     {
       "title": "Edit directly on the board",

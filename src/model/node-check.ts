@@ -11,11 +11,12 @@ import {
   isFieldName,
   nodeTypes,
 } from "./fields.js";
+import { unknownIconMessage } from "./icons.js";
 import { motionParamsProblems } from "./motions.js";
 import { isPictureByMode, pictureIds, pictureModesProblem } from "./picture-modes.js";
 import { joinRuns, type RunStyleKey, runOf } from "./runs.js";
 import { applyDelta } from "./states.js";
-import { tokenPath, tokenValue } from "./tokens.js";
+import { tokenPath, tokenRefsIn, tokenValue } from "./tokens.js";
 import {
   limits,
   type Node,
@@ -66,13 +67,13 @@ function checkRefs(
   const refs = Array.isArray(value)
     ? value.flatMap((item) =>
         typeof item === "string"
-          ? [...item.matchAll(/\{([^}]+)\}/g)].map((m) => m[1])
+          ? tokenRefsIn(item)
           : record(item) && typeof item.color === "string"
-            ? [...item.color.matchAll(/\{([^}]+)\}/g)].map((m) => m[1])
+            ? tokenRefsIn(item.color)
             : [tokenPath(item)],
       )
     : typeof value === "string"
-      ? [...value.matchAll(/\{([^}]+)\}/g)].map((m) => m[1])
+      ? tokenRefsIn(value)
       : [];
   for (const path of refs) {
     // Words bind a row's fields with {data.name}; those aren't tokens.
@@ -111,6 +112,36 @@ function checkRefs(
   }
 }
 
+/** The refusal for a trimmed read's count sent back as a layer's children. */
+export const countedChildren = (id: unknown, count: number): string =>
+  `children: ${count} is the count a trimmed read shows, not layers. Read ${typeof id === "string" ? id : "that layer"} with layer and send its layers; leaving children out would empty it.`;
+
+/**
+ * The first place anywhere in what an op sent (a layer, a root, a layer a variant's delta adds
+ * or replaces) where a layer's children are a count, as a problem. An instance's `props` and a
+ * canvas's `params` hold the caller's own names, one of which may be `children`: a number
+ * there is theirs. A delta's `set` holds fields, not a layer, and takes no children at all.
+ */
+export function countedIn(sent: unknown, where: string, under?: string): Problem | undefined {
+  if (Array.isArray(sent)) {
+    for (const item of sent) {
+      const found = countedIn(item, where, under);
+      if (found) return found;
+    }
+    return undefined;
+  }
+  if (!record(sent)) return undefined;
+  const at = typeof sent.id === "string" ? `${where}/${sent.id}` : where;
+  const notALayer = under === "props" || under === "params" || under === "set";
+  if (!notALayer && typeof sent.children === "number")
+    return { at, message: countedChildren(sent.id, sent.children) };
+  for (const [key, inner] of Object.entries(sent)) {
+    const found = countedIn(inner, at, key);
+    if (found) return found;
+  }
+  return undefined;
+}
+
 export function checkNode(
   context: Context,
   value: unknown,
@@ -143,6 +174,10 @@ export function checkNode(
     if (key === "children") {
       if (nodeType !== "frame" && nodeType !== "instance") {
         report(context, at, `children: only a frame holds layers; wrap this ${type} in a frame.`);
+        continue;
+      }
+      if (typeof field === "number") {
+        report(context, at, countedChildren(id, field));
         continue;
       }
       if (!Array.isArray(field)) {
@@ -203,7 +238,7 @@ function checkLayerField(context: Context, at: string, type: string, key: string
   checkRefs(context, at, key, field);
   if (key === "src") checkSrc(context, at, field);
   if (key === "icon" && context.icon && !context.icon(field as string))
-    report(context, at, `icon: ${String(field)} isn't a known icon. Search kit icons.`);
+    report(context, at, `icon: ${unknownIconMessage(field as string, context.icon)}`);
   if (key === "of" && context.components && !Object.hasOwn(context.components, field as string))
     report(context, at, `of: component ${String(field)} isn't in the file.`);
   if (

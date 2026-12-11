@@ -1,6 +1,6 @@
 // Where each control leads: curves from the pressed layer (or the screen, for
 // timers and events) to its destination on the same page.
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { screenById } from "../../src/model/edit.js";
 import { linksAt } from "../../src/model/routes.js";
 import type { DesignFile, Link, Page } from "../../src/model/types.js";
@@ -55,7 +55,30 @@ export function spreadLabels(items: ArrowPath[], minGap: number): ArrowPath[] {
   });
 }
 
-export function Arrows({
+type LayerAnchor = {
+  readonly left: number;
+  readonly right: number;
+  readonly cy: number;
+};
+
+const anchorKey = (screen: string, layer: string) => `${screen}\0${layer}`;
+
+function sameAnchors(
+  a: ReadonlyMap<string, LayerAnchor>,
+  b: ReadonlyMap<string, LayerAnchor>,
+): boolean {
+  if (a.size !== b.size) return false;
+  for (const [key, value] of a) {
+    const other = b.get(key);
+    if (!other || other.left !== value.left || other.right !== value.right || other.cy !== value.cy)
+      return false;
+  }
+  return true;
+}
+
+/** Measures each link's source layer once in design pixels relative to its frame, then derives
+ * curves, loop arcs, zoom-scaled gutters and staggered labels without touching the DOM. */
+export function useArrowPaths({
   doc,
   page,
   frames,
@@ -63,23 +86,77 @@ export function Arrows({
   states,
   moved,
   active,
-  part,
+  mode,
+  enabled = true,
 }: {
   doc: DesignFile;
   page: Page;
   frames: ReadonlyMap<string, HTMLDivElement>;
   zoom: number;
   states: Readonly<Record<string, string>>;
+  /** The mode the board draws in: a mode can size the layer an arrow starts from. */
+  mode: string;
   moved?: { id: string; x: number; y: number };
   /** Only the chosen screen's outgoing links carry words, outside its frame, never overlapping. */
   active?: string;
-  /** Lines go under the frames, labels over them: the board draws this twice. */
-  part: "lines" | "labels";
-}) {
-  const [paths, setPaths] = useState<ArrowPath[]>([]);
+  enabled?: boolean;
+}): readonly ArrowPath[] {
+  const [anchors, setAnchors] = useState<ReadonlyMap<string, LayerAnchor>>(() => new Map());
+
+  // The links that apply to the state each screen shows: a state's own link replaces Default's.
+  // Resolved once per design/state change and shared by both measuring and path derivation.
+  const shownLinks = useMemo(() => {
+    if (!enabled) return [];
+    const all = doc.links;
+    if (!all?.length) return [];
+    const linked = new Set(all.map((link) => link.from.screen));
+    return page.screens.flatMap((screen) =>
+      linked.has(screen.id) ? linksAt(doc, { screen: screen.id, state: states[screen.id] }) : [],
+    );
+  }, [doc, page, states, enabled]);
+
   // Measured after the commit: the board's frames re-register their elements in its layout
   // phase, after this component's layout effects would run.
   useEffect(() => {
+    void mode;
+    if (!enabled) return;
+    const next = new Map<string, LayerAnchor>();
+    const arts = new Map<
+      string,
+      { frame: HTMLDivElement; artRect: DOMRect; scale: number } | null
+    >();
+    for (const link of shownLinks) {
+      if (!link.from.layer || link.to === null || link.to === "back") continue;
+      const screenId = link.from.screen;
+      const key = anchorKey(screenId, link.from.layer);
+      if (next.has(key)) continue;
+      let screenArt = arts.get(screenId);
+      if (screenArt === undefined) {
+        const frame = frames.get(screenId);
+        const art = frame?.querySelector<HTMLElement>(".screens-art");
+        if (frame && art) {
+          const artRect = art.getBoundingClientRect();
+          screenArt = { frame, artRect, scale: artRect.width / art.offsetWidth || 1 };
+        } else {
+          screenArt = null;
+        }
+        arts.set(screenId, screenArt);
+      }
+      if (!screenArt) continue;
+      const el = screenArt.frame.querySelector(`[data-layer="${CSS.escape(link.from.layer)}"]`);
+      if (!el) continue;
+      const r = el.getBoundingClientRect();
+      next.set(key, {
+        left: (r.left - screenArt.artRect.x) / screenArt.scale,
+        right: (r.right - screenArt.artRect.x) / screenArt.scale,
+        cy: (r.top + r.height / 2 - screenArt.artRect.y) / screenArt.scale,
+      });
+    }
+    setAnchors((prev) => (sameAnchors(prev, next) ? prev : next));
+  }, [shownLinks, frames, enabled, mode]);
+
+  return useMemo(() => {
+    if (!enabled) return [];
     const onPage = new Map(
       page.screens.map((screen) => [
         screen.id,
@@ -99,10 +176,6 @@ export function Arrows({
       }
     >();
     const all = doc.links ?? [];
-    // The links that apply to the state each screen shows: a state's own link replaces Default's.
-    const shownLinks = [...onPage.values()].flatMap((screen) =>
-      linksAt(doc, { screen: screen.id, state: states[screen.id] }),
-    );
     const gutter = 12 / zoom;
     for (const link of shownLinks) {
       const index = all.indexOf(link);
@@ -117,15 +190,10 @@ export function Arrows({
       let sx = forward ? from.x + from.w : from.x;
       let sy = from.y + 60;
       if (link.from.layer) {
-        const frame = frames.get(from.id);
-        const art = frame?.querySelector<HTMLElement>(".screens-art");
-        const el = frame?.querySelector(`[data-layer="${CSS.escape(link.from.layer)}"]`);
-        if (!art || !el) continue;
-        const a = art.getBoundingClientRect();
-        const r = el.getBoundingClientRect();
-        const scale = a.width / art.offsetWidth || 1;
-        sx = from.x + ((forward ? r.right : r.left) - a.x) / scale;
-        sy = from.y + (r.top + r.height / 2 - a.y) / scale;
+        const box = anchors.get(anchorKey(from.id, link.from.layer));
+        if (!box) continue;
+        sx = from.x + (forward ? box.right : box.left);
+        sy = from.y + box.cy;
       }
       const kind: ArrowPath["kind"] =
         link.kind === "failure"
@@ -208,8 +276,20 @@ export function Arrows({
         kind: loop.kind,
       });
     }
-    setPaths(spreadLabels(next, 26 / zoom));
-  }, [doc, page, frames, states, moved, active, zoom]);
+    return spreadLabels(next, 26 / zoom);
+  }, [anchors, doc, page, shownLinks, moved, active, zoom, enabled]);
+}
+
+export function Arrows({
+  paths,
+  zoom,
+  part,
+}: {
+  paths: readonly ArrowPath[];
+  zoom: number;
+  /** Lines go under the frames, labels over them: the board draws this twice. */
+  part: "lines" | "labels";
+}) {
   if (!paths.length) return null;
   const stroke = Math.max(1, 1.5 / zoom);
   return (
@@ -219,26 +299,28 @@ export function Arrows({
       aria-hidden="true"
       style={{ overflow: "visible" }}
     >
-      <defs>
-        <marker
-          id="screens-arrowhead"
-          viewBox="0 0 10 10"
-          refX="9"
-          refY="5"
-          markerWidth="7"
-          markerHeight="7"
-          orient="auto-start-reverse"
-        >
-          <path
-            d="M1 1 L9 5 L1 9"
-            fill="none"
-            stroke="context-stroke"
-            strokeWidth="1.6"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        </marker>
-      </defs>
+      {part === "lines" && (
+        <defs>
+          <marker
+            id="screens-arrowhead"
+            viewBox="0 0 10 10"
+            refX="9"
+            refY="5"
+            markerWidth="7"
+            markerHeight="7"
+            orient="auto-start-reverse"
+          >
+            <path
+              d="M1 1 L9 5 L1 9"
+              fill="none"
+              stroke="context-stroke"
+              strokeWidth="1.6"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </marker>
+        </defs>
+      )}
       {paths.map((path) => (
         <g key={path.key} className={`screens-arrow ${path.kind}`}>
           {part === "lines" && (

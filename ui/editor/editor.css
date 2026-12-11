@@ -39,12 +39,15 @@
   list-style: none;
   margin: 0;
   padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
 }
 .screens-row {
   position: relative;
   display: flex;
   align-items: center;
-  min-height: 32px;
+  min-height: 30px;
   border-radius: var(--matter-radius);
   color: var(--matter-text-secondary);
   transition: background-color var(--matter-motion-quick) var(--matter-ease-out);
@@ -52,7 +55,7 @@
 .screens-row:hover {
   background: var(--matter-hover);
 }
-.screens-row[aria-current="true"] {
+.screens-row[aria-current="true"]:not(.screens-file-row) {
   background: var(--matter-selection);
   color: var(--matter-text);
 }
@@ -64,7 +67,7 @@
   gap: 8px;
   flex: 1;
   min-width: 0;
-  min-height: 32px;
+  min-height: 30px;
   padding: 4px 8px;
   border-radius: inherit;
   cursor: pointer;
@@ -79,25 +82,53 @@
   white-space: nowrap;
   min-width: 0;
 }
+/* A file's row ends in one slot: its dot at rest, its menu when reached for. The name keeps
+   the rest of the row, so fewer names need a second line. */
 .screens-file-row .screens-row-pick {
-  flex-direction: column;
-  align-items: flex-start;
-  justify-content: center;
-  gap: 1px;
-  min-height: 36px;
+  padding: 5px 26px 5px 8px;
+  line-height: 1.35;
 }
-.screens-file-row .screens-row-title {
-  font-weight: 500;
+.screens-file-row:not(.screens-deleted-row) .screens-row-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
+  overflow-wrap: break-word;
 }
 .screens-file[data-open] > .screens-file-row {
   color: var(--matter-text);
+}
+.screens-file-row[aria-current="true"] .screens-row-title {
+  font-weight: 600;
 }
 .screens-row-meta {
   font-size: 11.5px;
   color: var(--matter-text-faint);
 }
+/* The dot ends the row, so the dots of a list line up at its edge. */
 .screens-row-waiting {
-  color: var(--matter-warn);
+  position: absolute;
+  inset-inline-end: 10px;
+  top: 50%;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--matter-warn);
+  translate: 0 -50%;
+}
+@media (hover: hover) {
+  .screens-file-row:is(:hover, :focus-within) .screens-row-waiting {
+    visibility: hidden;
+  }
+}
+/* Where nothing hovers the menu always shows: the dot stands before it. */
+@media (hover: none) {
+  .screens-file-row .screens-row-pick {
+    padding-inline-end: 46px;
+  }
+  .screens-row-waiting {
+    inset-inline-end: 34px;
+  }
 }
 .screens-row-glyph {
   flex-shrink: 0;
@@ -114,11 +145,18 @@
   opacity: 0;
   margin-right: 2px;
 }
+.screens-file-row .screens-row-menu {
+  position: absolute;
+  inset-inline-end: 2px;
+  top: 50%;
+  margin: 0;
+  translate: 0 -50%;
+}
 .screens-row:hover .screens-row-menu,
 .screens-row:focus-within .screens-row-menu,
-.screens-row[aria-current="true"] .screens-row-menu,
 .screens-page-head:hover .screens-row-menu,
-.screens-page-head:focus-within .screens-row-menu {
+.screens-page-head:focus-within .screens-row-menu,
+.screens-row[aria-current="true"]:not(.screens-file-row) .screens-row-menu {
   opacity: 1;
 }
 @media (hover: none) {
@@ -129,14 +167,30 @@
 .screens-parts {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 2px 0 8px 10px;
+  gap: 1px;
+  margin: 1px 0 7px 9px;
+  padding: 0 0 0 3px;
+  box-shadow: inset 1px 0 0 var(--matter-border-subtle);
+}
+.screens-parts .screens-row {
+  min-height: 28px;
+}
+.screens-parts .screens-row-pick {
+  min-height: 28px;
+  padding: 3px 8px;
+}
+.screens-page {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
 }
 .screens-page-head {
+  box-sizing: border-box;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 8px 4px 2px 8px;
+  min-height: 28px;
+  padding: 2px 2px 2px 8px;
   font-size: 11.5px;
   font-weight: 500;
   color: var(--matter-text-faint);
@@ -172,28 +226,44 @@
 .screens-screen-row[data-dragged] {
   opacity: 0.5;
 }
+/* A screen's menu takes its room only when reached for, so its name keeps the row. */
+@media (hover: hover) {
+  .screens-screen-row:not(:hover, :focus-within, [aria-current="true"])
+    .screens-row-menu:not([aria-expanded="true"]) {
+    display: none;
+  }
+}
 .screens-add-page {
   all: unset;
   box-sizing: border-box;
   display: flex;
   align-items: center;
-  gap: 6px;
-  margin: 6px 0 2px;
-  padding: 4px 8px;
+  gap: 8px;
+  width: 100%;
+  min-height: 28px;
+  margin: 0;
+  padding: 3px 8px;
   border-radius: var(--matter-radius);
   color: var(--matter-text-faint);
-  font-size: 12px;
+  font-size: 13px;
   cursor: pointer;
-  transition: color var(--matter-motion-quick) var(--matter-ease-out);
+  transition:
+    background-color var(--matter-motion-quick) var(--matter-ease-out),
+    color var(--matter-motion-quick) var(--matter-ease-out);
 }
-.screens-add-page:hover {
+.screens-add-page:hover:not(:disabled) {
+  background: var(--matter-hover);
   color: var(--matter-text-secondary);
+}
+.screens-add-page:hover:not(:disabled) .screens-row-glyph {
+  color: inherit;
+}
+.screens-add-page:disabled {
+  cursor: default;
+  opacity: 0.5;
 }
 .screens-add-page:focus-visible {
   box-shadow: var(--matter-focus-ring);
-}
-.screens-screen-row .screens-row-pick {
-  min-height: 30px;
 }
 .screens-layers .screens-row {
   min-height: 26px;
@@ -205,10 +275,8 @@
   min-height: 26px;
   padding-block: 2px;
   padding-inline-start: 2px;
-  font-size: 12.5px;
-}
-.screens-layers .screens-row-pick {
   gap: 6px;
+  font-size: 12.5px;
 }
 /* A long name shows its end while the row is pointed at or focused: the ellipsis moves to
    the start, and the words keep their own order. */
@@ -261,7 +329,8 @@
   display: flex;
   align-items: center;
   gap: 5px;
-  max-width: 100%;
+  flex: 1;
+  min-width: 0;
 }
 .screens-file-chevron {
   flex-shrink: 0;
@@ -302,6 +371,15 @@
   color: var(--matter-text-faint);
   cursor: pointer;
 }
+@media (pointer: coarse) {
+  .screens-row,
+  .screens-row-pick,
+  .screens-parts .screens-row,
+  .screens-parts .screens-row-pick,
+  .screens-add-page {
+    min-height: 40px;
+  }
+}
 
 /* The stage: board, dock and notices */
 .screens-stage {
@@ -324,12 +402,19 @@
     transparent 1.2px
   );
 }
+/* Moved by its transform alone. It is not promoted to a layer of its own (`will-change`):
+   that made the browser lift every screen over it into a layer too, and sort them all again
+   on each tick of a pan or a zoom. */
 .screens-world {
   position: absolute;
   left: 0;
   top: 0;
   transform-origin: 0 0;
-  will-change: transform;
+}
+/* The board's zoom is for its marks, which stand beside each drawn screen; nothing inside a
+   drawn screen reads it, so it stops here and a zoom restyles the marks alone. */
+.screens-board .screens-art {
+  --screens-zoom: 1;
 }
 .screens-board[data-easing] .screens-world {
   transition: transform var(--matter-motion-move) var(--matter-ease-move);

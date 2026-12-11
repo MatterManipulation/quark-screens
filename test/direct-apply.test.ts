@@ -294,6 +294,42 @@ describe("direct apply by default; proposals on option, boundary or conflict", (
               }),
             );
             expect(missingBase).toMatchObject({ code: "SCREENS_FILE_CHANGED" });
+            // 5. A tokens op answers added, changed, removed and the file's total (matching outline).
+            const beforeOut = answer(yield* quark.agent.call(Design.outline, { file }));
+            const beforeTotal = Number(beforeOut.tokens);
+            const tokEdit = answer(
+              yield* quark.agent.call(Design.edit, {
+                file,
+                ops: [
+                  {
+                    op: "tokens",
+                    set: {
+                      "color.brand-a": { type: "color", value: "#112233" },
+                      "color.brand-b": { type: "color", value: "#445566" },
+                      "color.text": { type: "color", modes: { light: "#101010", dark: "#f0f0f0" } },
+                      "space.1": null,
+                    },
+                  },
+                ],
+              }),
+            );
+            const afterOut = answer(yield* quark.agent.call(Design.outline, { file }));
+            expect(tokEdit.tokens).toEqual({
+              added: 2,
+              changed: 1,
+              removed: 1,
+              total: beforeTotal + 1,
+            });
+            expect(afterOut.tokens).toBe(beforeTotal + 1);
+
+            // A mode-only tokens op still answers { total } even with zero added/changed/removed.
+            const modeOnly = answer(
+              yield* quark.agent.call(Design.edit, {
+                file,
+                ops: [{ op: "tokens", modes: ["light", "dark", "contrast"] }],
+              }),
+            );
+            expect(modeOnly.tokens).toEqual({ total: beforeTotal + 1 });
           }),
         ),
       ),

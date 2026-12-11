@@ -28,7 +28,7 @@ describe("notes in the store", () => {
     // Back to how version 2 left it.
     const raw = new Database(join(dir, "screens-v2.sqlite"));
     raw.exec(
-      "DROP TABLE notes; DROP TABLE reviews; ALTER TABLE files DROP COLUMN deleted; ALTER TABLE versions DROP COLUMN saved;",
+      "ALTER TABLE proposals DROP COLUMN agent; ALTER TABLE proposals DROP COLUMN story; DROP TABLE notes; DROP TABLE reviews; ALTER TABLE files DROP COLUMN deleted; ALTER TABLE versions DROP COLUMN saved;",
     );
     raw.pragma("user_version = 2");
     raw.close();

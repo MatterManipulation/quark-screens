@@ -2,7 +2,7 @@
 // sample of the data sets the screen repeats over. A promise that needs the laid-out screen
 // (a hugging size) is unknown here, not passed.
 
-import { layerContrast } from "./contrast.js";
+import { layerContrast, shownBelow } from "./contrast.js";
 import { screenSets, shownTree } from "./data.js";
 import { screenById } from "./edit.js";
 import { modesOf } from "./findings.js";
@@ -140,7 +140,7 @@ function runOne(file: DesignFile, check: Check, reached: ReadonlySet<string>): C
         if (found === undefined)
           note({ unknown: "no words on a plain ground" }, caseName(item, mode));
         else if (found < ratio)
-          note({ fail: `${found}:1 (needs ${ratio}:1)` }, caseName(item, mode));
+          note({ fail: `${shownBelow(found, ratio)}:1 (needs ${ratio}:1)` }, caseName(item, mode));
       }
   }
   if (all.length > cases.length)

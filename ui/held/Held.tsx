@@ -3,13 +3,15 @@
 // and Compare, Keep or Discard an agent's waiting change, with Undo after Keep.
 import { type GluonProps, useLive, useMatterVariables, useRead } from "@matter/sdk/window";
 import { Button, Icon, ListState, Tooltip } from "@matter/ui";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { screenById } from "../../src/model/edit.js";
 import { assetUrlIn } from "../../src/model/files.js";
 import type { DesignFile } from "../../src/model/types.js";
 import { Library, type OpenFile } from "../../src/service.js";
 import { Fitted } from "../art/Fitted.js";
 import { registerFonts } from "../art/fonts.js";
+import { Deck, deckOptionOf } from "../deck/Deck.js";
+import { clearDeck } from "../deck/store.js";
 import { parseDoc } from "../editor/useDesign.js";
 import { Player } from "../play/Player.js";
 import type { views } from "../views.js";
@@ -61,9 +63,11 @@ export function HeldDesign({
       open={open}
       target={target}
       place={place}
+      framed={Boolean(framed)}
       assetsDir={assets}
       fileUrl={(path) => client.fileUrl(path)}
       onOpen={framed ? undefined : () => openPlace("main", { at: id })}
+      onExpand={(card) => openPlace("main", { at: id, review: true, card })}
     />
   );
 }
@@ -72,16 +76,29 @@ type CardProps = {
   readonly open: OpenFile;
   readonly target: Target;
   readonly place: GluonProps<typeof views>["place"];
+  readonly framed: boolean;
   readonly assetsDir: string;
   readonly fileUrl: (path: string) => string;
   /** Where Matter draws no frame: the way to Screens' window. */
   readonly onOpen: (() => void) | undefined;
+  /** Open the review deck big in Screens' window at a specific card. */
+  readonly onExpand: (card: string) => void;
 };
 
-function Card({ open, target, place, assetsDir, fileUrl, onOpen }: CardProps) {
+function Card({ open, target, place, framed, assetsDir, fileUrl, onOpen, onExpand }: CardProps) {
   const scheme = useMatterVariables()["color-scheme"];
   const current = parseDoc(open.doc);
   const proposal = open.proposals[0];
+  const deck = deckOptionOf(proposal);
+  // Keep the deck mounted while an answer is in flight or Done is showing after the proposal leaves.
+  const [holdingDeck, setHoldingDeck] = useState(false);
+  useEffect(() => {
+    if (!deck && !holdingDeck) clearDeck(open.id);
+  }, [open.id, deck, holdingDeck]);
+  const assetUrlOf = useCallback(
+    (doc: DesignFile) => assetUrlIn(doc, assetsDir, fileUrl),
+    [assetsDir, fileUrl],
+  );
   // The agent's options: the card shows the one picked (the first until a tap).
   const [picked, setPicked] = useState<string | undefined>();
   const option = pickedOption(proposal, picked);
@@ -111,6 +128,21 @@ function Card({ open, target, place, assetsDir, fileUrl, onOpen }: CardProps) {
     state: state === DEFAULT_STATE ? undefined : state,
     doc: shownDoc,
   });
+
+  if (deck || holdingDeck) {
+    return (
+      <Deck
+        open={open}
+        current={current}
+        place={place}
+        framed={framed}
+        assetUrlOf={assetUrlOf}
+        onOpen={onOpen}
+        onExpand={onExpand}
+        onHoldChange={setHoldingDeck}
+      />
+    );
+  }
 
   const compare = (on: boolean) => {
     if (on && option && screen) {

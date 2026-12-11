@@ -2,15 +2,18 @@ import { randomUUID } from "node:crypto";
 import { Call, callLine, type Handlers } from "@matter/sdk/backend";
 import * as Effect from "effect/Effect";
 import { changes } from "../changes.js";
+import { cardsOf, mergeStory, storyProblem, untold } from "../model/cards.js";
 import { applyOps, type Op, screenById } from "../model/edit.js";
 import { assetExtensions } from "../model/files.js";
 import { sanitizeFontFamily } from "../model/font-meta.js";
 import { isIcon } from "../model/icons.js";
+import { effectiveTokens } from "../model/library-view.js";
 import { mergeDocs } from "../model/merge.js";
 import { boundaryProblem, brokenBoundary, targetOption } from "../model/options.js";
 import { splitRestore } from "../model/restore.js";
 import type { Asset } from "../model/types.js";
 import { checkFile } from "../model/validate.js";
+import { optionNames, type Proposal } from "../proposals.js";
 import { type Design, EditRejected, FileChanged } from "../service.js";
 import { fallbackFontFamily } from "../woff2.js";
 import { type PathFiles, pictureOf, readPaths } from "./asset-paths.js";
@@ -151,12 +154,16 @@ export function designEdit(core: Core) {
 function makeEditLocked(core: Core) {
   const { db, lane, resolve, docAtRev, ownProposal, putProposal, commit, attach, lastAct } = core;
   return Effect.fn(function* (
-    { file, ops, note, base, option, boundary }: DesignIn<"edit">,
+    { file, ops, note, base, option, boundary, story }: DesignIn<"edit">,
     files: PathFiles,
   ) {
     const entry = yield* resolve(file);
-    const author = authorOf((yield* Call).agent);
+    const agent = (yield* Call).agent;
+    const author = authorOf(agent);
     const own = ownProposal(entry, author);
+    const refuse = (problems: string) => new EditRejected({ step: 1, problems });
+    const storyRefused = storyRefusal(ops.length, story, option, own, author !== null);
+    if (storyRefused) return yield* refuse(storyRefused);
     const staleBase = base !== undefined && !own && base !== entry.row.rev;
     if (staleBase && author === null) return yield* new FileChanged({ rev: entry.row.rev });
     const staleDoc = staleBase ? docAtRev(entry.row.id, base) : undefined;
@@ -164,7 +171,6 @@ function makeEditLocked(core: Core) {
     const baseDoc = own?.baseDoc ?? staleDoc ?? entry.doc;
     const baseRev = own?.base ?? (staleBase ? base : entry.row.rev);
     const target = targetOption(own?.options ?? [], option, baseDoc);
-    const refuse = (problems: string) => new EditRejected({ step: 1, problems });
     if (target.kind === "refuse") return yield* refuse(target.problem);
     const before = target.options[target.index] ?? { name: "", doc: baseDoc };
     // A promise only grows: a later boundary adds to the one the person already saw.
@@ -208,13 +214,16 @@ function makeEditLocked(core: Core) {
       return yield* refuse(
         `this option promised to leave ${broken.slice(0, 4).join(", ")} as they are.`,
       );
+    const wrongLine = (story ?? []).map((line) => storyProblem(result.file, line)).find(Boolean);
+    if (wrongLine) return yield* refuse(wrongLine);
     yield* publishAssets(core, prepared.pending);
     // A batch that leaves the design as it was (a repeated send) changes nothing.
     // On a stale base, compare against the live file so requesting the old value still detects conflicts.
     const unchanged = staleBase
       ? encode(result.file) === encode(entry.doc)
       : encode(result.file) === encode(before.doc);
-    if (unchanged && !boundary)
+    // A story stages nothing new on its own: it only adds words to a change already waiting.
+    if (unchanged && !boundary && !(story && own))
       return json({
         rev: entry.row.rev,
         changed: [],
@@ -236,7 +245,7 @@ function makeEditLocked(core: Core) {
             : "Changed the file's tokens, links, data or checks"),
       200,
     );
-    const staged = option !== undefined || boundary !== undefined;
+    const staged = option !== undefined || boundary !== undefined || story !== undefined;
     // Apply directly by default; stage a proposal only for explicit options/boundaries,
     // an already-open proposal, or a concurrent-edit conflict against a moved `base`.
     let mergedDirect = result.file;
@@ -266,6 +275,15 @@ function makeEditLocked(core: Core) {
         ? { ...item, doc: result.file, ...(promised && { boundary: promised }) }
         : item,
     );
+    // An earlier line whose screen, state or layer this edit took away goes with it.
+    const told =
+      story || own?.story
+        ? mergeStory(own?.story ?? [], story ?? []).filter(
+            (line) => !storyProblem(result.file, line),
+          )
+        : undefined;
+    // The agent is told when the person answers; the latest call's is the one still there.
+    const offered = { ...(agent && { agent }), ...(told && { story: told }) };
     if (propose && author)
       yield* putProposal(
         entry.row.id,
@@ -276,6 +294,7 @@ function makeEditLocked(core: Core) {
               options,
               note: note ? summary : own.note,
               at: Date.now(),
+              ...offered,
             }
           : {
               id: randomUUID().slice(0, 8),
@@ -286,6 +305,7 @@ function makeEditLocked(core: Core) {
               note: summary,
               at: Date.now(),
               options,
+              ...offered,
             },
       );
     else {
@@ -307,11 +327,27 @@ function makeEditLocked(core: Core) {
       );
     }
     const named = options.map((item) => item.name).filter(Boolean);
+    const finalDoc = propose ? result.file : mergedDirect;
     const first = result.touched[0];
-    if (first && screenById(propose ? result.file : mergedDirect, first.screen))
+    if (first && screenById(finalDoc, first.screen))
       yield* attach(entry.row.id, first.screen, first.state);
     else yield* attach(entry.row.id);
     const counted = changes(before.doc, result.file);
+    const hasTokensOp = (prepared.ops as Op[]).some((op) => op.op === "tokens");
+    const tokens =
+      counted.tokens || hasTokensOp
+        ? {
+            ...(counted.tokenDiff.added && { added: counted.tokenDiff.added }),
+            ...(counted.tokenDiff.changed && { changed: counted.tokenDiff.changed }),
+            ...(counted.tokenDiff.removed && { removed: counted.tokenDiff.removed }),
+            total: Object.keys(effectiveTokens(finalDoc).set).length,
+          }
+        : undefined;
+    // Missing words are never refused: the answer names what has none yet.
+    const wordless =
+      propose && told && options.length === 1 && options[0]?.name === ""
+        ? untold(cardsOf(baseDoc, result.file, told, summary), told)
+        : [];
     return {
       rev,
       ...(restoring !== undefined && { restored: restoring }),
@@ -321,7 +357,7 @@ function makeEditLocked(core: Core) {
           item.state ? `${item.screen}:${item.state}` : item.screen,
         ),
       ],
-      ...(counted.tokens && { tokens: counted.tokens }),
+      ...(tokens && { tokens }),
       ...(counted.links && { links: counted.links }),
       ...(counted.data && { data: counted.data }),
       ...(counted.checks && { checks: counted.checks }),
@@ -336,11 +372,31 @@ function makeEditLocked(core: Core) {
           ? `Options waiting for the person's pick: ${named.join(", ")}. Look at each with option.`
           : conflict
             ? "Conflicts with newer edits; waiting for the person to Keep or Discard."
-            : "Waiting for the person to Keep it; your next edits add to it.",
+            : told
+              ? "Waiting for the person to judge it card by card; your next edits add to it."
+              : "Waiting for the person to Keep it; your next edits add to it.",
+      }),
+      ...(wordless.length && {
+        story: `No story line yet for ${wordless.join(", ")}: add one each (story alone, no ops) so the person knows what to look at.`,
       }),
       next: `${LOOK_FIRST} The card is already shown.`,
     };
   }, lane.withPermit);
+}
+
+/** Why `story` can't go with this edit, in plain words; undefined when it can. */
+function storyRefusal(
+  ops: number,
+  story: readonly unknown[] | undefined,
+  option: string | undefined,
+  own: Proposal | undefined,
+  byAgent: boolean,
+): string | undefined {
+  if (!story) return ops ? undefined : "ops: give at least one op, or story alone.";
+  if (!byAgent) return "story: only an agent offers a change.";
+  if (option !== undefined || optionNames(own).length)
+    return "story: it is for one change; named options are picked whole, so leave option out.";
+  if (!ops && !own) return "story: you have no waiting change on this file; send ops with it.";
 }
 
 export const editDescribe =

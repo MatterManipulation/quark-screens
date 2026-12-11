@@ -1240,8 +1240,16 @@ describe("motion ops, answers, partial keep, and 3-way merge", () => {
       nucleus: "Nucleus: shape galaxy|blackHole",
     });
     const readRes = readMotion(added.file, 2, "nucleus");
-    expect(readRes?.motion.code).toBe(SAMPLE_MOTION_CODE);
+    expect(readRes?.motion.code).toBeUndefined();
+    expect(readRes?.motion.codeBytes).toBe(new TextEncoder().encode(SAMPLE_MOTION_CODE).byteLength);
     expect(readRes?.motion.tokens).toEqual(["color.accent"]);
+    expect(readRes?.motion.params).toEqual({
+      shape: { kind: "choice", options: ["galaxy", "blackHole"], default: "galaxy" },
+    });
+    expect(readRes?.source).toContain("source: true");
+    const withSource = readMotion(added.file, 2, "nucleus", true);
+    expect(withSource?.motion.code).toBe(SAMPLE_MOTION_CODE);
+    expect(withSource?.source).toBeUndefined();
     const kitMotions = kitAnswer("motions") as { notes: string[]; ops: Record<string, string> };
     expect(kitMotions.ops.motion).toBeDefined();
     expect(kitMotions.ops.remove_motion).toBeDefined();

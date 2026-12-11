@@ -92,6 +92,15 @@ export function isIcon(name: string): boolean {
 
 export const iconCount = Object.keys(lucideCatalog.icons).length + Object.keys(matterIcons).length;
 
+function scoreIconWord(name: string, tags: readonly string[], word: string): number {
+  if (name === word) return 10;
+  if (name.split(/[-:]/).includes(word)) return 6;
+  if (name.includes(word)) return 3;
+  if (tags.includes(word)) return 2;
+  if (tags.some((tag) => tag.includes(word))) return 1;
+  return 0;
+}
+
 /** Names whose name or tags match every word of the query, best matches first. */
 export function searchIcons(query: string, limit = 24): string[] {
   const words = query
@@ -103,12 +112,9 @@ export function searchIcons(query: string, limit = 24): string[] {
   const consider = (name: string, tags: readonly string[]) => {
     let score = 0;
     for (const word of words) {
-      if (name === word) score += 10;
-      else if (name.split(/[-:]/).includes(word)) score += 6;
-      else if (name.includes(word)) score += 3;
-      else if (tags.includes(word)) score += 2;
-      else if (tags.some((tag) => tag.includes(word))) score += 1;
-      else return;
+      const hit = scoreIconWord(name, tags, word);
+      if (!hit) return;
+      score += hit;
     }
     scored.push([name, score - name.length / 100]);
   };
@@ -119,6 +125,56 @@ export function searchIcons(query: string, limit = 24): string[] {
     .sort((a, b) => b[1] - a[1])
     .slice(0, limit)
     .map(([name]) => name);
+}
+
+/** Up to `limit` known icons nearest an unknown name, using the same word match as search. */
+export function nearestIcons(
+  raw: string,
+  limit = 3,
+  accept: (name: string) => boolean = isIcon,
+): string[] {
+  const words = [
+    ...new Set(
+      raw
+        .toLowerCase()
+        .split(/[\s,:-]+/)
+        .filter(Boolean),
+    ),
+  ];
+  if (!words.length) return [];
+  const all: [string, number][] = [];
+  const partial: [string, number][] = [];
+  const consider = (name: string, tags: readonly string[]) => {
+    if (!accept(name)) return;
+    let score = 0;
+    let hits = 0;
+    for (const word of words) {
+      const hit = scoreIconWord(name, tags, word);
+      if (hit > 0) {
+        score += hit;
+        hits++;
+      }
+    }
+    if (hits === words.length) all.push([name, score - name.length / 100]);
+    else if (hits > 0) partial.push([name, hits * 20 + score - name.length / 100]);
+  };
+  for (const [name, icon] of Object.entries(matterIcons)) consider(name, icon.tags);
+  for (const name of Object.keys(lucideCatalog.icons))
+    consider(name, lucideCatalog.tags[name] ?? []);
+  const pick = all.length ? all : partial;
+  return pick
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, limit)
+    .map(([name]) => name);
+}
+
+/** Plain refusal for an unknown icon name, naming up to three nearest matches when any exist. */
+export function unknownIconMessage(
+  name: string,
+  accept: (name: string) => boolean = isIcon,
+): string {
+  const near = nearestIcons(name, 3, accept);
+  return `${name} isn't a known icon.${near.length ? ` Did you mean ${near.join(", ")}?` : " Search kit icons."}`;
 }
 
 /** Comma-separated icon lookup: one batch call resolves several terms at once. */

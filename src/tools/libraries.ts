@@ -148,7 +148,13 @@ export function libraryLinks(core: Core) {
       const rev = version ?? core.db.latestSaved().get(linked.file) ?? linked.rev;
       const pinned = pinLibrary(core, entry, { id, from: linked.file, version: rev });
       if ("refused" in pinned.source) return yield* new VersionGone();
-      const next = applyLibraryLink(entry.doc, id, pinned.source.library, pinned.source.assets);
+      const next = applyLibraryLink(
+        entry.doc,
+        id,
+        pinned.source.library,
+        pinned.source.assets,
+        pinned.source.modes,
+      );
       if (!next.ok) return yield* rejected(next.problem);
       return { linked, library: pinned.source.library, next: next.doc };
     });
@@ -158,8 +164,8 @@ export function libraryLinks(core: Core) {
       const entry = yield* current(file, base);
       const pinned = pinLibrary(core, entry, { id, from, version });
       if ("refused" in pinned.source) return yield* rejected(pinned.source.refused);
-      const { library: linked, assets } = pinned.source;
-      const doc = yield* checked(applyLibraryLink(entry.doc, id, linked, assets));
+      const { library: linked, assets, modes } = pinned.source;
+      const doc = yield* checked(applyLibraryLink(entry.doc, id, linked, assets, modes));
       yield* finishPins(core, [pinned], YOU);
       const rev = yield* save(entry, doc, `Linked ${linked.title}`);
       return { rev, version: linked.rev };

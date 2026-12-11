@@ -1,9 +1,7 @@
-// Compare: what the picked option changes, now beside proposed. The proposed side is what
-// Keep would make: the proposal merged over the file as it is now, each side drawing its
-// own pictures. Screens first, each as two pictures; then components, each drawn alone at
-// 1:1; then tokens, links, pictures, pages and the rest as rows. With one
-// change (no named options) each part has a checkbox, and a part a chosen one needs shows
-// what brings it.
+// Compare: what a named option (or library update) changes, now beside proposed.
+// The proposed side is what Keep would make: the proposal merged over the file as it is now,
+// each side drawing its own pictures. Screens first, each as two pictures; then components,
+// each drawn alone at 1:1; then tokens, links, pictures, pages and the rest as rows.
 import "./keep.css";
 import { Button } from "@matter/ui";
 import { screenById } from "../../../src/model/edit.js";
@@ -11,12 +9,9 @@ import { effectiveComponents } from "../../../src/model/library-view.js";
 import type { DesignFile } from "../../../src/model/types.js";
 import type { OptionWire, PartWire } from "../../../src/service.js";
 import { Fitted } from "../../art/Fitted.js";
-import { nameList } from "../../held/choices.js";
 import { variantLabel } from "../components/model.js";
-import { Check } from "./Check.js";
 import { ComponentPair, changedVariant } from "./ComponentPair.js";
 import { type AssetUrlOf, SideView } from "./SideView.js";
-import type { PartsChoice } from "./useParts.js";
 import { changedState, groupTitles, partSide } from "./values.js";
 
 type Props = {
@@ -27,26 +22,7 @@ type Props = {
   readonly mode: string;
   readonly assetUrlOf: AssetUrlOf;
   readonly onGoTo: (screen: string) => void;
-  /** The checklist, when the change can be kept part by part. */
-  readonly choice?: PartsChoice;
 };
-
-function PartCheck({ part, choice }: { readonly part: PartWire; readonly choice: PartsChoice }) {
-  const on = choice.chosen.has(part.id);
-  return (
-    <Check
-      checked={on ? true : choice.brought.has(part.id) ? "mixed" : false}
-      label={`Keep ${part.name}`}
-      onChange={(next) => choice.toggle(part.id, next)}
-    />
-  );
-}
-
-/** "Comes with Pairing failed": why an unchecked part is kept anyway. */
-function Brought({ part, choice }: { readonly part: PartWire; readonly choice?: PartsChoice }) {
-  const by = choice?.brought.get(part.id);
-  return by ? <span className="screens-keep-brought">Comes with {nameList(by)}</span> : null;
-}
 
 const changeWords: Readonly<Record<PartWire["change"], string | undefined>> = {
   added: "New",
@@ -54,7 +30,7 @@ const changeWords: Readonly<Record<PartWire["change"], string | undefined>> = {
   changed: undefined,
 };
 
-export function Compare({ current, proposed, option, mode, assetUrlOf, onGoTo, choice }: Props) {
+export function Compare({ current, proposed, option, mode, assetUrlOf, onGoTo }: Props) {
   const parts = option.parts ?? [];
   const nowUrl = assetUrlOf(current);
   const proposedUrl = assetUrlOf(proposed);
@@ -90,7 +66,6 @@ export function Compare({ current, proposed, option, mode, assetUrlOf, onGoTo, c
           return (
             <li key={id} className="screens-compare-pair">
               <h3 className="screens-compare-name">
-                {choice && part && <PartCheck part={part} choice={choice} />}
                 {/* The board shows your design: a screen only the option has isn't there yet. */}
                 <Button
                   size="sm"
@@ -105,7 +80,6 @@ export function Compare({ current, proposed, option, mode, assetUrlOf, onGoTo, c
                 )}
                 {!part && <span className="screens-keep-brought">Changes through a component</span>}
                 {state && <span className="screens-keep-tag">{state.name}</span>}
-                {part && <Brought part={part} choice={choice} />}
               </h3>
               <div className="screens-compare-sides">
                 {before ? (
@@ -151,7 +125,6 @@ export function Compare({ current, proposed, option, mode, assetUrlOf, onGoTo, c
               return (
                 <li key={part.id} className="screens-compare-pair" data-kind="component">
                   <h3 className="screens-compare-name">
-                    {choice && <PartCheck part={part} choice={choice} />}
                     <span className="screens-compare-component-name">{part.name}</span>
                     {changeWords[part.change] && (
                       <span className="screens-keep-tag">{changeWords[part.change]}</span>
@@ -159,7 +132,6 @@ export function Compare({ current, proposed, option, mode, assetUrlOf, onGoTo, c
                     {variant && (
                       <span className="screens-keep-tag">{variantLabel(variant.value)}</span>
                     )}
-                    <Brought part={part} choice={choice} />
                   </h3>
                   <ComponentPair
                     componentId={componentId}
@@ -188,10 +160,8 @@ export function Compare({ current, proposed, option, mode, assetUrlOf, onGoTo, c
             {group.items.map((part) => (
               <li key={part.id} className="screens-keep-row" data-kind={part.kind}>
                 <span className="screens-keep-name">
-                  {choice && <PartCheck part={part} choice={choice} />}
                   <span className="screens-keep-words">
                     <span className="screens-keep-title">{part.name}</span>
-                    <Brought part={part} choice={choice} />
                   </span>
                   {changeWords[part.change] && (
                     <span className="screens-keep-tag">{changeWords[part.change]}</span>

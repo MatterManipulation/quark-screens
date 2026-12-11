@@ -9,6 +9,10 @@ export const views = defineViews({
       /** A design gluon ID: file, file/screen or file/screen/state. */
       at: Schema.optionalKey(Schema.String),
       play: Schema.optionalKey(Schema.Boolean),
+      /** Open straight into the review deck for the waiting change. */
+      review: Schema.optionalKey(Schema.Boolean),
+      /** Card ID to focus when opening the review deck. */
+      card: Schema.optionalKey(Schema.String),
     }),
   },
   design: { title: "Design", gluon: { place: "main", param: "at" } },

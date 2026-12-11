@@ -129,7 +129,7 @@ describe("agent answers for widths", () => {
       cursor = answer.cursor;
     }
     expect(new Set(seen).size).toBe(900);
-    expect(findAnswer(file, "Nobody").hint).toMatch(/Nothing uses it/);
+    expect(findAnswer(file, "Nobody").hint).toMatch(/no words match it/);
   });
 
   test("the kit has one line for each new op", () => {

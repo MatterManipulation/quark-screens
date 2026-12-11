@@ -29,9 +29,16 @@ export type PictureJob = {
   readonly boxes?: boolean;
   /** px a layer may be off against a reference and still be in place (default 1). */
   readonly tolerance?: number;
+  /** Read every layer's drawn box into each case's `boxes` (inside `layer` when cropped). */
+  readonly drawn?: boolean;
   readonly assets: string;
   /** A still's own scale; a look fits its cases to a pixel budget. */
   readonly scale?: number;
+  /** Fit budget when `scale` is unset (defaults: 2× max, 4M px). */
+  readonly maxScale?: number;
+  /** Higher scale cap used only when every case actually cropped to `layer`. */
+  readonly cropScale?: number;
+  readonly maxPixels?: number;
   readonly format?: "png" | "webp";
 };
 
@@ -43,8 +50,12 @@ export type PictureReport = {
     readonly size: string;
     readonly fonts?: readonly string[];
     readonly problems?: readonly string[];
+    /** True when the requested `layer` crop wasn't drawn in this case, so the whole screen was shown. */
+    readonly uncropped?: true;
     /** Against its reference: how much differs, and where. */
     readonly diff?: CaseDiff;
+    /** With `drawn`: each layer's box as `boxWords` says it. */
+    readonly boxes?: readonly string[];
   }[];
   readonly diff?: CaseDiff;
 };
@@ -87,6 +98,7 @@ const isWebp = (bytes: Uint8Array) =>
   Buffer.from(bytes.subarray(0, 4)).toString("latin1") === "RIFF" &&
   Buffer.from(bytes.subarray(8, 12)).toString("latin1") === "WEBP";
 const maxBytes = 5_800_000;
+const waitSeconds = 35;
 
 export const makePictures = Effect.gen(function* () {
   const pending = yield* State.memory(Capture.pending, {});
@@ -97,24 +109,37 @@ export const makePictures = Effect.gen(function* () {
     Effect.gen(function* () {
       const id = randomUUID();
       const answer = yield* Deferred.make<Answer, PictureFailed>();
-      return yield* lane
-        .withPermit(
-          Effect.acquireUseRelease(
+      return yield* Effect.scoped(
+        Effect.gen(function* () {
+          yield* lane.takeScoped(1).pipe(
+            Effect.timeoutOrElse({
+              duration: `${waitSeconds} seconds`,
+              orElse: () =>
+                Effect.fail(
+                  new PictureFailed({
+                    reason: `it waited ${waitSeconds} seconds behind other pictures. Ask again.`,
+                  }),
+                ),
+            }),
+          );
+          return yield* Effect.acquireUseRelease(
             Effect.andThen(
               Ref.set(waiting, { id, answer }),
               pending.set({ job: jobText(id, job) }),
             ),
             () => Deferred.await(answer),
             () => Effect.andThen(Ref.set(waiting, undefined), pending.set({})),
-          ),
-        )
-        .pipe(
-          Effect.timeoutOrElse({
-            duration: `${seconds} seconds`,
-            orElse: () =>
-              Effect.fail(new PictureFailed({ reason: `it took longer than ${seconds} seconds.` })),
-          }),
-        );
+          ).pipe(
+            Effect.timeoutOrElse({
+              duration: `${seconds} seconds`,
+              orElse: () =>
+                Effect.fail(
+                  new PictureFailed({ reason: `it took longer than ${seconds} seconds.` }),
+                ),
+            }),
+          );
+        }),
+      );
     });
 
   return {

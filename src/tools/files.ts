@@ -5,6 +5,7 @@ import * as Effect from "effect/Effect";
 import { handedOver, holdsWords, startScreen } from "../archive/words.js";
 import { changes } from "../changes.js";
 import { plainBytes } from "../export/still.js";
+import { allScreens } from "../model/edit.js";
 import { assetExtensions } from "../model/files.js";
 import { isIcon } from "../model/icons.js";
 import { blankFile, type StarterName } from "../model/starters.js";
@@ -128,7 +129,7 @@ export function libraryFiles(core: Core) {
 
 /** The agent's files: list them and create one, blank or as a copy of a `.screens` file. */
 export function designFiles(core: Core, carry: Carry) {
-  const { lane, summaries, attach } = core;
+  const { lane, summaries, attach, library, agentView } = core;
   const createBlank = makeCreateBlank(core);
 
   /** Open a copy of a `.screens` file the agent named, once the person has seen what comes in. */
@@ -168,12 +169,19 @@ export function designFiles(core: Core, carry: Carry) {
         (file) => !file.archived && (!needle || file.title.toLowerCase().includes(needle)),
       );
       const start = cursor ?? 0;
+      const author = authorOf((yield* Call).agent);
+      // Counted as outline counts them: in the caller's own waiting change, if it has one.
+      const screensOf = (id: string, accepted: number) => {
+        const entry = library.get(id);
+        const view = entry && agentView(entry, author);
+        return view?.proposal ? allScreens(view.doc).length : accepted;
+      };
       return {
         // `file`, the name every tool takes it by.
         files: all.slice(start, start + 50).map((file) => ({
           file: file.id,
           title: file.title,
-          screens: file.screens,
+          screens: screensOf(file.id, file.screens),
           updated: new Date(file.updated).toISOString().slice(0, 10),
           ...(file.proposal && { proposal: true }),
         })),

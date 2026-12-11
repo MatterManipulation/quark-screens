@@ -12,7 +12,7 @@ type CaseDiff = NonNullable<NonNullable<PictureReport["cases"]>[number]["diff"]>
 
 import { Capture } from "../../src/service.js";
 import { Art } from "./Art.js";
-import { layerBoxes } from "./boxes.js";
+import { layerBoxes, listedBoxes } from "./boxes.js";
 import { compare, setFileUrl } from "./compare.js";
 import { registerDocFonts, registerFonts } from "./fonts.js";
 import { measure } from "./measure.js";
@@ -22,10 +22,23 @@ import { applyScrolls } from "./scroll.js";
 import { boundsOf, cancelZoom, zoomOf } from "./unzoom.js";
 
 const maxPixels = 4_000_000;
+const maxScale = 2;
 /** Motion stills are drawn at least this crisp, whatever scale the picture itself takes. */
 const motionStillScale = 2;
 const label = 28;
 const gap = 24;
+
+/** The drawing scale for a capture job: an explicit still scale, or fit to its budget. */
+export function captureScale(
+  fullW: number,
+  fullH: number,
+  job: Pick<PictureJob, "scale" | "maxScale" | "cropScale" | "maxPixels">,
+  cropped = false,
+): number {
+  if (job.scale !== undefined) return job.scale;
+  const cap = cropped ? (job.cropScale ?? job.maxScale ?? maxScale) : (job.maxScale ?? maxScale);
+  return Math.min(cap, Math.sqrt((job.maxPixels ?? maxPixels) / (fullW * fullH)));
+}
 
 type Job = PictureJob & { readonly id: string };
 
@@ -90,9 +103,10 @@ async function draw(
         : undefined;
       // Our layers' boxes: each is looked for in the reference (the whole screen, even when
       // the picture is cropped to one layer).
-      const boxes = item.ref ? layerBoxes(surface) : undefined;
+      const boxes = item.ref || job.drawn ? layerBoxes(surface) : undefined;
+      const listed = job.drawn && boxes ? listedBoxes(boxes, target) : undefined;
       const frozen = await freeze(surface, { file, assetUrl });
-      return { item, rect, problems, crop, frozen, boxes };
+      return { item, rect, problems, crop, frozen, boxes, listed };
     }),
   );
   const single = frames.length === 1;
@@ -105,8 +119,10 @@ async function draw(
   const cellH = Math.max(...cell.map((c) => c.height));
   const fullW = single ? cellW : columns * cellW + (columns - 1) * gap;
   const fullH = single ? cellH : rows * (cellH + label) + (rows - 1) * gap;
-  // A still asks for its own scale (1× or 2×); a look fits what it shows into the budget.
-  const scale = job.scale ?? Math.min(2, Math.sqrt(maxPixels / (fullW * fullH)));
+  // A still asks for its own scale (1× or 2×); a look fits what it shows into its budget.
+  // A crop that missed falls back to the whole-screen scale.
+  const cropped = Boolean(job.layer) && frames.every((frame) => frame.crop !== undefined);
+  const scale = captureScale(fullW, fullH, job, cropped);
   const canvas = document.createElement("canvas");
   canvas.width = Math.ceil(fullW * scale);
   canvas.height = Math.ceil(fullH * scale);
@@ -155,6 +171,7 @@ async function draw(
             },
           }),
           ...(job.boxes && { allBoxes: true }),
+          ...(job.maxPixels !== undefined && { maxPixels: job.maxPixels }),
         })
       : undefined;
     diffs.push(compared?.report);
@@ -211,7 +228,9 @@ async function draw(
           (family) => !/system-ui|sans-serif|serif|monospace|ui-monospace/.test(family),
         ),
         ...(frame.problems.length && { problems: frame.problems }),
+        ...(job.layer && !frame.crop && { uncropped: true as const }),
         ...(diffs[index] && { diff: diffs[index] }),
+        ...(frame.listed && { boxes: frame.listed }),
       })),
     },
   };

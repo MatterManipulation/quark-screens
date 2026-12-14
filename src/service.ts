@@ -3,9 +3,12 @@ import * as Schema from "effect/Schema";
 import { views } from "../ui/views.js";
 import { findingKinds } from "./model/findings.js";
 import {
+  ActRefused,
   AssetRefused,
+  ChangeNotYours,
   ComponentGone,
   CopyGone,
+  DeleteMoved,
   EditRejected,
   ExportFailed,
   ExportRefused,
@@ -30,9 +33,12 @@ import {
 } from "./service-errors.js";
 
 export {
+  ActRefused,
   AssetRefused,
+  ChangeNotYours,
   ComponentGone,
   CopyGone,
+  DeleteMoved,
   EditRejected,
   ExportFailed,
   ExportRefused,
@@ -249,6 +255,10 @@ export const OpenFile = Schema.Struct({
       version: optional(rev),
     }),
   ),
+  /** The last time an agent took back its waiting change (or one option), for the window to say. */
+  tookBack: optional(
+    Schema.Struct({ by: Schema.String, option: optional(Schema.String), at: Schema.Finite }),
+  ),
 });
 export type OpenFile = typeof OpenFile.Type;
 
@@ -293,7 +303,7 @@ export const Library = defineService("library", {
   copy: { input: { file: id }, output: Schema.Struct({ id }), errors: [FileGone, StoreFailed] },
   archive: { input: { file: id, archived: Schema.Boolean }, errors: [FileGone, StoreFailed] },
   /** Moves a file to Deleted; `restoreFile` brings it back. */
-  remove: { input: { file: id }, errors: [FileGone, StoreFailed] },
+  remove: { input: { file: id }, errors: [FileGone, DeleteMoved, StoreFailed] },
   restoreFile: { input: { file: id }, errors: [FileGone, StoreFailed] },
   /** Deletes a file in Deleted for good, after a safety copy; the window asks first. */
   purge: { input: { file: id }, errors: [FileGone, StoreFailed], timeout: "1 minute" },
@@ -558,7 +568,13 @@ const Look = {
 
 export const Design = defineService("design", {
   list: {
-    input: { query: optional(Schema.String.check(Schema.isMaxCodePoints(120))), cursor },
+    input: {
+      query: optional(Schema.String.check(Schema.isMaxCodePoints(120))),
+      deleted: optional(
+        Schema.Boolean.annotate({ description: "List the files in Deleted instead." }),
+      ),
+      cursor,
+    },
     output: Schema.Json,
     tool: {
       title: "List design files",
@@ -587,6 +603,33 @@ export const Design = defineService("design", {
       title: "Create a design file",
       description: "Start a design file with one blank screen and a token set; then edit it.",
       describes: true,
+    },
+  },
+  file: {
+    input: {
+      file: fileRef,
+      act: Schema.Literals(["rename", "duplicate", "restore"]).annotate({
+        description:
+          "rename needs title; duplicate makes a copy (title names it); restore brings a file back from Deleted.",
+      }),
+      title: optional(title.annotate({ description: "The new name, or the copy's." })),
+    },
+    output: Schema.Json,
+    errors: [FileGone, ActRefused, StoreFailed],
+    tool: {
+      title: "Rename, duplicate or restore a design file",
+      description: "Rename or duplicate a design file, or bring one back from Deleted.",
+      describes: true,
+    },
+  },
+  delete: {
+    input: { file: fileRef },
+    output: Schema.Json,
+    errors: [FileGone, DeleteMoved, StoreFailed],
+    tool: {
+      title: "Delete a design file",
+      description: "Move a design file to Deleted, once the person confirms.",
+      asks: true,
     },
   },
   outline: {
@@ -729,7 +772,15 @@ export const Design = defineService("design", {
       ),
     },
     output: Schema.Json,
-    errors: [FileGone, EditRejected, FileChanged, StoreFailed],
+    errors: [
+      FileGone,
+      EditRejected,
+      FileChanged,
+      OptionGone,
+      ChangeNotYours,
+      ProposalGone,
+      StoreFailed,
+    ],
     timeout: "1 minute",
     tool: {
       title: "Edit a design",

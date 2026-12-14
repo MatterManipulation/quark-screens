@@ -59,6 +59,8 @@ export const makeCore = Effect.gen(function* () {
   };
   /** The revision a Keep or a restore made, per file, so the window's Undo can name it. */
   const lastAct = new Map<string, NonNullable<OpenFile["last"]>>();
+  /** The last time an agent took back its waiting change, per file, for the window to say. */
+  const tookBack = new Map<string, NonNullable<OpenFile["tookBack"]>>();
   for (const row of db.files()) {
     const text = db.doc(row.id);
     const doc = text && decodeDoc(text);
@@ -148,6 +150,7 @@ export const makeCore = Effect.gen(function* () {
     touched: entry.row.touched,
     proposals: (proposals.get(entry.row.id) ?? []).map((item) => wireOf(item, entry.doc)),
     ...(lastAct.get(entry.row.id)?.rev === entry.row.rev && { last: lastAct.get(entry.row.id) }),
+    ...(tookBack.has(entry.row.id) && { tookBack: tookBack.get(entry.row.id) }),
   });
   const announce = (id: string) =>
     Effect.gen(function* () {
@@ -159,15 +162,36 @@ export const makeCore = Effect.gen(function* () {
       yield* Gluons.changed("design");
     });
 
+  /** How a tool's `file` meets a title: whole, ignoring case and the ends' spaces. */
+  const sameTitle = (title: string, ref: string) =>
+    title.toLowerCase() === ref.trim().toLowerCase();
+  /** Live files named `ref`: more than one means no tool can name either by title. */
+  const titled = (ref: string) =>
+    [...library.values()].filter((entry) => sameTitle(entry.row.title, ref));
+  /** A file in Deleted by ID or title; `shared` when several there have that title. */
+  const inDeleted = (
+    ref: string,
+  ):
+    | { readonly row: ReturnType<typeof db.trash>[number] }
+    | { readonly shared: number }
+    | undefined => {
+    const rows = db.trash();
+    const direct = rows.find((row) => row.id === ref);
+    if (direct) return { row: direct };
+    const named = rows.filter((row) => sameTitle(row.title, ref));
+    const [first] = named;
+    if (named.length > 1) return { shared: named.length };
+    return first ? { row: first } : undefined;
+  };
+
   const resolve = (ref: string) =>
     Effect.gen(function* () {
       const direct = library.get(ref);
       if (direct) return direct;
-      const named = [...library.values()].filter(
-        (entry) => entry.row.title.toLowerCase() === ref.trim().toLowerCase(),
-      );
+      const named = titled(ref);
       if (named.length === 1 && named[0]) return named[0];
-      return yield* new FileGone();
+      const deleted = named.length ? undefined : inDeleted(ref);
+      return yield* new FileGone(deleted && "row" in deleted ? { deleted: deleted.row.title } : {});
     });
 
   /** A file's accepted design, or one of its saved Versions, for export. */
@@ -301,11 +325,14 @@ export const makeCore = Effect.gen(function* () {
     proposals,
     sinceVersion,
     lastAct,
+    tookBack,
     summaries,
     files,
     held,
     openOf,
     announce,
+    titled,
+    inDeleted,
     resolve,
     docAtRev,
     designAt,

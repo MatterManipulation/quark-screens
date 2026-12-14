@@ -5,8 +5,14 @@ const optional = Schema.optionalKey;
 
 // Failures an agent or the window can act on.
 export class FileGone extends CodedError<FileGone>()("SCREENS_FILE_GONE", {
-  message: "That isn't one design file.",
-  agentGuidance: "Call list and use a file ID from it.",
+  /** The title of the file in Deleted that was named, when it is there. */
+  fields: { deleted: optional(Schema.String) },
+  message: ({ deleted }) =>
+    deleted === undefined ? "That isn't one design file." : `${deleted} is in Deleted.`,
+  agentGuidance: ({ deleted }) =>
+    deleted === undefined
+      ? "Call list and use a file ID from it."
+      : "file with act restore brings it back.",
 }) {}
 export class ScreenGone extends CodedError<ScreenGone>()("SCREENS_SCREEN_GONE", {
   fields: { screen: Schema.String },
@@ -125,4 +131,19 @@ export class NoteGone extends CodedError<NoteGone>()("SCREENS_NOTE_GONE", {
 }) {}
 export class NoteNotYours extends CodedError<NoteNotYours>()("SCREENS_NOTE_NOT_YOURS", {
   message: "Only notes you wrote can be deleted.",
+}) {}
+
+// Acts on a whole file, and taking back a waiting change.
+export class ActRefused extends CodedError<ActRefused>()("SCREENS_ACT_REFUSED", {
+  fields: { reason: Schema.String },
+  message: ({ reason }) => `Nothing changed. ${reason}`,
+}) {}
+export class ChangeNotYours extends CodedError<ChangeNotYours>()("SCREENS_CHANGE_NOT_YOURS", {
+  fields: { by: Schema.String },
+  message: ({ by }) => `The change waiting on this file is ${by}'s; only ${by} can take it back.`,
+  agentGuidance: "Leave it to them, or ask the person to Keep or Discard it.",
+}) {}
+export class DeleteMoved extends CodedError<DeleteMoved>()("SCREENS_DELETE_MOVED", {
+  fields: { title: Schema.String },
+  message: ({ title }) => `${title} changed while you were asked. Nothing was deleted; ask again.`,
 }) {}

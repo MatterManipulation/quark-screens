@@ -28,7 +28,7 @@ import { deckOptionOf } from "../deck/Deck.js";
 import { pickedOption } from "../held/choices.js";
 import { Player } from "../play/Player.js";
 import type { views } from "../views.js";
-import { actWords, lowerFirst, useActNote } from "./ActNote.js";
+import { actWords, lowerFirst, tookBackWords, useActNote } from "./ActNote.js";
 import { Board, type BoardHandle } from "./Board.js";
 import { showsCompare } from "./board-mode.js";
 import { LayerActsContext, useLayerActs } from "./clipboard/useLayerActs.js";
@@ -112,6 +112,18 @@ export function EditorPlace({ params, client }: PlaceProps<typeof views, "main">
     design.redo();
     if (words) acts.say(words);
   };
+  // An agent taking back its waiting change is said as it happens, never for one before the
+  // file was open here: Matter shows no notification while Screens is in front.
+  const said = acts.say;
+  const seenTake = useRef<{ readonly file?: string; readonly at?: number }>({});
+  useEffect(() => {
+    const open = design.open;
+    if (!open) return;
+    const seen = seenTake.current;
+    seenTake.current = { file: open.id, at: open.tookBack?.at };
+    if (open.tookBack && seen.file === open.id && open.tookBack.at !== seen.at)
+      said(tookBackWords(open.tookBack));
+  }, [design.open, said]);
   const doc = design.doc;
   // A phone (or any compact page): one screen at a time, Matter's dock, panels as sheets.
   const compact = useCompact();

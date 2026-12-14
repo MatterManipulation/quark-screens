@@ -282,7 +282,10 @@ export function applyLibraryOp(
     const ids = Object.keys(library.components ?? {}).map((id) => libraryComponentId(op.id, id));
     const tokens = Object.keys(library.tokens ?? {}).length;
     const motions = Object.keys(library.motions ?? {}).map((id) => libraryComponentId(op.id, id));
-    const played = motions.length ? `, ${motions.length} motions (${listed(motions)})` : "";
+    const counted = (count: number, one: string) => `${count} ${one}${count === 1 ? "" : "s"}`;
+    const played = motions.length
+      ? `, ${counted(motions.length, "motion")} (${listed(motions)})`
+      : "";
     const lacking = libraryModes(library, source.modes).filter(
       (mode) => !file.tokens.modes.includes(mode),
     );
@@ -293,7 +296,7 @@ export function applyLibraryOp(
         ? ` Its modes ${lacking.join(", ")} aren't this file's: a file has up to ${limits.modes}.`
         : "";
     notes.push(
-      `Linked ${library.title} (Version ${library.rev}) as ${op.id}: ${ids.length} components${ids.length ? ` (${listed(ids)})` : ""}${played} and ${tokens} tokens.${modes}`,
+      `Linked ${library.title} (Version ${library.rev}) as ${op.id}: ${counted(ids.length, "component")}${ids.length ? ` (${listed(ids)})` : ""}${played} and ${counted(tokens, "token")}.${modes}`,
     );
     return linked.doc;
   }

@@ -4,7 +4,7 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { ActNote, actWords, noteMs, useActNote } from "../ui/editor/ActNote.js";
+import { ActNote, actWords, noteMs, tookBackWords, useActNote } from "../ui/editor/ActNote.js";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -34,6 +34,11 @@ test("words for an undo and a redo name the act as its tooltip does", () => {
   expect(actWords("undo", "Rename screen")).toBe("Undid rename screen");
   expect(actWords("redo", "Change device")).toBe("Redid change device");
   expect(actWords("undo", undefined)).toBeUndefined();
+});
+
+test("an agent's take-back is said by its name, and the option's when it took back one", () => {
+  expect(tookBackWords({ by: "Sol" })).toBe("Sol took back its change.");
+  expect(tookBackWords({ by: "Sol", option: "B · Bold" })).toBe("Sol took back option B · Bold.");
 });
 
 test("the note is said in a live region and gone after a few seconds", () => {

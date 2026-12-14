@@ -18,6 +18,7 @@ import { type Design, EditRejected, FileChanged } from "../service.js";
 import { fallbackFontFamily } from "../woff2.js";
 import { type PathFiles, pictureOf, readPaths } from "./asset-paths.js";
 import type { Core } from "./core.js";
+import type { libraryKeep } from "./keep.js";
 import { finishPins, type Pinned, pinLibrary } from "./libraries.js";
 import {
   authorOf,
@@ -29,6 +30,7 @@ import {
   readPicture,
   store,
 } from "./shared.js";
+import { isTakeBack, makeTakeBack, takeBackOf } from "./take-back.js";
 
 type DesignIn<K extends keyof Handlers<typeof Design>> = InputOf<Handlers<typeof Design>, K>;
 
@@ -138,12 +140,14 @@ const publishAssets = ({ db }: Core, pending: readonly PendingAsset[]) =>
   });
 
 /** The agent's edit: applied to the file, or staged as its proposal once the person touched it. */
-export function designEdit(core: Core) {
+export function designEdit(core: Core, discard: ReturnType<typeof libraryKeep>["discard"]) {
   const editLocked = makeEditLocked(core);
+  const takeBack = makeTakeBack(core, discard);
   return {
     // Pictures named by path are read, and the person asked about them, before the store's
     // lane: a card waiting for the person never holds up their own saves.
     edit: Effect.fn(function* (input: DesignIn<"edit">) {
+      if (input.ops.some(isTakeBack)) return yield* takeBack(input);
       const files = yield* readPaths(input.ops, 0, core.dataDir);
       return yield* editLocked(input, files);
     }),
@@ -401,8 +405,15 @@ function storyRefusal(
 
 export const editDescribe =
   ({ library }: Core) =>
-  ({ file }: DesignIn<"edit">) => {
+  ({ file, ops }: DesignIn<"edit">) => {
     const entry =
       library.get(file) ?? [...library.values()].find((item) => item.row.title === file);
-    return Effect.succeed(entry ? callLine`Edit ${entry.row.title}` : undefined);
+    if (!entry) return Effect.succeed(undefined);
+    if (!ops.some(isTakeBack)) return Effect.succeed(callLine`Edit ${entry.row.title}`);
+    const asked = takeBackOf({ ops });
+    return Effect.succeed(
+      "option" in asked && asked.option !== undefined
+        ? callLine`Take back option ${asked.option} on ${entry.row.title}`
+        : callLine`Take back its waiting change to ${entry.row.title}`,
+    );
   };

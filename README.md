@@ -21,7 +21,7 @@ Ask your agent for a flow ("the sign-in for my plant-watering app, light and dar
 
 ## For agents
 
-Screens gives an agent fourteen tools: `list`, `create`, `outline`, `read`, `kit`, `tokens`, `edit`, `look`, `try`, `replay`, `feedback`, `export`, `show` and `save_version`. Its skill, `screens`, documents the workflow: read only the `kit` topics you need (with `query` filtering), edit in whole checked batches, `look` at every state in both modes before finishing, and answer review notes.
+Screens gives an agent sixteen tools: `list`, `create`, `file`, `delete`, `outline`, `read`, `kit`, `tokens`, `edit`, `look`, `try`, `replay`, `feedback`, `export`, `show` and `save_version`. What you do to a file in the window, an agent can do too: rename, duplicate, restore from Deleted, and delete, which always asks you first. An agent can take back a change it offered; Screens says so on the board while you have it open, and Matter notifies you when you are elsewhere. Its skill, `screens`, documents the workflow: read only the `kit` topics you need (with `query` filtering), edit in whole checked batches, `look` at every state in both modes before finishing, and answer review notes.
 
 ![An agent's options waiting in Compare: the screen now and proposed side by side, the token it changed below, with Keep and Discard](screenshots/compare.png)
 

@@ -70,8 +70,8 @@ export function designRead(core: Core) {
           ? clashSummaryLines(merged.clashParts, entry.doc, view.doc)
           : [];
       const proposalLine = names.length
-        ? `Your options wait for the person: ${names.join(", ")}. This is ${names[0]}; read, look, try and replay take option.`
-        : "You're editing your proposal; the person keeps or discards it.";
+        ? `Your options wait for the person: ${names.join(", ")}. This is ${names[0]}; read, look, try and replay take option. The take_back op withdraws one or all.`
+        : `Your change "${view.proposal?.note}" waits for the person to keep or discard; your edits add to it. The take_back op withdraws it.`;
       return json({
         ...outline(view.doc, entry.row.rev, page, cursor, db.latestSaved()),
         ...(view.proposal && {

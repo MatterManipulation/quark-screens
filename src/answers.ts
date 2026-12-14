@@ -660,6 +660,8 @@ const opsAnswer = {
     remove_journey: '{"op":"remove_journey","id":"fail-retry-home"}',
     restore:
       '{"op":"restore","version":5} — first in the batch: that saved Version (outline versions: true) comes back as a new revision; later ops change it; nothing in the history goes',
+    take_back:
+      '{"op":"take_back","option"?:"B · Bold"} — alone in the batch: withdraws your own waiting change, or that one option; the person is told; what they kept stays; once nothing of yours waits, your next edits apply directly',
     asset:
       '{"op":"asset","id"?:"qr","name":"qr.png","data":"<base64>"} or {"op":"asset","id"?:"qr","path":"/full/path/qr.png"} (path for big or many pictures: the person approves the files once per batch; attachments need no yes) — answers the ID to use in src or ref: the id you chose, in this batch and later ones: [{"op":"asset","id":"qr",…},{"op":"screen","id":"pair","refs":{"default":"qr"}}]',
     motion:

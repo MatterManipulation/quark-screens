@@ -22,6 +22,7 @@ import { fallbackFontFamily } from "../woff2.js";
 import type { Carry } from "./carry.js";
 import type { Core } from "./core.js";
 import { authorOf, encode, type InputOf, json, oneLine, readPicture, store } from "./shared.js";
+import { daysLeft } from "./trash.js";
 
 type LibraryIn<K extends keyof Handlers<typeof Library>> = InputOf<Handlers<typeof Library>, K>;
 type DesignIn<K extends keyof Handlers<typeof Design>> = InputOf<Handlers<typeof Design>, K>;
@@ -29,7 +30,14 @@ type DesignIn<K extends keyof Handlers<typeof Design>> = InputOf<Handlers<typeof
 /** The window's files: open, follow, save, rename, copy, archive, and pictures (Delete and
  * Deleted are in trash.ts). */
 export function libraryFiles(core: Core) {
-  const { db, lane, library, held, openOf, announce, commit, personVersion } = core;
+  const { db, lane, library, held, openOf, announce, commit, personVersion, titled } = core;
+  const freeTitle = (stem: string) => {
+    for (let n = 1; ; n++) {
+      const end = n === 1 ? "" : ` ${n}`;
+      const title = `${oneLine(stem, 120 - end.length)}${end}`;
+      if (!titled(title).length) return title;
+    }
+  };
   return {
     file: Effect.fn(function* ({ file }: LibraryIn<"file">) {
       const entry = library.get(file);
@@ -77,11 +85,14 @@ export function libraryFiles(core: Core) {
       library.set(file, { ...entry, row: { ...entry.row, title: clean, updated: Date.now() } });
       yield* announce(file);
     }, lane.withPermit),
-    copy: Effect.fn(function* ({ file }: LibraryIn<"copy">) {
+    // Duplicate in the window names the copy "<title> copy", or the next free "<title> copy 2",
+    // so a title names one file; an agent's `file` may name it.
+    copy: Effect.fn(function* ({ file, title: named }: LibraryIn<"copy"> & { title?: string }) {
       const entry = library.get(file);
       if (!entry) return yield* new FileGone();
       const id = randomUUID().slice(0, 8);
-      const title = oneLine(`${entry.row.title} copy`, 120);
+      const title =
+        named === undefined ? freeTitle(`${entry.row.title} copy`) : oneLine(named, 120);
       yield* store(() =>
         db.create({
           id,
@@ -163,12 +174,27 @@ export function designFiles(core: Core, carry: Carry) {
       });
     });
   return {
-    list: Effect.fn(function* ({ query, cursor }: DesignIn<"list">) {
+    list: Effect.fn(function* ({ query, deleted, cursor }: DesignIn<"list">) {
       const needle = query?.toLowerCase();
+      const start = cursor ?? 0;
+      if (deleted) {
+        const now = Date.now();
+        const gone = summaries().trash.filter(
+          (file) => !needle || file.title.toLowerCase().includes(needle),
+        );
+        return {
+          deleted: gone.slice(start, start + 50).map((file) => ({
+            file: file.id,
+            title: file.title,
+            screens: file.screens,
+            daysLeft: daysLeft(file.deleted, now),
+          })),
+          ...(gone.length > start + 50 && { next: start + 50 }),
+        };
+      }
       const all = summaries().files.filter(
         (file) => !file.archived && (!needle || file.title.toLowerCase().includes(needle)),
       );
-      const start = cursor ?? 0;
       const author = authorOf((yield* Call).agent);
       // Counted as outline counts them: in the caller's own waiting change, if it has one.
       const screensOf = (id: string, accepted: number) => {

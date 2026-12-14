@@ -24,8 +24,10 @@ describe("tool inputs", () => {
     const withFile = takes.filter(([, keys]) => keys.includes("file")).map(([name]) => name);
     expect(withFile.sort()).toEqual(
       [
+        "delete",
         "edit",
         "export",
+        "file",
         "look",
         "outline",
         "read",

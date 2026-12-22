@@ -1116,11 +1116,6 @@ export function EditorPlace({ params, client }: PlaceProps<typeof views, "main">
               onBack={backToGallery}
               onModeChange={setWorkbenchMode}
               onVariantChange={setWorkbenchVariant}
-              canOpenLibrary={canOpenSelectedLibrary}
-              busyDetach={busyDetachId === benchId}
-              {...(lockedReason !== undefined && { locked: lockedReason })}
-              onOpenLibrary={openLibraryFile}
-              onDetach={(id) => void detachComponent(id)}
             />
           ) : showingComponents && doc ? (
             <ComponentsSheet

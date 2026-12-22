@@ -18,17 +18,16 @@
   padding-top: calc(var(--screens-bar-h, 52px) + 8px);
 }
 
-/* Single calm 44px Studio header row. */
+/* Single calm 44px Studio header row; where the name and the tools don't fit one, two rows. */
 .screens-bench-head {
   display: flex;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 6px 12px;
   flex: none;
-  height: 44px;
   min-height: 44px;
-  padding: 0 12px 0 8px;
+  padding: 7px 12px 7px 8px;
   box-sizing: border-box;
   background: var(--matter-window);
   border-bottom: 1px solid var(--matter-border-subtle);
@@ -47,7 +46,7 @@
   flex: 1 1 auto;
 }
 .screens-bench-tools {
-  flex: 0 0 auto;
+  flex: 0 1 auto;
   overflow-x: auto;
   scrollbar-width: none;
   /* Room for a control's focus ring, which the scroller would cut. */
@@ -78,6 +77,9 @@
   font-size: 11px;
   color: var(--matter-text-secondary);
   background: var(--matter-hover);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 .screens-bench-rule {

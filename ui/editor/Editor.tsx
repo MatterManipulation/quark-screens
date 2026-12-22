@@ -31,6 +31,7 @@ import type { views } from "../views.js";
 import { actWords, lowerFirst, tookBackWords, useActNote } from "./ActNote.js";
 import { Board, type BoardHandle } from "./Board.js";
 import { showsCompare } from "./board-mode.js";
+import { statesThere } from "./board-view.js";
 import { LayerActsContext, useLayerActs } from "./clipboard/useLayerActs.js";
 import { useBoardComments } from "./comments/useBoardComments.js";
 import { ComponentInspector } from "./components/ComponentInspector.js";
@@ -253,9 +254,10 @@ export function EditorPlace({ params, client }: PlaceProps<typeof views, "main">
     setSelectedComponent(undefined);
   }, [doc, design.rev, selectedComponent]);
   const [layers, setLayers] = useState<ReadonlySet<string>>(new Set());
-  const [states, setStates] = useState<Record<string, string>>(
+  const [pickedStates, setStates] = useState<Readonly<Record<string, string>>>(
     target.screen && target.state ? { [target.screen]: target.state } : {},
   );
+  const states = useMemo(() => statesThere(doc, pickedStates), [doc, pickedStates]);
   const [mode, setMode] = useState<string>("light");
   const [notice, setNotice] = useState<string | undefined>();
   // A screen picked at one of its other widths: edits land at that width's breakpoint.
@@ -1116,11 +1118,6 @@ export function EditorPlace({ params, client }: PlaceProps<typeof views, "main">
               onBack={backToGallery}
               onModeChange={setWorkbenchMode}
               onVariantChange={setWorkbenchVariant}
-              canOpenLibrary={canOpenSelectedLibrary}
-              busyDetach={busyDetachId === benchId}
-              {...(lockedReason !== undefined && { locked: lockedReason })}
-              onOpenLibrary={openLibraryFile}
-              onDetach={(id) => void detachComponent(id)}
             />
           ) : showingComponents && doc ? (
             <ComponentsSheet

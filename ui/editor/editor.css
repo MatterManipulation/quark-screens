@@ -355,6 +355,11 @@
   color: var(--matter-text-faint);
   cursor: pointer;
 }
+.screens-disclose:focus-visible,
+.screens-archived-toggle:focus-visible {
+  border-radius: var(--matter-radius-small);
+  box-shadow: var(--matter-focus-ring);
+}
 .screens-turned {
   transform: rotate(90deg);
 }
@@ -691,7 +696,7 @@
   gap: 24px;
 }
 .screens-compare-name {
-  margin: 0 0 6px -8px;
+  margin: 0 0 6px;
   font-size: 13px;
   font-weight: 500;
 }
@@ -774,7 +779,7 @@
   translate: -50% -50%;
   border: calc(1.5px / var(--screens-zoom)) solid var(--matter-accent);
   border-radius: calc(2px / var(--screens-zoom));
-  background: var(--matter-window);
+  background: var(--matter-raised);
 }
 .screens-handle[data-handle="e"] {
   cursor: ew-resize;
@@ -968,10 +973,16 @@
 .screens-board-hint:has(button) {
   padding-right: 2px;
 }
+.screens-board-hint button {
+  border-radius: var(--matter-radius-pill);
+}
 
 /* Half a screen and a phone: the proposal bar spans the stage in two parts, who changed
    what (whole words, up to two lines each), then its acts on their own row. */
 @container screens-stage (width < 640px) {
+  .screens-compare-sides {
+    height: auto;
+  }
   .screens-proposal {
     left: 8px;
     right: 8px;

@@ -243,11 +243,14 @@ function TryRow({
   switch (prop.kind) {
     case "toggle":
       return (
-        <Switch
-          label={variantLabel(name)}
-          checked={value === true}
-          onChange={(on) => onValue(name, on)}
-        />
+        <div className="screens-bench-try-switch">
+          <span className="screens-bench-control-name">{variantLabel(name)}</span>
+          <Switch
+            label={variantLabel(name)}
+            checked={value === true}
+            onChange={(on) => onValue(name, on)}
+          />
+        </div>
       );
     case "number":
       return (

@@ -16,7 +16,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function drawWithRoom(room: number) {
+function drawWithRoom(room: number, hugW = false) {
   vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(room);
   vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(60);
   host = document.createElement("div");
@@ -24,7 +24,7 @@ function drawWithRoom(room: number) {
   root = createRoot(host);
   act(() =>
     root?.render(
-      <SpecimenFit width={280}>
+      <SpecimenFit width={hugW ? 0 : 280} hugW={hugW}>
         <span>Button</span>
       </SpecimenFit>,
     ),
@@ -40,6 +40,13 @@ test("a specimen wider than its cell scales down to fit, its height following", 
   expect(art?.style.width).toBe("280px");
   expect(art?.style.transform).toBe("scale(0.75)");
   expect(box?.style.height).toBe("45px");
+});
+
+test("a component drawn at its own width asks for all of it, so it grows back with its cell", () => {
+  vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockReturnValue(200);
+  const { box, art } = drawWithRoom(150, true);
+  expect(art?.style.transform).toBe("scale(0.75)");
+  expect(box?.style.width).toBe("200px");
 });
 
 test("a specimen with room keeps its size, untransformed", () => {

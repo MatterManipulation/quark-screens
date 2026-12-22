@@ -299,6 +299,12 @@
 .screens-color-button:focus-visible {
   box-shadow: var(--matter-focus-ring);
 }
+/* Matter's fields are this tall under a finger. */
+@media (pointer: coarse) {
+  .screens-color-button {
+    min-height: 40px;
+  }
+}
 .screens-color-words {
   overflow: hidden;
   min-width: 0;
@@ -365,6 +371,10 @@
   width: 256px;
   min-width: 0;
   padding: 8px;
+}
+/* The picker's menu caps its height: the list gives way, never the field. */
+.screens-pop-search {
+  flex: none;
 }
 .screens-color-edit {
   display: flex;

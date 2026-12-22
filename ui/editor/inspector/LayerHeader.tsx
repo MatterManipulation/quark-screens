@@ -3,21 +3,10 @@
 import { Button, RenameField, Tooltip } from "@matter/ui";
 import { useState } from "react";
 import { effectiveComponents } from "../../../src/model/library-view.js";
-import { Glyph, layerGlyph, layerName } from "../glyph.js";
+import { Glyph, layerGlyph, layerKinds, layerName } from "../glyph.js";
 import { LayerActions } from "./LayerActions.js";
 import { GlyphButton } from "./parts.js";
 import type { Target } from "./target.js";
-
-const kinds: Record<string, string> = {
-  frame: "Frame",
-  text: "Text",
-  icon: "Icon",
-  image: "Picture",
-  field: "Field",
-  progress: "Progress",
-  dots: "Working dots",
-  instance: "Instance",
-};
 
 export function StateLine({ name, onDefault }: { name: string; onDefault: () => void }) {
   return (
@@ -42,17 +31,17 @@ export function LayerHeader({ t, onDefault }: { t: Target; onDefault: () => void
   const isComponentRoot = Boolean(t.component && only && only.id === t.component.component.root.id);
   const kind = only
     ? t.isRoot
-      ? `${kinds[only.type] ?? only.type} · screen`
+      ? `${layerKinds[only.type] ?? only.type} · screen`
       : isComponentRoot
-        ? `${kinds[only.type] ?? only.type} · component root`
+        ? `${layerKinds[only.type] ?? only.type} · component root`
         : t.instance
           ? title === drawn?.name
             ? "Instance"
             : `Instance of ${drawn?.name ?? String(only.of)}`
           : t.inside
-            ? `${kinds[only.type] ?? only.type} in ${t.inside.component.name}`
-            : (kinds[only.type] ?? only.type)
-    : [...new Set(t.types.map((type) => kinds[type] ?? type))].join(", ");
+            ? `${layerKinds[only.type] ?? only.type} in ${t.inside.component.name}`
+            : (layerKinds[only.type] ?? only.type)
+    : [...new Set(t.types.map((type) => layerKinds[type] ?? type))].join(", ");
   const hidden = t.get("hidden");
   return (
     <header className="screens-insp-head">

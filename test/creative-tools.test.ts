@@ -486,7 +486,7 @@ describe("safe inline vector layer", () => {
     expect(printed.tsx).toContain('data-motion={"float"}');
   });
 
-  it("includes all 12 Matter-own glyphs in the icon catalog and exposes SVG/GIF extensions for upload", () => {
+  it("includes all 18 Matter-own glyphs in the icon catalog and exposes SVG/GIF extensions for upload", () => {
     const matterGlyphs = [
       "matter:mark",
       "matter:logo",
@@ -500,6 +500,12 @@ describe("safe inline vector layer", () => {
       "matter:linux",
       "matter:mini-pc",
       "matter:workstation",
+      "matter:help",
+      "matter:question",
+      "matter:link",
+      "matter:devices",
+      "matter:fast",
+      "matter:stop",
     ];
     for (const name of matterGlyphs) {
       expect(isIcon(name)).toBe(true);

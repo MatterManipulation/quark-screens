@@ -1,5 +1,8 @@
 import { describe, expect, test } from "vitest";
+import { nodeTypes } from "../src/model/fields.js";
+import { isIcon } from "../src/model/icons.js";
 import type { Node, Screen, Tokens } from "../src/model/types.js";
+import { layerGlyph, layerKinds } from "../ui/editor/glyph.js";
 import {
   changedInState,
   colorShown,
@@ -50,6 +53,13 @@ const tokens: Tokens = {
 
 const text = (id: string, extra: Record<string, unknown> = {}): Node =>
   ({ id, type: "text", text: "Mira", ...extra }) as Node;
+
+test("every kind of layer has its own words and, but for a frame, its own icon", () => {
+  const drawn = nodeTypes.map((type) => layerGlyph({ id: "n", type } as Node));
+  expect(nodeTypes.filter((type) => !layerKinds[type])).toEqual([]);
+  expect(new Set(drawn).size).toBe(nodeTypes.length);
+  expect(drawn.filter((name) => !isIcon(name))).toEqual([]);
+});
 
 describe("selection", () => {
   test("a field every layer shares reads as its value", () => {

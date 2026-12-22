@@ -53,6 +53,12 @@ const common = [
   "matter:linux",
   "matter:mini-pc",
   "matter:workstation",
+  "matter:help",
+  "matter:question",
+  "matter:link",
+  "matter:devices",
+  "matter:fast",
+  "matter:stop",
 ].filter(isIcon);
 
 export function iconWords(name: string): string {

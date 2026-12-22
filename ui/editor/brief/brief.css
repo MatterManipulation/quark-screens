@@ -70,6 +70,7 @@
   border-color: transparent;
   background: transparent;
   font-size: 12px;
+  text-overflow: ellipsis;
 }
 .screens-brief .screens-brief-input::placeholder {
   color: var(--matter-text-faint);

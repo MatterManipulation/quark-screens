@@ -69,11 +69,6 @@ export interface ComponentWorkbenchProps {
   readonly onModeChange?: (mode: "edit" | "try") => void;
   /** Reports the active primary variant so ComponentInspector edits land in its delta. */
   readonly onVariantChange?: (variant: ActiveVariant | undefined) => void;
-  readonly canOpenLibrary?: boolean;
-  readonly busyDetach?: boolean;
-  readonly locked?: string;
-  readonly onOpenLibrary?: (fileId: string) => void;
-  readonly onDetach?: (componentId: string) => void;
 }
 
 type BenchMode = "edit" | "try";
@@ -323,11 +318,6 @@ function Bench({
   onBack,
   onModeChange,
   onVariantChange,
-  canOpenLibrary,
-  busyDetach,
-  locked,
-  onOpenLibrary,
-  onDetach,
 }: ComponentWorkbenchProps) {
   const viewDoc = useMemo(() => withLibraries(doc), [doc]);
   const component = viewDoc.components?.[componentId];
@@ -588,34 +578,10 @@ function Bench({
         </span>
         <h2 className="screens-bench-name">{component?.name ?? componentId}</h2>
         {library && (
-          <>
-            <span className="screens-bench-pill">
-              From {library.title} · v{library.rev}
-            </span>
-            {canOpenLibrary && onOpenLibrary && (
-              <Button
-                size="xs"
-                variant="ghost"
-                icon={<Glyph name="external-link" size={12} />}
-                onClick={() => onOpenLibrary(library.file)}
-              >
-                Open in {library.title}
-              </Button>
-            )}
-            {onDetach && (
-              <Button
-                size="xs"
-                variant="ghost"
-                icon={<Glyph name="copy" size={12} />}
-                busy={busyDetach}
-                disabled={Boolean(locked)}
-                title={locked}
-                onClick={() => onDetach(componentId)}
-              >
-                Copy to this file
-              </Button>
-            )}
-          </>
+          // Open in its library and Copy to this file are in the panel beside.
+          <span className="screens-bench-pill">
+            From {library.title} · v{library.rev}
+          </span>
         )}
       </div>
       {component && (

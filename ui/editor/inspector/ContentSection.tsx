@@ -412,7 +412,7 @@ export function ContentSection({ t, pictures }: { t: Target; pictures?: Pictures
       )}
       {only === "segmented" && <SegmentedFields t={t} />}
       {(only === "switch" || only === "slider" || only === "segmented") && (
-        <Words t={t} name="remember" label="Remember as" placeholder="Optional key" />
+        <Words t={t} name="remember" label="Remember" placeholder="Optional key" />
       )}
       {t.has("invalid") && (
         <Row label="Invalid" changed={t.changed.has("invalid")}>

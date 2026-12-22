@@ -431,7 +431,13 @@ function ComputerLibrary({
               onGoTo={onGoTo}
               locked={locked}
               showingComponents={showingComponents}
-              onComponents={onComponents}
+              onComponents={
+                onComponents &&
+                (() => {
+                  sidebar.picked();
+                  onComponents();
+                })
+              }
             />
           )}
         </FileRow>

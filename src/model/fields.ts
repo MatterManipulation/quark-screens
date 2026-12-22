@@ -362,7 +362,7 @@ export const fields = {
   remember: {
     kind: "text",
     group: "Content",
-    label: "Remember as",
+    label: "Remember",
     types: ["field", "switch", "slider", "segmented"],
   },
   shows: { kind: "text", group: "Content", label: "Show remembered", types: ["text"] },

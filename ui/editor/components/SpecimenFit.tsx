@@ -51,7 +51,9 @@ export function SpecimenFit({
         maxHeight !== undefined && maxHeight > 0 && naturalH > maxHeight ? maxHeight / naturalH : 1;
       const scale = Math.min(byWidth, byHeight);
       const heightBound = byHeight < 1 && byHeight <= byWidth;
-      const scaledWidth = heightBound ? naturalW * scale : scale < 1 && hugW ? room : undefined;
+      // Held to its cell, the box asks for its natural width (its style caps it at the cell's),
+      // so it hears when the cell grows again.
+      const scaledWidth = heightBound ? naturalW * scale : scale < 1 && hugW ? naturalW : undefined;
       const height = scale < 1 ? naturalH * scale : undefined;
       setFit((prev) =>
         prev.scale === scale &&

@@ -120,7 +120,7 @@ export function ScreenPanel({
       <header className="screens-insp-head">
         <div className="screens-insp-title-row">
           <span className="screens-insp-title-glyph" aria-hidden="true">
-            <Glyph name="smartphone" size={14} />
+            <Glyph name={screen.w > 640 ? "app-window" : "smartphone"} size={14} />
           </span>
           {renaming ? (
             <RenameField

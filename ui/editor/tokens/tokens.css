@@ -375,6 +375,10 @@
   flex: 1;
   min-width: 0;
 }
+.screens-tok .screens-tok-menu > button {
+  justify-content: space-between;
+  width: 100%;
+}
 
 /* ━━ Popover and picker ━━ */
 .screens-tok-pop.screens-tok-pop {

@@ -299,6 +299,12 @@
 .screens-color-button:focus-visible {
   box-shadow: var(--matter-focus-ring);
 }
+/* Matter's fields are this tall under a finger. */
+@media (pointer: coarse) {
+  .screens-color-button {
+    min-height: 40px;
+  }
+}
 .screens-color-words {
   overflow: hidden;
   min-width: 0;

@@ -72,6 +72,35 @@ const matterIcons: Record<string, { readonly markup: string; readonly tags: read
       '<rect width="18" height="14" x="3" y="5" rx="2"/><path d="M7 15h.01M11 15h.01M15 15h.01"/>',
     tags: ["workstation", "mac-studio", "studio", "computer", "device", "matter"],
   },
+  // Lucide draws these six anew in the version bundled here; Matter keeps the shapes below.
+  "matter:help": {
+    markup:
+      '<circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3M12 17h.01"/>',
+    tags: ["help", "question", "about", "info", "matter"],
+  },
+  "matter:question": {
+    markup:
+      '<path d="M2.992 16.342a2 2 0 0 1 .094 1.167l-1.065 3.29a1 1 0 0 0 1.236 1.168l3.413-.998a2 2 0 0 1 1.099.092 10 10 0 1 0-4.777-4.719M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3M12 17h.01"/>',
+    tags: ["question", "ask", "message", "chat", "matter"],
+  },
+  "matter:link": {
+    markup:
+      '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
+    tags: ["link", "chain", "url", "matter"],
+  },
+  "matter:devices": {
+    markup: '<rect width="14" height="20" x="5" y="2" rx="2"/><path d="M12 18h.01"/>',
+    tags: ["devices", "phone", "smartphone", "mobile", "device", "matter"],
+  },
+  "matter:fast": {
+    markup:
+      '<path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z" fill="currentColor"/>',
+    tags: ["fast", "zap", "lightning", "bolt", "speed", "matter"],
+  },
+  "matter:stop": {
+    markup: '<rect width="14" height="14" x="5" y="5" rx="2" fill="currentColor"/>',
+    tags: ["stop", "square", "end", "matter"],
+  },
 };
 
 export const lucideVersion = lucideCatalog.version;

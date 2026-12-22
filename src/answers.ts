@@ -854,7 +854,7 @@ export const parts: Record<string, { note: string; node: Node }> = {
 
 /** Logos other than Matter's are their owners' marks, so a design brings its own picture. */
 const iconBrands =
-  "Matter's glyphs are matter:* (matter:mark, matter:logo, matter:quarks, matter:gluon, matter:agent, matter:away, matter:waiting, matter:current, matter:theme, matter:linux, matter:mini-pc, matter:workstation). Others' logos (Claude, Codex…) aren't icons: add the SVG or PNG (op asset), draw it as an image layer.";
+  "Matter's glyphs are matter:* (matter:mark, matter:logo, matter:quarks, matter:gluon, matter:agent, matter:away, matter:waiting, matter:current, matter:theme, matter:linux, matter:mini-pc, matter:workstation, matter:help, matter:question, matter:link, matter:devices, matter:fast, matter:stop). Others' logos (Claude, Codex…) aren't icons: add the SVG or PNG (op asset), draw it as an image layer.";
 
 export function kitAnswer(topic?: string, query?: string) {
   switch (topic) {

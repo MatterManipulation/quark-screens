@@ -26,6 +26,20 @@ describe("matter:logo", () => {
     expect(iconMarkup("matter:mark", "a1")).toBe(iconMarkup("matter:mark"));
   });
 
+  test("the six Lucide draws anew stay as Matter draws them", () => {
+    for (const [own, newer] of [
+      ["matter:help", "circle-question-mark"],
+      ["matter:question", "message-circle-question-mark"],
+      ["matter:link", "link"],
+      ["matter:devices", "smartphone"],
+      ["matter:fast", "zap"],
+      ["matter:stop", "square"],
+    ] as const) {
+      expect(iconMarkup(own)).toBeTruthy();
+      expect(iconMarkup(own)).not.toBe(iconMarkup(newer));
+    }
+  });
+
   test("is in the notices, and no engine's mark is bundled", () => {
     const notices = readFileSync(join(import.meta.dirname, "..", "THIRD-PARTY-NOTICES.md"), "utf8");
     expect(notices).toContain("`matter:logo`");

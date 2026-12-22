@@ -131,7 +131,7 @@
   animation: screens-arrive var(--matter-motion-arrive) var(--matter-ease-out);
 }
 .screens-version-bar-line {
-  flex: 1 1 12rem;
+  flex: 1 1 auto;
   min-width: 0;
   margin: 0;
   font-variant-numeric: tabular-nums;

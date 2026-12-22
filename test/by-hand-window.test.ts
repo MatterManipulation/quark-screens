@@ -3,7 +3,7 @@ import { applyOps } from "../src/model/edit.js";
 import { findNode } from "../src/model/states.js";
 import type { DesignFile, Node, Screen } from "../src/model/types.js";
 import type { FileSummary } from "../src/service.js";
-import { screenInView } from "../ui/editor/board-view.js";
+import { screenInView, statesThere } from "../ui/editor/board-view.js";
 import { emptyFrames } from "../ui/editor/EmptyFrames.js";
 import { changedSince, fileOrder } from "../ui/editor/file-order.js";
 import {
@@ -26,6 +26,35 @@ const tree: Node = {
   ],
 };
 const scope = { screen: "home" };
+
+describe("the states picked on the board", () => {
+  const added = { op: "state", screen: "home", id: "s1", name: "State 1" } as const;
+  const doc: DesignFile = {
+    format: 2,
+    tokens: { modes: ["light"], set: {} },
+    pages: [
+      {
+        id: "p",
+        name: "Main",
+        screens: [{ id: "home", name: "Home", w: 390, h: 844, x: 0, y: 0, root: tree }],
+      },
+    ],
+  };
+
+  test("a state undone is left for Default, and comes back when it is redone", () => {
+    const edited = applyOps(doc, [added]);
+    if (!edited.ok) throw new Error("the state wasn't added");
+    const picked = { home: "s1" };
+    expect(statesThere(edited.file, picked)).toBe(picked);
+    expect(statesThere(doc, picked)).toEqual({});
+  });
+
+  test("a pick waits for its file, and for a screen not in it yet", () => {
+    const picked = { elsewhere: "s1" };
+    expect(statesThere(undefined, picked)).toBe(picked);
+    expect(statesThere(doc, picked)).toBe(picked);
+  });
+});
 
 describe("layer tree drag", () => {
   test("a frame's middle takes the layer into it; its edges and other rows place it beside", () => {

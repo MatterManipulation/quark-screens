@@ -1,5 +1,6 @@
 // Which screen the board shows: the one under the middle of the view, else the nearest.
-import type { Screen } from "../../src/model/types.js";
+import { screenById } from "../../src/model/edit.js";
+import type { DesignFile, Screen } from "../../src/model/types.js";
 import { boardWidth } from "../../src/model/widths.js";
 
 export type View = { readonly x: number; readonly y: number; readonly zoom: number };
@@ -23,6 +24,20 @@ export function screenInView(
     if (!best || far < best.far) best = { id: screen.id, far };
   }
   return best?.id;
+}
+
+/** The states picked on the board, without those their screen no longer has: undoing Add state
+ * shows Default again, and redoing it the state. A screen not in the file yet keeps its pick. */
+export function statesThere(
+  doc: DesignFile | undefined,
+  picked: Readonly<Record<string, string>>,
+): Readonly<Record<string, string>> {
+  if (!doc) return picked;
+  const kept = Object.entries(picked).filter(([id, state]) => {
+    const screen = screenById(doc, id);
+    return !screen || screen.states?.some((item) => item.id === state);
+  });
+  return kept.length === Object.keys(picked).length ? picked : Object.fromEntries(kept);
 }
 
 /** A screen's size on the board, as a key that changes with its device, width or height. */

@@ -278,7 +278,7 @@ button.screens-note-where:focus-visible {
 .screens-dock-comment {
   position: relative;
 }
-.screens-dock-comment[data-open-notes]::after {
+.screens-dock-comment[data-open-notes]:not([aria-pressed="true"])::after {
   content: "";
   position: absolute;
   top: 5px;

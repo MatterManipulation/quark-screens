@@ -51,6 +51,7 @@ import {
   clearDeck,
   deckKeyOf,
   dispatchDeck,
+  getDeckDraft,
   getDeckSnapshot,
   setDeckDraft,
   subscribeDeck,
@@ -359,7 +360,13 @@ export function Deck({
         count: cards.length,
       });
       if (beforeSubmitIndex >= cards.length - 1) {
-        const all = orderedAnswers(cards, prevAnswers, entry);
+        // A comment corrected after its card was answered goes as it reads now.
+        const all = orderedAnswers(cards, prevAnswers, entry).map((answer) => {
+          const now = getDeckDraft(open.id, deckKey, answer.card)?.trim();
+          if (now === undefined || (!now && answer.verdict === "almost")) return answer;
+          const { words: _was, ...rest } = answer;
+          return now ? { ...rest, words: now } : rest;
+        });
         const snapshot: SubmitSnapshot = {
           proposal: activeProposal,
           option: activeOption,

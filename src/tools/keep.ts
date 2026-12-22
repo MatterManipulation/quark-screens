@@ -244,8 +244,10 @@ function settleAnswers(core: Core) {
         (proposals.get(file) ?? []).filter((item) => item.id !== proposal),
       );
       yield* announce(file);
-      // A note the agent named this proposal the fix for is resolved only by taking some of it.
-      if (plan.keep.size > 0) yield* notes.kept(file, proposal);
+      // A note the agent named this proposal the fix for is resolved by taking it; with a card
+      // refused, the fix may be what was refused, so the note stays open.
+      if (plan.keep.size > 0 && !answers.some((item) => item.verdict === "drop"))
+        yield* notes.kept(file, proposal);
     }
     const titleOf = (card: Card | undefined) => card?.title ?? "";
     return {

@@ -73,6 +73,9 @@ export function ProposalBar({
     if (!deck && !holdingDeck) clearDeck(open.id);
   }, [open.id, deck, holdingDeck]);
 
+  // Another file or a Version in its place: the review it held the stage for is gone with it.
+  useEffect(() => () => onHoldChange?.(false), [onHoldChange]);
+
   if (!proposal && !holdingDeck) return null;
 
   const done = () => setComparing(false);
@@ -80,7 +83,9 @@ export function ProposalBar({
   // What Keep would make: the proposal over the file as it is now, when the person changed it.
   const candidate = option ? (option.merged ? parseDoc(option.merged) : proposed) : undefined;
   // Measured on what Keep would make, so a token the person changed since is not the agent's.
-  const what = option && candidate ? changedIn(option, current, candidate) : "";
+  // Read only where it is said: it looks through every screen for each colour changed.
+  const said = option && candidate && !showDeck && !(deck && proposal?.note);
+  const what = said ? changedIn(option, current, candidate) : "";
   const cardCount = deck?.cards.length ?? 0;
 
   // Keep `<Deck>` in one stable Fragment slot so clearing `proposal` after the last answer

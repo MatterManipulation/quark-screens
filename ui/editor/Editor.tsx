@@ -1050,6 +1050,7 @@ export function EditorPlace({ params, client }: PlaceProps<typeof views, "main">
           )}
           {(proposal || holdingDeck) && design.open && doc && !onVersion && !reviewingUpdate && (
             <ProposalBar
+              key={design.open.id}
               open={design.open}
               current={doc}
               mode={mode}

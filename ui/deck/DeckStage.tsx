@@ -405,10 +405,11 @@ export const DeckStage = memo(function DeckStage({
       (layerAttr !== card.layer
         ? artEl.querySelector<Element>(`[data-layer="${CSS.escape(card.layer)}"]`)
         : null);
-    if (!targetEl) return;
     const artRect = artEl.getBoundingClientRect();
-    const targetRect = targetEl.getBoundingClientRect();
-    if (artRect.width <= 0 || targetRect.width <= 0 || targetRect.height <= 0) return;
+    if (artRect.width <= 0 || artRect.height <= 0) return;
+    // A layer the change hides has no box to look at: the whole screen or component shows.
+    const box = targetEl?.getBoundingClientRect();
+    const targetRect = box && box.width > 0 && box.height > 0 ? box : artRect;
     const naturalW =
       card.kind === "screen" && afterScreen ? afterScreen.w : artEl.offsetWidth || artRect.width;
     const pxPerDesign = artRect.width / naturalW;

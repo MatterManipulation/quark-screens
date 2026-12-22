@@ -427,6 +427,15 @@ test("a verdict and comment given in the chat card carry over when opening card 
   await act(async () => buttonByText(chatHost, "Keep").click());
   expect(run.callsOf(Library.answer)).toHaveLength(0);
 
+  // Back on card 1, a corrected comment is the one that is sent.
+  const step = (label: string) =>
+    act(async () =>
+      chatHost.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)?.click(),
+    );
+  await step("Previous card");
+  await typeInto(commentField(chatHost), "Good edge, a little thinner");
+  await step("Next card");
+
   // Open card 2 big in the window; typing a comment in the chat card syncs live into the big deck
   // and travels when Keep is pressed in the big deck.
   const bigWin = run.window(
@@ -453,7 +462,7 @@ test("a verdict and comment given in the chat card carry over when opening card 
       base: 4,
       proposalRev: 2,
       answers: [
-        { card: "screen:home", verdict: "keep", words: "Good edge" },
+        { card: "screen:home", verdict: "keep", words: "Good edge, a little thinner" },
         { card: "screen:ask", verdict: "keep", words: "Keep the chat ask" },
       ],
     },

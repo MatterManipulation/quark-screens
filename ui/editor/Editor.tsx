@@ -835,6 +835,9 @@ export function EditorPlace({ params, client }: PlaceProps<typeof views, "main">
       }}
       showingComponents={showingComponents}
       onComponents={() => {
+        // The panel beside shows the picked component, not the notes or Versions.
+        if (comments.on) comments.toggle();
+        closeVersions();
         setStage("components");
         setSelectedComponent(undefined);
         setLibraryUpdate(undefined);

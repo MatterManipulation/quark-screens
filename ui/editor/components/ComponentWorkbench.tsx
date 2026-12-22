@@ -578,7 +578,7 @@ function Bench({
         </span>
         <h2 className="screens-bench-name">{component?.name ?? componentId}</h2>
         {library && (
-          // Open in its library and Copy to this file are in the panel beside.
+          // Open in its library and Copy to this file are in the panel beside, in Edit.
           <span className="screens-bench-pill">
             From {library.title} · v{library.rev}
           </span>

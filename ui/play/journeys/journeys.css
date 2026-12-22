@@ -202,4 +202,8 @@
     border-left: 0;
     background: var(--matter-raised);
   }
+  /* Recording needs the screen: the bar's Stop recording says it is on. */
+  .screens-player:has(.screens-player-record[data-recording]) .screens-journeys {
+    display: none;
+  }
 }

@@ -146,6 +146,15 @@ describe("expansion", () => {
     expect(findNode(tree, "dock/home/label")?.text).toBe("Home");
   });
 
+  test("a layer moved into a still empty slot in one state stays in that state", () => {
+    const moved = edit(design(screenRoot), [
+      { op: "move", screen: "home", state: "busy", layer: "title", parent: "dock" },
+    ] as Op[]);
+    expect(findNode(drawn(moved, "busy"), "dock/extra")?.children?.map((c) => c.id)).toContain(
+      "title",
+    );
+  });
+
   test("a layer or move into an instance with a slot fills its slot, in a state too", () => {
     const doc = design(screenRoot);
     const added = edit(doc, [

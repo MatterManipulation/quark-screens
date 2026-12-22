@@ -973,6 +973,9 @@
 .screens-board-hint:has(button) {
   padding-right: 2px;
 }
+.screens-board-hint button {
+  border-radius: var(--matter-radius-pill);
+}
 
 /* Half a screen and a phone: the proposal bar spans the stage in two parts, who changed
    what (whole words, up to two lines each), then its acts on their own row. */

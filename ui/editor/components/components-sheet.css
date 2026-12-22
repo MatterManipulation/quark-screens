@@ -146,6 +146,10 @@
   color: var(--matter-text);
 }
 
+.screens-sheet-search-clear:focus-visible {
+  box-shadow: var(--matter-focus-ring);
+}
+
 .screens-sheet-icon-btn {
   all: unset;
   box-sizing: border-box;

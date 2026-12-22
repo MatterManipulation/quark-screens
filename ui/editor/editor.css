@@ -355,6 +355,11 @@
   color: var(--matter-text-faint);
   cursor: pointer;
 }
+.screens-disclose:focus-visible,
+.screens-archived-toggle:focus-visible {
+  border-radius: var(--matter-radius-small);
+  box-shadow: var(--matter-focus-ring);
+}
 .screens-turned {
   transform: rotate(90deg);
 }

@@ -319,7 +319,7 @@ function Layer({
     }
     case "field": {
       const remember = typeof node.remember === "string" ? node.remember : undefined;
-      // While playing, what was typed is kept under "Remember as", else under the field itself.
+      // While playing, what was typed is kept under "Remember", else under the field itself.
       const value =
         ctx.play?.values[remember ?? node.id] ?? (typeof node.value === "string" ? node.value : "");
       const placeholder = typeof node.placeholder === "string" ? node.placeholder : "";

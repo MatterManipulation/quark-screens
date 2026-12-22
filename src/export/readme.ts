@@ -68,7 +68,7 @@ function supply(file: DesignFile, steps: readonly StepFacts[]): string[] {
       "",
     );
   lines.push(
-    "**Typing.** A field keeps what was typed under its name (Remember as in Screens), and words that show a remembered value read it from `values`.",
+    "**Typing.** A field keeps what was typed under its name (Remember in Screens), and words that show a remembered value read it from `values`.",
     "",
   );
   if (endings.length) lines.push(`**Endings.** The flow may stop at ${endings.join(", ")}.`, "");

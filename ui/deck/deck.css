@@ -32,7 +32,8 @@
 }
 /* Inside Matter's framed gluon card, the outer frame already provides edge and background. */
 .screens-deck[data-place="preview"][data-framed] {
-  padding: 2px 0 0;
+  /* The sides and foot leave room for a field's focus ring, which the card would cut. */
+  padding: 2px 3px 3px;
   border-radius: 0;
   background: transparent;
   box-shadow: none;

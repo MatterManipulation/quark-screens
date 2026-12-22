@@ -54,12 +54,15 @@
 }
 .screens-pin[data-active] {
   box-shadow:
-    0 0 0 1.5px var(--matter-window),
+    0 0 0 1.5px var(--matter-raised),
     0 0 0 3.5px var(--matter-accent),
     var(--matter-shadow-small);
 }
+/* On a filled pin the ring needs a gap to read as one. */
 .screens-pin:focus-visible {
-  box-shadow: 0 0 0 2px var(--matter-focus-ring);
+  box-shadow:
+    0 0 0 1.5px var(--matter-raised),
+    0 0 0 3.5px var(--matter-accent);
 }
 
 /* What a note being written points at: a layer's edge, or a region's dashed box. */
@@ -170,7 +173,7 @@ button.screens-note-where:hover {
 }
 button.screens-note-where:focus-visible {
   border-radius: 2px;
-  box-shadow: 0 0 0 2px var(--matter-focus-ring);
+  box-shadow: var(--matter-focus-ring);
 }
 .screens-note-crop {
   all: unset;
@@ -187,7 +190,7 @@ button.screens-note-where:focus-visible {
   cursor: default;
 }
 .screens-note-crop:focus-visible {
-  box-shadow: 0 0 0 2px var(--matter-focus-ring);
+  box-shadow: var(--matter-focus-ring);
 }
 .screens-note-crop img {
   display: block;

@@ -118,6 +118,9 @@
 .screens-player-record[data-recording] {
   color: var(--matter-text);
 }
+.screens-player-record .screens-journeys-dot {
+  margin: auto;
+}
 
 /* A journey's steps: a mark, the words, and under a failed one what it met instead. */
 .screens-journeys-steps {

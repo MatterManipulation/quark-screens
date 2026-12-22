@@ -42,6 +42,9 @@
   gap: 16px;
   height: 100%;
   min-width: 0;
+  /* Room for the first and last tab's focus ring. */
+  margin-inline: -8px;
+  padding-inline: 8px;
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -78,8 +81,14 @@
   border-radius: 1px;
   background: var(--matter-accent);
 }
+/* A tab fills a row that clips, so its ring goes round the words. */
 .screens-sheet-tab:focus-visible {
   outline: none;
+}
+.screens-sheet-tab:focus-visible::before {
+  content: "";
+  position: absolute;
+  inset: 8px -4px;
   box-shadow: var(--matter-focus-ring);
   border-radius: var(--matter-radius-small);
 }
@@ -836,8 +845,9 @@
 }
 .screens-link-list {
   list-style: none;
-  margin: 0;
-  padding: 0;
+  /* Room for a row's focus ring, which the scroller would cut. */
+  margin: -3px;
+  padding: 3px;
   max-height: min(44vh, 300px);
   overflow: auto;
   display: flex;

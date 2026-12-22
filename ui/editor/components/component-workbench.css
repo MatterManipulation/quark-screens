@@ -48,9 +48,11 @@
 }
 .screens-bench-tools {
   flex: 0 0 auto;
-  margin-left: auto;
   overflow-x: auto;
   scrollbar-width: none;
+  /* Room for a control's focus ring, which the scroller would cut. */
+  margin: -3px -3px -3px auto;
+  padding: 3px;
 }
 .screens-bench-tools::-webkit-scrollbar {
   display: none;

@@ -26,7 +26,9 @@
   flex-direction: column;
   gap: 6px;
   min-height: 0;
-  padding: 0 8px 12px;
+  /* Room above for the first row's focus ring, which the scroller would cut. */
+  margin-top: -3px;
+  padding: 3px 8px 12px;
   overflow-y: auto;
   overscroll-behavior: contain;
 }

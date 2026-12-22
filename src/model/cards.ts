@@ -252,24 +252,26 @@ export function answerPlan(
   const needsAny = (from: (verdict: Verdict | undefined) => boolean, missing: typeof from) =>
     own
       .filter((card) => from(verdicts.get(card.id)))
-      .flatMap((card) =>
-        own
+      .flatMap((card) => {
+        const needed = withNeeds(parts, [card.id]);
+        return own
           .filter(
             (other) =>
-              other.id !== card.id &&
-              missing(verdicts.get(other.id)) &&
-              withNeeds(parts, [card.id]).has(other.id),
+              other.id !== card.id && missing(verdicts.get(other.id)) && needed.has(other.id),
           )
-          .map((other) => ({ card, needs: other })),
-      );
+          .map((other) => ({ card, needs: other }));
+      });
   const blocked = needsAny(kept, (verdict) => !kept(verdict));
   const stranded = needsAny(held, (verdict) => verdict === "drop");
   const wait = [...withNeeds(parts, holdRoots)].filter((id) => !keep.has(id));
   return { keep, wait: new Set(wait), blocked, stranded };
 }
 
-/** The screen and component cards (`screen:home`, `component:dock`) with no story line yet. */
+/** The screen and component cards (`screen:home`, `component:dock`) with no story line yet. One
+ * removed has nothing to look at, so it takes none (`storyProblem`). */
 export function untold(cards: readonly Card[], story: readonly StoryLine[]): readonly string[] {
   const told = new Set(story.map(storyPart));
-  return cards.filter((card) => card.kind !== "rest" && !told.has(card.id)).map((card) => card.id);
+  return cards
+    .filter((card) => card.kind !== "rest" && card.change !== "removed" && !told.has(card.id))
+    .map((card) => card.id);
 }

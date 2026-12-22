@@ -61,9 +61,9 @@ function paged(items: readonly Item[], cursor: number, room: number, again = "tr
 }
 
 /** What the first answer leads with: routes, counts and a few findings of each kind. */
-function headOf(doc: DesignFile, from: Step | undefined, found: readonly Finding[]) {
+function headOf(doc: DesignFile, from: Step | undefined, checks: ReturnType<typeof runChecks>) {
+  const found = findings(doc);
   const report = walkRoutes(doc, from);
-  const checks = runChecks(doc);
   const journeys = failingJourneys(doc);
   const ofKind = (one: FindingKind) => found.filter((item) => item.kind === one);
   const kinds = findingKinds.filter((one) => ofKind(one).length > 0);
@@ -101,18 +101,20 @@ export function tryAnswer(
   cursor = 0,
   kind?: FindingKind,
 ): TryAnswer {
-  const found = findings(doc);
   if (kind !== undefined) {
-    const items = found.filter((item) => item.kind === kind).map(findingItem);
+    const items = findings(doc)
+      .filter((item) => item.kind === kind)
+      .map(findingItem);
     return {
       ...(cursor === 0 && { findings: { [kind]: items.length } }),
       ...paged(items, cursor, answerBudget - pageNote, `try again with kind "${kind}" and`),
     };
   }
   const order = (result: CheckResult) => ["failed", "unknown", "passed"].indexOf(result.result);
-  const items = [...runChecks(doc)].sort((a, b) => order(a) - order(b)).map(checkItem);
+  const checks = runChecks(doc);
+  const items = [...checks].sort((a, b) => order(a) - order(b)).map(checkItem);
   // Later pages carry only their items.
   if (cursor > 0) return paged(items, cursor, answerBudget - pageNote);
-  const head = headOf(doc, from, found);
+  const head = headOf(doc, from, checks);
   return { ...head, ...paged(items, cursor, answerBudget - sizeOf(head) - pageNote) };
 }

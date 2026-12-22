@@ -1,10 +1,14 @@
 import { defineCommands, defineService } from "@matter/sdk";
 import * as Schema from "effect/Schema";
 import { views } from "../ui/views.js";
+import { findingKinds } from "./model/findings.js";
 import {
+  ActRefused,
   AssetRefused,
+  ChangeNotYours,
   ComponentGone,
   CopyGone,
+  DeleteMoved,
   EditRejected,
   ExportFailed,
   ExportRefused,
@@ -29,9 +33,12 @@ import {
 } from "./service-errors.js";
 
 export {
+  ActRefused,
   AssetRefused,
+  ChangeNotYours,
   ComponentGone,
   CopyGone,
+  DeleteMoved,
   EditRejected,
   ExportFailed,
   ExportRefused,
@@ -132,6 +139,62 @@ const PartWire = Schema.Struct({
   needs: Schema.Array(Schema.String),
 });
 export type PartWire = typeof PartWire.Type;
+
+/**
+ * One thing the person judges in a single waiting change: a screen or a component it changes,
+ * with the parts that come along, or `rest`: every part no other card needs, as one.
+ */
+const CardWire = Schema.Struct({
+  /** What an answer names: the card's own part ID (`screen:home`, `component:dock`), or `rest`. */
+  id: Schema.String,
+  kind: Schema.Literals(["screen", "component", "rest"]),
+  change: Schema.Literals(["added", "changed", "removed"]),
+  /** The agent's words; the part's name and the change's note where it gave none. */
+  title: Schema.String,
+  look: Schema.String,
+  /** A screen card's picture: the screen, and the state and mode it shows the change in. */
+  screen: optional(id),
+  state: optional(id),
+  mode: optional(id),
+  /** The layer the picture is fitted to, when the agent named one. */
+  layer: optional(Schema.String),
+  /** A component card's component. */
+  component: optional(id),
+  /** Names of the parts that come with this card: what it needs and no other card holds. */
+  brings: Schema.Array(Schema.String),
+  /** For `rest`: the parts it holds, by ID, drawn as rows. */
+  parts: Schema.Array(Schema.String),
+});
+export type CardWire = typeof CardWire.Type;
+
+/** The person's answer to one card; `words` go to the agent with whichever verdict, and Almost needs them. */
+const CardAnswer = Schema.Struct({
+  card: Schema.String.check(Schema.isMaxCodePoints(2000)),
+  verdict: Schema.Literals(["keep", "almost", "drop"]),
+  words: optional(Schema.String.check(Schema.isMinCodePoints(1), Schema.isMaxCodePoints(600))),
+});
+export type CardAnswer = typeof CardAnswer.Type;
+
+/** What to look for on one changed screen or component, in the agent's words. */
+const StoryLine = Schema.Struct({
+  screen: optional(id.annotate({ description: "The changed screen; or name component." })),
+  component: optional(id.annotate({ description: "The changed component, by ID." })),
+  state: optional(id.annotate({ description: "The state that shows the change." })),
+  mode: optional(id.annotate({ description: "The mode that shows it (light, dark)." })),
+  layer: optional(
+    Schema.String.check(Schema.isMinCodePoints(1), Schema.isMaxCodePoints(200)).annotate({
+      description: "The layer to fit the picture to, so a small change is seen.",
+    }),
+  ),
+  title: Schema.String.check(Schema.isMinCodePoints(1), Schema.isMaxCodePoints(60)).annotate({
+    description: "What changed, in the person's words.",
+  }),
+  look: Schema.String.check(Schema.isMinCodePoints(1), Schema.isMaxCodePoints(200)).annotate({
+    description: "What to look at to judge it, in one short sentence, under 100 characters.",
+  }),
+});
+export type StoryLine = typeof StoryLine.Type;
+
 const partIds = Schema.Array(Schema.String.check(Schema.isMaxCodePoints(2000))).check(
   Schema.isMaxLength(4000),
 );
@@ -163,6 +226,8 @@ export const ProposalWire = Schema.Struct({
       boundary: optional(Schema.Array(Schema.String)),
       /** What it changes, part by part, for a partial Keep. */
       parts: optional(Schema.Array(PartWire)),
+      /** A single change as cards to judge one at a time; absent for named options. */
+      cards: optional(Schema.Array(CardWire)),
     }),
   ),
 });
@@ -189,6 +254,10 @@ export const OpenFile = Schema.Struct({
       /** The Version restored. */
       version: optional(rev),
     }),
+  ),
+  /** The last time an agent took back its waiting change (or one option), for the window to say. */
+  tookBack: optional(
+    Schema.Struct({ by: Schema.String, option: optional(Schema.String), at: Schema.Finite }),
   ),
 });
 export type OpenFile = typeof OpenFile.Type;
@@ -234,7 +303,7 @@ export const Library = defineService("library", {
   copy: { input: { file: id }, output: Schema.Struct({ id }), errors: [FileGone, StoreFailed] },
   archive: { input: { file: id, archived: Schema.Boolean }, errors: [FileGone, StoreFailed] },
   /** Moves a file to Deleted; `restoreFile` brings it back. */
-  remove: { input: { file: id }, errors: [FileGone, StoreFailed] },
+  remove: { input: { file: id }, errors: [FileGone, DeleteMoved, StoreFailed] },
   restoreFile: { input: { file: id }, errors: [FileGone, StoreFailed] },
   /** Deletes a file in Deleted for good, after a safety copy; the window asks first. */
   purge: { input: { file: id }, errors: [FileGone, StoreFailed], timeout: "1 minute" },
@@ -302,6 +371,39 @@ export const Library = defineService("library", {
     ],
   },
   discard: { input: { file: id, proposal: id }, errors: [FileGone, ProposalGone, StoreFailed] },
+  /**
+   * The person's answers to a single waiting change, card by card, in one act: kept cards go
+   * into the file, dropped cards leave the change, the rest stays waiting, and the agent that
+   * offered it is told once what was answered, with each comment.
+   */
+  answer: {
+    input: {
+      file: id,
+      proposal: id,
+      base: rev,
+      proposalRev: rev,
+      answers: Schema.Array(CardAnswer).check(Schema.isMinLength(1), Schema.isMaxLength(400)),
+      /** Keep even where the person changed the same screens or tokens since. */
+      replace: optional(Schema.Boolean),
+    },
+    output: Schema.Struct({
+      rev,
+      /** The waiting change's own revision once the answer settled; absent when it is gone. */
+      waiting: optional(rev),
+      /** Whether the agent that offered the change was told; `why` when it was not. */
+      told: Schema.Literals(["sent", "failed"]),
+      why: optional(Schema.String),
+    }),
+    errors: [
+      FileGone,
+      ProposalGone,
+      ProposalChanged,
+      ProposalClashes,
+      FileChanged,
+      EditRejected,
+      StoreFailed,
+    ],
+  },
   /** A picture the person pinned, stored by its content; the window adds it to the file. */
   addAsset: {
     input: {
@@ -431,25 +533,25 @@ const Look = {
   component: optional(
     id.annotate({ description: "Look at this component alone; state all draws each variant." }),
   ),
-  state: optional(id.annotate({ description: "State ID, or all for every state." })),
+  state: optional(id.annotate({ description: "State ID, or all." })),
   mode: optional(id.annotate({ description: "Mode name, or all." })),
   width: optional(
     Schema.Union([
       Schema.Int.check(Schema.isBetween({ minimum: 120, maximum: 4000 })),
       id,
-    ]).annotate({ description: "Width in px, a breakpoint name, or all of the screen's widths." }),
+    ]).annotate({ description: "Width in px, a breakpoint name, or all." }),
   ),
   layer: optional(id.annotate({ description: "Crop to this layer." })),
+  detail: optional(Schema.Boolean.annotate({ description: "Up to 2×, for small text." })),
   against: optional(
     Schema.Boolean.annotate({
       description:
-        "Compare each case with its reference picture (refs by state/mode): a verdict that follows from each layer's facts (where it is found, how alike, its colour) and what no layer explains. cursor pages every fact.",
+        "Compare with pinned references (refs by state/mode): verdict, per-layer facts and unexplained diffs. cursor pages facts.",
     }),
   ),
   boxes: optional(
     Schema.Boolean.annotate({
-      description:
-        "With against: every layer's box over the reference, not only the boxes of what differs.",
+      description: "Each layer's drawn box (x,y w×h), paged; with against, drawn on the reference.",
     }),
   ),
   tolerance: optional(
@@ -466,7 +568,13 @@ const Look = {
 
 export const Design = defineService("design", {
   list: {
-    input: { query: optional(Schema.String.check(Schema.isMaxCodePoints(120))), cursor },
+    input: {
+      query: optional(Schema.String.check(Schema.isMaxCodePoints(120))),
+      deleted: optional(
+        Schema.Boolean.annotate({ description: "List the files in Deleted instead." }),
+      ),
+      cursor,
+    },
     output: Schema.Json,
     tool: {
       title: "List design files",
@@ -497,6 +605,33 @@ export const Design = defineService("design", {
       describes: true,
     },
   },
+  file: {
+    input: {
+      file: fileRef,
+      act: Schema.Literals(["rename", "duplicate", "restore"]).annotate({
+        description:
+          "rename needs title; duplicate makes a copy (title names it); restore brings a file back from Deleted.",
+      }),
+      title: optional(title.annotate({ description: "The new name, or the copy's." })),
+    },
+    output: Schema.Json,
+    errors: [FileGone, ActRefused, StoreFailed],
+    tool: {
+      title: "Rename, duplicate or restore a design file",
+      description: "Rename or duplicate a design file, or bring one back from Deleted.",
+      describes: true,
+    },
+  },
+  delete: {
+    input: { file: fileRef },
+    output: Schema.Json,
+    errors: [FileGone, DeleteMoved, StoreFailed],
+    tool: {
+      title: "Delete a design file",
+      description: "Move a design file to Deleted, once the person confirms.",
+      asks: true,
+    },
+  },
   outline: {
     input: {
       file: fileRef,
@@ -510,6 +645,9 @@ export const Design = defineService("design", {
         Schema.Boolean.annotate({
           description: "List the saved Versions instead, newest first; restore op brings one back.",
         }),
+      ),
+      components: optional(
+        Schema.Boolean.annotate({ description: "Every component, linked ones too, not pages." }),
       ),
       cursor,
     },
@@ -528,7 +666,10 @@ export const Design = defineService("design", {
       screen: optional(id),
       component: optional(id.annotate({ description: "Read this component instead of a screen." })),
       motion: optional(
-        id.annotate({ description: "Read this motion's source, params and bound tokens." }),
+        id.annotate({ description: "Read this motion's params, bound tokens and code size." }),
+      ),
+      source: optional(
+        Schema.Boolean.annotate({ description: "With motion: include its source code." }),
       ),
       state: optional(id),
       layer: optional(Schema.String.check(Schema.isMinCodePoints(1), Schema.isMaxCodePoints(200))),
@@ -586,6 +727,9 @@ export const Design = defineService("design", {
     input: {
       file: fileRef,
       query: optional(Schema.String.check(Schema.isMaxCodePoints(80))),
+      unchanged: optional(
+        Schema.Boolean.annotate({ description: "Also list tokens equal to their library's." }),
+      ),
       cursor,
     },
     output: Schema.Json,
@@ -599,7 +743,9 @@ export const Design = defineService("design", {
   edit: {
     input: {
       file: fileRef,
-      ops: Schema.Array(Op).check(Schema.isMinLength(1), Schema.isMaxLength(400)),
+      ops: Schema.Array(Op).check(Schema.isMaxLength(400)).annotate({
+        description: "The ops, in order; may be empty when story alone describes your change.",
+      }),
       note: optional(note.annotate({ description: "What changed, in a few words." })),
       base: optional(
         rev.annotate({
@@ -618,14 +764,28 @@ export const Design = defineService("design", {
           description: "Layer, screen or token names this option leaves as they are; checked.",
         }),
       ),
+      story: optional(
+        Schema.Array(StoryLine).check(Schema.isMinLength(1), Schema.isMaxLength(40)).annotate({
+          description:
+            "Offer this as one waiting change the person judges card by card: per changed screen or component, what changed and what to look at (one short sentence, under 100 characters). A later line for the same one replaces it.",
+        }),
+      ),
     },
     output: Schema.Json,
-    errors: [FileGone, EditRejected, FileChanged, StoreFailed],
+    errors: [
+      FileGone,
+      EditRejected,
+      FileChanged,
+      OptionGone,
+      ChangeNotYours,
+      ProposalGone,
+      StoreFailed,
+    ],
     timeout: "1 minute",
     tool: {
       title: "Edit a design",
       description:
-        "Apply a checked batch of ops (screens, layers, states, links, tokens, pictures). All or nothing.",
+        "Apply a checked batch of ops (screens, layers, states, links, tokens, pictures). All or nothing. With story, it waits as one change the person judges card by card.",
       describes: true,
     },
   },
@@ -645,6 +805,9 @@ export const Design = defineService("design", {
     input: {
       file: fileRef,
       from: optional(id.annotate({ description: "Screen to start from." })),
+      kind: optional(
+        Schema.Literals(findingKinds).annotate({ description: "List every finding of this kind." }),
+      ),
       cursor,
       option,
     },
@@ -653,7 +816,7 @@ export const Design = defineService("design", {
     tool: {
       title: "Try a design",
       description:
-        "Walk every route, run the person's checks and find contrast, touch, raw colour and unlinked-button problems over every state and mode. Counts first, then items.",
+        "Walk every route, run the person's checks and find contrast, touch, raw colour and unlinked-button problems over every state and mode. Counts and examples first.",
       read: true,
     },
   },

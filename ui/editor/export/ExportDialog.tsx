@@ -145,6 +145,7 @@ export function ExportDialog({
           <MenuField
             label="Version"
             size="sm"
+            className="screens-export-menu"
             value={String(from)}
             options={choices}
             onChange={(value) => {

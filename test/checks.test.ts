@@ -199,6 +199,36 @@ describe("findings that never block", () => {
     expect(kinds(file)).toEqual([["contrast", "hint", "default · dark"]]);
   });
 
+  test("a ratio just under the line never reads as the line", () => {
+    const file = tiny([{ id: "hint", type: "text", text: "Fine print", color: "#777777" }]);
+    const says = findings(file)
+      .filter((f) => f.kind === "contrast")
+      .map((f) => f.says);
+    expect(says).toContain("4.47:1 (needs 4.5:1)");
+    for (const line of says) {
+      const [, ratio, needs] = (line.match(/^([\d.]+):1 \(needs ([\d.]+):1\)$/) ?? []).map(Number);
+      expect(ratio).toBeLessThan(needs ?? 0);
+    }
+  });
+
+  test("a person's contrast check fails a ratio just under its line", () => {
+    const file = edited(
+      [
+        {
+          op: "check",
+          id: "hint-reads",
+          says: "The fine print reads",
+          scope: { screen: "home" },
+          expect: { layer: "hint", contrast: 4.5 },
+        },
+      ],
+      tiny([{ id: "hint", type: "text", text: "Fine print", color: "#777777" }]),
+    );
+    const [result] = runChecks(file);
+    expect(result?.result).toBe("failed");
+    expect(result?.why?.join(" ")).toContain("4.47:1 (needs 4.5:1)");
+  });
+
   test("a button-like frame with no link is unlinked; with one it isn't", () => {
     const button: Node = {
       id: "go",
@@ -258,6 +288,18 @@ describe("try's answer", () => {
     expect(answer.findings).toEqual({ contrast: 4, unlinked: 4 });
     expect(answer.fromLook).toContain("look");
     expect(answer.items?.[0]).toMatchObject({ check: "save-shown", result: "passed" });
+  });
+
+  test("each kind of finding shows a few examples; kind lists that kind whole", () => {
+    const answer = tryAnswer(edited(promises), undefined);
+    expect(answer.examples?.contrast).toHaveLength(3);
+    expect(answer.examples?.unlinked?.[0]).toMatchObject({ at: expect.any(String) });
+    expect(answer.items?.every((item) => "check" in item)).toBe(true);
+    expect(answer.byKind).toMatch(/kind/);
+    const unlinked = tryAnswer(edited(promises), undefined, 0, "unlinked");
+    expect(unlinked.items).toHaveLength(4);
+    expect(Object.keys(unlinked)).not.toContain("routes");
+    expect(unlinked.examples).toBeUndefined();
   });
 
   test("items page by cursor and later pages carry only items", () => {

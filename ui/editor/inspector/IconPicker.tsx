@@ -2,7 +2,7 @@
 // bundled icons (Lucide and Matter's own) drawn as a grid, arrows moving through it.
 import { SearchField, usePopoverMenu } from "@matter/ui";
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
-import { isIcon, searchIcons } from "../../../src/model/icons.js";
+import { isIcon, matterIconNames, searchIcons } from "../../../src/model/icons.js";
 import { Glyph } from "../glyph.js";
 import { isMixed } from "./values.js";
 
@@ -41,18 +41,7 @@ const common = [
   "ellipsis",
   "sun",
   "moon",
-  "matter:mark",
-  "matter:logo",
-  "matter:quarks",
-  "matter:gluon",
-  "matter:agent",
-  "matter:away",
-  "matter:waiting",
-  "matter:current",
-  "matter:theme",
-  "matter:linux",
-  "matter:mini-pc",
-  "matter:workstation",
+  ...matterIconNames,
 ].filter(isIcon);
 
 export function iconWords(name: string): string {

@@ -118,6 +118,9 @@
 .screens-player-record[data-recording] {
   color: var(--matter-text);
 }
+.screens-player-record .screens-journeys-dot {
+  margin: auto;
+}
 
 /* A journey's steps: a mark, the words, and under a failed one what it met instead. */
 .screens-journeys-steps {
@@ -199,6 +202,15 @@
     left: 0;
     width: auto;
     border-left: 0;
-    background: var(--matter-window);
+    background: var(--matter-raised);
+  }
+  /* A phone has no lead act over it. */
+  .screens-stage[data-compact] .screens-journeys {
+    top: 0;
+  }
+  /* Recording needs the screen: the bar's Stop recording says it is on. */
+  .screens-player:has(.screens-player-record[data-recording])
+    :is(.screens-journeys, .screens-player-journeys) {
+    display: none;
   }
 }

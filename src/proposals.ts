@@ -1,8 +1,10 @@
 // An agent's waiting change as Screens keeps it: one base, one or more options, the
 // revision Keep is bound to. Rows on disk, the wire to the window, and which option a call
 // reads, in one place so index.ts only orders the steps.
+import type { CallAgent } from "@matter/sdk";
 import { changes } from "./changes.js";
 import { cleanLine, withDecision } from "./model/brief.js";
+import { cardsOf, type StoryLine } from "./model/cards.js";
 import { mergeDocs } from "./model/merge.js";
 import { type ProposalOption, pickOption } from "./model/options.js";
 import { proposalParts } from "./model/partial.js";
@@ -19,6 +21,10 @@ export type Proposal = {
   readonly note: string;
   readonly at: number;
   readonly options: readonly ProposalOption[];
+  /** The agent that offered it, told when the person answers its cards; none when stored before. */
+  readonly agent?: CallAgent;
+  /** What to look for on each changed screen or component, in the agent's words. */
+  readonly story?: readonly StoryLine[];
 };
 
 const encode = (value: unknown) => JSON.stringify(value);
@@ -30,7 +36,13 @@ export function proposalOf(
 ): Proposal | undefined {
   const baseDoc = decode(row.baseDoc);
   if (!baseDoc) return undefined;
-  const { doc: _doc, options: stored, baseDoc: _base, file: _file, ...rest } = row;
+  const { doc: _doc, options: stored, baseDoc: _base, file: _file, agent, story, ...fields } = row;
+  // Both are Screens' own JSON, written by rowOf.
+  const rest = {
+    ...fields,
+    ...(agent !== null && { agent: JSON.parse(agent) as CallAgent }),
+    ...(story !== null && { story: JSON.parse(story) as StoryLine[] }),
+  };
   if (stored === null) {
     const doc = decode(row.doc);
     return doc ? { ...rest, baseDoc, options: [{ name: "", doc }] } : undefined;
@@ -60,6 +72,8 @@ export function rowOf(file: string, proposal: Proposal): ProposalRow {
     at: proposal.at,
     doc: encode(first?.doc ?? proposal.baseDoc),
     options: plain ? null : encode(proposal.options),
+    agent: proposal.agent ? encode(proposal.agent) : null,
+    story: proposal.story ? encode(proposal.story) : null,
   };
 }
 
@@ -78,6 +92,7 @@ export function wireOf(proposal: Proposal, current: DesignFile): ProposalWire {
     at: proposal.at,
     options: proposal.options.map((option) => {
       const changed = changes(proposal.baseDoc, option.doc);
+      const parts = proposalParts(proposal.baseDoc, option.doc);
       return {
         name: option.name,
         doc: encode(option.doc),
@@ -85,11 +100,18 @@ export function wireOf(proposal: Proposal, current: DesignFile): ProposalWire {
         screens: changed.screens,
         tokens: changed.tokens,
         ...(option.boundary && { boundary: option.boundary }),
-        parts: proposalParts(proposal.baseDoc, option.doc),
+        parts,
+        ...(single(proposal) && {
+          cards: cardsOf(proposal.baseDoc, option.doc, proposal.story ?? [], proposal.note, parts),
+        }),
       };
     }),
   };
 }
+
+/** One unnamed change, which the person judges card by card; named options are picked whole. */
+export const single = (proposal: Proposal) =>
+  proposal.options.length === 1 && proposal.options[0]?.name === "";
 
 /** Option names as the agent and the window say them. */
 export const optionNames = (proposal: Proposal | undefined) =>

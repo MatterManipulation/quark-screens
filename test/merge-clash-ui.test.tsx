@@ -219,7 +219,7 @@ describe("agent clash text in outline and feedback", () => {
             // Outline reports NO clashes (different layers on one screen).
             const outClean = answer(yield* quark.agent.call(Design.outline, { file }));
             expect(outClean.proposal).toBe(
-              "You're editing your proposal; the person keeps or discards it.",
+              'Your change "Changed Home" waits for the person to keep or discard; your edits add to it. The take_back op withdraws it.',
             );
 
             // Pin a note and link the waiting proposal as its fix.

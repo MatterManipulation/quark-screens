@@ -42,6 +42,9 @@
   gap: 16px;
   height: 100%;
   min-width: 0;
+  /* Room for the first and last tab's focus ring. */
+  margin-inline: -8px;
+  padding-inline: 8px;
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -78,8 +81,14 @@
   border-radius: 1px;
   background: var(--matter-accent);
 }
+/* A tab fills a row that clips, so its ring goes round the words. */
 .screens-sheet-tab:focus-visible {
   outline: none;
+}
+.screens-sheet-tab:focus-visible::before {
+  content: "";
+  position: absolute;
+  inset: 8px -4px;
   box-shadow: var(--matter-focus-ring);
   border-radius: var(--matter-radius-small);
 }
@@ -91,6 +100,19 @@
   gap: 6px;
   margin-left: auto;
   flex-shrink: 0;
+}
+
+@container screens-stage (width < 640px) {
+  .screens-sheet-head {
+    flex-wrap: wrap;
+    gap: 0;
+    height: auto;
+    padding: 0 12px 6px;
+  }
+  .screens-sheet-tabs {
+    flex: 1 0 100%;
+    height: 40px;
+  }
 }
 
 .screens-sheet-search-box {
@@ -123,6 +145,10 @@
   font: 400 12px / 1 var(--matter-font);
   color: var(--matter-text);
 }
+/* The box around it draws the ring. */
+.screens-sheet-search-input:focus {
+  box-shadow: none;
+}
 .screens-sheet-search-input::placeholder {
   color: var(--matter-text-faint);
 }
@@ -144,6 +170,10 @@
 .screens-sheet-search-clear:hover {
   background: var(--matter-hover);
   color: var(--matter-text);
+}
+
+.screens-sheet-search-clear:focus-visible {
+  box-shadow: var(--matter-focus-ring);
 }
 
 .screens-sheet-icon-btn {
@@ -262,14 +292,14 @@
   height: 22px;
   padding: 0 9px;
   border-radius: var(--matter-radius-pill);
-  background: color-mix(in srgb, var(--matter-accent) 16%, transparent);
+  background: color-mix(in srgb, var(--matter-accent) 10%, transparent);
   color: var(--matter-accent);
   font: 600 11.5px / 1 var(--matter-font);
   cursor: pointer;
   transition: background-color var(--matter-motion-quick) var(--matter-ease-out);
 }
 .screens-lib-update-pill:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--matter-accent) 24%, transparent);
+  background: color-mix(in srgb, var(--matter-accent) 16%, transparent);
 }
 .screens-lib-update-pill:focus-visible {
   box-shadow: var(--matter-focus-ring);
@@ -832,8 +862,9 @@
 }
 .screens-link-list {
   list-style: none;
-  margin: 0;
-  padding: 0;
+  /* Room for a row's focus ring, which the scroller would cut. */
+  margin: -3px;
+  padding: 3px;
   max-height: min(44vh, 300px);
   overflow: auto;
   display: flex;
@@ -887,6 +918,11 @@
   color: var(--matter-text-faint);
   font-variant-numeric: tabular-nums;
 }
+.screens-comp-card-badge {
+  flex: none;
+  font-size: 11.5px;
+  color: var(--matter-text-faint);
+}
 .screens-link-kit {
   display: flex;
   flex-direction: column;
@@ -939,7 +975,6 @@
   flex-direction: column;
   gap: 8px;
   padding: 12px 14px;
-  border-bottom: 1px solid var(--matter-border-subtle);
 }
 .screens-comp-insp-top {
   display: flex;

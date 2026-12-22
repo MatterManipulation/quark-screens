@@ -18,7 +18,9 @@ export function splitLibraryId(
 }
 
 const tokensCache = new WeakMap<object, Tokens>();
-const componentsCache = new WeakMap<object, Components | undefined>();
+/** By the libraries, then the file's own components: moving a layer changes neither. */
+const componentsCache = new WeakMap<object, WeakMap<object, Components>>();
+const NO_COMPONENTS: Components = {};
 const motionsCache = new WeakMap<object, Motions | undefined>();
 const viewCache = new WeakMap<object, DesignFile>();
 /** Resolved views by the file they were made from, so provenance reads the file's own parts. */
@@ -51,14 +53,18 @@ export function effectiveComponents(
   if (rawOf.has(doc)) return doc.components;
   const libraries = linked(doc).filter(([, library]) => library.components);
   if (!libraries.length) return doc.components;
-  if (componentsCache.has(doc)) return componentsCache.get(doc);
+  const own = doc.components ?? NO_COMPONENTS;
+  const byOwn = componentsCache.get(doc.libraries ?? doc) ?? new WeakMap<object, Components>();
+  const cached = byOwn.get(own);
+  if (cached) return cached;
   const prefixed = libraries.flatMap(([kit, library]) =>
     Object.entries(library.components ?? {}).map(
       ([id, component]) => [libraryComponentId(kit, id), component] as const,
     ),
   );
-  const components: Components = { ...Object.fromEntries(prefixed), ...doc.components };
-  componentsCache.set(doc, components);
+  const components: Components = { ...Object.fromEntries(prefixed), ...own };
+  byOwn.set(own, components);
+  componentsCache.set(doc.libraries ?? doc, byOwn);
   return components;
 }
 

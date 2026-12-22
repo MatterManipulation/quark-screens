@@ -67,7 +67,8 @@ export function applyDelta(base: Node, delta: NodeDelta): Node {
       else node[key] = value;
     }
   }
-  const kids = base.children;
+  // A layer with no children yet (an empty slot) takes the ones a state adds.
+  const kids = base.children ?? (delta.add ? [] : undefined);
   if (kids && (delta.remove || delta.add || delta.edit || delta.order)) {
     const edits = new Map(delta.edit?.map(({ id, delta }) => [id, delta]));
     const removed = new Set(delta.remove);

@@ -81,6 +81,8 @@ export type Measuring = {
   readonly view?: Rect;
   /** Draw every layer's box, not only those that differ. */
   readonly allBoxes?: boolean;
+  /** Pixel budget for the finished comparison attachment (applied only after measuring). */
+  readonly maxPixels?: number;
 };
 
 export async function compare(
@@ -181,15 +183,16 @@ function compared(job: Measuring, read: Read): { canvas: HTMLCanvasElement; repo
 }
 
 /** Portrait (or square) panels sit side by side; landscape panels stack so wide screens stay readable. */
-export function sheetLayout(width: number, height: number) {
+export function sheetLayout(width: number, height: number, maxPixels?: number) {
   const gap = 16;
   const head = 26;
   const stacked = width > height;
   const totalW = stacked ? width : width * 3 + gap * 2;
   const totalH = stacked ? (height + head) * 3 + gap * 2 : height + head;
+  const budget = Math.sqrt((maxPixels ?? 4_100_000) / (totalW * totalH));
   const k = stacked
-    ? Math.min(2, 1440 / totalW, Math.sqrt(4_100_000 / (totalW * totalH)))
-    : sheetScale(totalW);
+    ? Math.min(2, 1440 / totalW, budget)
+    : Math.min(sheetScale(totalW), maxPixels !== undefined ? budget : Number.POSITIVE_INFINITY);
   const panel = (index: number) =>
     stacked
       ? {
@@ -213,7 +216,7 @@ function sheet(
   const view = job.view ?? { x0: 0, y0: 0, x1: job.ours.width, y1: job.ours.height };
   const width = view.x1 - view.x0;
   const height = view.y1 - view.y0;
-  const { totalW, totalH, k, panel } = sheetLayout(width, height);
+  const { totalW, totalH, k, panel } = sheetLayout(width, height, job.maxPixels);
   const canvas = document.createElement("canvas");
   canvas.width = Math.round(totalW * k);
   canvas.height = Math.round(totalH * k);

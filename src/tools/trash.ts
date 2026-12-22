@@ -7,15 +7,56 @@ import { collectBundle } from "../archive/collect.js";
 import { sourceInCopy } from "../archive/copy-source.js";
 import { TRASH_DAYS } from "../archive/keep.js";
 import { copyFolder, listCopies } from "../archive/safety.js";
-import { type Proposal, proposalOf } from "../proposals.js";
-import { CopyGone, FileGone, ImportRefused, type Library, StoreFailed } from "../service.js";
+import { allScreens } from "../model/edit.js";
+import { optionNames, type Proposal, proposalOf } from "../proposals.js";
+import {
+  CopyGone,
+  DeleteMoved,
+  FileGone,
+  ImportRefused,
+  type Library,
+  StoreFailed,
+} from "../service.js";
 import { type Carry, kept, withArchiveExtension } from "./carry.js";
 import type { Core } from "./core.js";
-import { decodeDoc, type InputOf } from "./shared.js";
+import { decodeDoc, type Entry, encode, type InputOf } from "./shared.js";
 
 type LibraryIn<K extends keyof Handlers<typeof Library>> = InputOf<Handlers<typeof Library>, K>;
 
 const DAY = 24 * 60 * 60 * 1000;
+
+/** Whole days, rounded up, before a file deleted at `deleted` may go for good on its own. */
+export const daysLeft = (deleted: number, now: number) =>
+  Math.max(0, Math.ceil((deleted + TRASH_DAYS * DAY - now) / DAY));
+
+/** What the delete card tells the person of a file; checked again, in the store's lane, before
+ * it goes, so a yes deletes only the file as it was shown. Each waiting change carries its own
+ * ID and revision, unseen on the card, so one edited meanwhile under the same name is a change
+ * too; both lists are in a fixed order, so the same facts always compare equal. */
+export function deleteFacts({ library, proposals }: Core, entry: Entry) {
+  const id = entry.row.id;
+  return {
+    title: entry.row.title,
+    rev: entry.row.rev,
+    screens: allScreens(entry.doc).length,
+    waiting: (proposals.get(id) ?? [])
+      .map((item) => ({
+        id: item.id,
+        rev: item.rev,
+        by: item.by.name,
+        options: optionNames(item),
+        note: item.note,
+      }))
+      .sort((a, b) => a.id.localeCompare(b.id)),
+    linkedBy: [...library.values()]
+      .filter((other) =>
+        Object.values(other.doc.libraries ?? {}).some((linked) => linked.file === id),
+      )
+      .map((other) => other.row.title)
+      .sort((a, b) => a.localeCompare(b)),
+  };
+}
+export type DeleteFacts = ReturnType<typeof deleteFacts>;
 
 export function libraryTrash(core: Core, carry: Carry) {
   const { dataDir, db, lane, library, proposals, announce } = core;
@@ -28,8 +69,12 @@ export function libraryTrash(core: Core, carry: Carry) {
     });
 
   return {
-    remove: Effect.fn(function* ({ file }: LibraryIn<"remove">) {
-      if (!library.has(file)) return yield* new FileGone();
+    // An agent's delete passes what its card showed: anything else now deletes nothing.
+    remove: Effect.fn(function* ({ file, shown }: LibraryIn<"remove"> & { shown?: DeleteFacts }) {
+      const entry = library.get(file);
+      if (!entry) return yield* new FileGone();
+      if (shown && encode(deleteFacts(core, entry)) !== encode(shown))
+        return yield* new DeleteMoved({ title: shown.title });
       yield* kept(() => db.setDeleted(file, Date.now()));
       library.delete(file);
       proposals.delete(file);

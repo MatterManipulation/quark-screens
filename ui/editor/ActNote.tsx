@@ -30,6 +30,13 @@ export function actWords(act: "undo" | "redo", label: string | undefined): strin
   return `${act === "undo" ? "Undid" : "Redid"} ${lowerFirst(label)}`;
 }
 
+/** "Sol took back its change.", or "Sol took back option B · Bold." */
+export function tookBackWords(took: { readonly by: string; readonly option?: string }): string {
+  return took.option
+    ? `${took.by} took back option ${took.option}.`
+    : `${took.by} took back its change.`;
+}
+
 export function useActNote(): { readonly note?: Note; readonly say: (words: string) => void } {
   const [note, setNote] = useState<Note>();
   const timers = useRef<ReturnType<typeof setTimeout>[]>([]);

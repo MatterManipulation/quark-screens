@@ -7,6 +7,7 @@ import {
   type Rgb,
   type Rgba,
 } from "../../src/model/colour.js";
+import { shownBelow } from "../../src/model/contrast.js";
 import { shownTree, templateOf } from "../../src/model/data.js";
 import { screenById } from "../../src/model/edit.js";
 import { linksAt } from "../../src/model/routes.js";
@@ -125,7 +126,7 @@ function contrastProblem(id: string, element: HTMLElement): string | undefined {
   const worst = inks.sort((a, b) => a.ratio / a.needs - b.ratio / b.needs)[0];
   if (!worst) return undefined;
   const on = worst.words === undefined ? "" : ` on ${quoted(worst.words)}`;
-  return `${id}: contrast ${worst.ratio.toFixed(1)}:1${on} (needs ${worst.needs}:1)`;
+  return `${id}: contrast ${shownBelow(worst.ratio, worst.needs)}:1${on} (needs ${worst.needs}:1)`;
 }
 
 export function measure(

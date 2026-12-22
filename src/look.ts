@@ -1,6 +1,6 @@
 // What `look` draws: the cases (state × mode) of one screen, or of one component alone,
 // and the file subset the window needs to draw them. Pure, so it is tested without a window.
-import { componentSheet, sheetInner, sheetLayer } from "./model/component-look.js";
+import { componentSheet, sheetInner, sheetLayer, sheetOuter } from "./model/component-look.js";
 import { allScreens, screenById } from "./model/edit.js";
 import { refPin } from "./model/states.js";
 import type { DesignFile, Screen } from "./model/types.js";
@@ -36,11 +36,18 @@ export type LookPlan =
       /** The layer the picture crops to. */
       readonly layer?: string;
       readonly component?: string;
+      /** A component's root layer, which its sheet draws as the instance. */
+      readonly root?: string;
     };
 
 type Target =
   | { readonly gone: "screen" | "component"; readonly name: string }
-  | { readonly gone?: undefined; readonly screen: Screen; readonly find: Finder };
+  | {
+      readonly gone?: undefined;
+      readonly screen: Screen;
+      readonly find: Finder;
+      readonly root?: string;
+    };
 type Finder = (name: string) => string | undefined;
 
 function target(doc: DesignFile, input: LookInput): Target {
@@ -48,7 +55,7 @@ function target(doc: DesignFile, input: LookInput): Target {
     const width = typeof input.width === "number" ? input.width : undefined;
     const sheet = componentSheet(doc, input.component, width);
     if (!sheet) return { gone: "component", name: input.component };
-    return { screen: sheet.screen, find: sheet.find };
+    return { screen: sheet.screen, find: sheet.find, root: sheet.root };
   }
   const id = input.screen ?? doc.start?.screen ?? allScreens(doc)[0]?.id ?? "";
   const screen = screenById(doc, id);
@@ -116,7 +123,8 @@ export function lookPlan(doc: DesignFile, input: LookInput): LookPlan {
     ...(input.component !== undefined
       ? {
           component: input.component,
-          layer: input.layer === undefined ? sheetLayer : sheetInner(input.layer),
+          ...(found.root !== undefined && { root: found.root }),
+          layer: input.layer === undefined ? sheetLayer : sheetInner(input.layer, found.root),
         }
       : input.layer !== undefined && { layer: input.layer }),
   };
@@ -139,7 +147,23 @@ export function lookWidths(
   return named === undefined ? undefined : [named];
 }
 
-type Case = NonNullable<PictureReport["cases"]>[number];
+/** A component's box lines by the IDs its own layers have (its `root` for the whole of it),
+ * so one can be sent back as `layer`; the sheet's own layers are left out. */
+export function componentBoxes(report: PictureReport, root?: string): PictureReport {
+  const named = (line: string) => {
+    const at = line.indexOf(" ");
+    const id = sheetOuter(line.slice(0, at), root);
+    return id === undefined ? [] : [`${id}${line.slice(at)}`];
+  };
+  return {
+    ...report,
+    cases: (report.cases ?? []).map((item) =>
+      item.boxes ? { ...item, boxes: item.boxes.flatMap(named) } : item,
+    ),
+  };
+}
+
+type Case = Omit<NonNullable<PictureReport["cases"]>[number], "uncropped" | "boxes">;
 type ComponentCase = Omit<Case, "screen" | "size"> & { readonly component: string };
 
 /** A component's cases name the component, not the stand-in screen that drew it, whose
@@ -148,7 +172,9 @@ export function lookCases(
   report: PictureReport,
   component?: string,
 ): readonly (Case | ComponentCase)[] {
-  const cases = report.cases ?? [];
+  const cases = (report.cases ?? []).map(
+    ({ uncropped: _uncropped, boxes: _boxes, ...rest }) => rest,
+  );
   if (component === undefined) return cases;
   return cases.map(({ screen: _screen, size: _size, ...rest }) => ({ component, ...rest }));
 }

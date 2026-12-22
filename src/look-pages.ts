@@ -79,6 +79,8 @@ type Case = {
   readonly mode: string;
   readonly diff?: CaseDiff;
   readonly problems?: readonly string[];
+  readonly boxes?: readonly string[];
+  readonly size?: string;
 } & object;
 
 type Report = { readonly cases?: readonly Case[] };
@@ -144,7 +146,12 @@ function factLines(report: Report, most: number): { lines: string[]; shown: numb
 export function firstPage<R extends Report>(
   report: R,
 ): { readonly page: R; readonly cursor: number; readonly left: number } {
-  const cut = cutFor(report);
+  // Box lines are paged on their own: they take none of this page's room.
+  const lean = {
+    ...report,
+    cases: (report.cases ?? []).map(({ boxes: _boxes, ...rest }) => rest),
+  };
+  const cut = cutFor(lean);
   const { shown } = factLines(report, cut.most);
   const saying = (report.cases ?? []).reduce(
     (n, item) => n + (item.diff ? offWords(item.diff).length + item.diff.leftovers.length : 0),
@@ -182,6 +189,35 @@ export function factsPage(
     list: taken,
     ...(next !== undefined && {
       more: `More facts follow; look again with the same arguments and cursor ${next}.`,
+      cursor: next,
+    }),
+  };
+}
+
+/** A layer's drawn box in words: `title 16,80 120×20` (x,y from the screen's top left, px). */
+export const boxWords = (box: {
+  readonly id: string;
+  readonly x: number;
+  readonly y: number;
+  readonly w: number;
+  readonly h: number;
+}) => `${box.id} ${box.x},${box.y} ${box.w}×${box.h}`;
+
+/** Every case's drawn boxes from `cursor`, within `room`; each named by its case and size
+ * when several (a look at every width draws one state and mode more than once). */
+export function boxesPage(report: Report, cursor = 0, room = answerBudget - pageNote): FactsPage {
+  const cases = (report.cases ?? []).filter((item) => item.boxes);
+  const several = cases.length > 1;
+  const lines = cases.flatMap((item) =>
+    (item.boxes ?? []).map((words) =>
+      several ? `${caseKey(item)} ${item.size ?? ""} · ${words}` : words,
+    ),
+  );
+  const { taken, next } = fitting(lines, cursor, room, sizeOf);
+  return {
+    list: taken,
+    ...(next !== undefined && {
+      more: `More boxes follow; look again with the same arguments and cursor ${next}.`,
       cursor: next,
     }),
   };

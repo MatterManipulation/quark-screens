@@ -94,11 +94,46 @@ function linkName(link: Link, file: DesignFile): string {
 
 type Draft = { id: string; kind: PartKind; name: string; change: PartChange; needs: string[] };
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+/** The widths (`at` keys) and modes (a screen's `mode`, per-mode values and refs) a value names. */
+function widthsAndModes(value: unknown): { widths: Set<string>; modes: Set<string> } {
+  const widths = new Set<string>();
+  const modes = new Set<string>();
+  const walk = (item: unknown) => {
+    if (Array.isArray(item)) for (const inner of item) walk(inner);
+    if (!isRecord(item)) return;
+    if (isRecord(item.at)) for (const key of Object.keys(item.at)) widths.add(key);
+    if (typeof item.mode === "string") modes.add(item.mode);
+    for (const keyed of [item.modes, item.src])
+      if (isRecord(keyed)) for (const key of Object.keys(keyed)) modes.add(key);
+    if (isRecord(item.refs))
+      for (const key of Object.keys(item.refs)) {
+        const mode = key.split("/")[1];
+        if (mode !== undefined) modes.add(mode);
+      }
+    for (const inner of Object.values(item)) walk(inner);
+  };
+  walk(value);
+  return { widths, modes };
+}
+
 /** Each part the proposal changes from its base, in reading order, with what it needs. */
 export function proposalParts(base: DesignFile, proposed: DesignFile): readonly Part[] {
   const drafts: Draft[] = [];
   const add = (draft: Omit<Draft, "needs">, needs: string[] = []) =>
     drafts.push({ ...draft, needs });
+  // A width or mode the proposal adds comes with whatever uses it.
+  const baseWidths = new Set(Object.keys(base.breakpoints ?? {}));
+  const baseModes = new Set(base.tokens.modes);
+  const widthsAndModesOf = (value: unknown) => {
+    const named = widthsAndModes(value);
+    return [
+      ...([...named.widths].some((width) => !baseWidths.has(width)) ? ["breakpoints"] : []),
+      ...([...named.modes].some((mode) => !baseModes.has(mode)) ? ["modes"] : []),
+    ];
+  };
   const usesOf = (value: unknown) => {
     const refs = refsIn(value, proposed);
     // A linked token, component or motion comes with its library's part.
@@ -116,6 +151,7 @@ export function proposalParts(base: DesignFile, proposed: DesignFile): readonly 
       ...[...refs.motions].map((id) => `motion:${id}`),
       ...[...refs.pictures].map((id) => `picture:${id}`),
       ...kits.map((kit) => `library:${kit}`),
+      ...widthsAndModesOf(value),
     ];
   };
 
@@ -274,6 +310,9 @@ export function proposalParts(base: DesignFile, proposed: DesignFile): readonly 
         change: was ? "changed" : "added",
       });
   }
+  for (const page of base.pages)
+    if (!proposed.pages.some((item) => item.id === page.id))
+      add({ id: `page:${page.id}`, kind: "page", name: page.name, change: "removed" });
 
   const dataBefore = base.data ?? {};
   const dataAfter = proposed.data ?? {};

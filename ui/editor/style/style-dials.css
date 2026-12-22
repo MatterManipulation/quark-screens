@@ -48,7 +48,11 @@
   width: 100%;
 }
 .screens-style-seg {
+  gap: 3px;
   width: 100%;
+}
+.screens-style-seg > label {
+  padding-inline: 9px;
 }
 .screens-style-palettes {
   display: flex;

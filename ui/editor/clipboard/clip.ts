@@ -10,6 +10,7 @@ import { componentIdPattern, freeId, rewriteOf } from "../../../src/model/librar
 import { effectiveComponents, effectiveTokens } from "../../../src/model/library-view.js";
 import { pictureIds } from "../../../src/model/picture-modes.js";
 import { findNode } from "../../../src/model/states.js";
+import { tokenRefsIn } from "../../../src/model/tokens.js";
 import type {
   Asset,
   Component,
@@ -54,12 +55,9 @@ export const styleFieldNames: readonly string[] = Object.entries(fields)
   .map(([name]) => name);
 const styleSet = new Set(styleFieldNames);
 
-const refPattern = /\{([^{}]+)\}/g;
-
 function refsIn(value: unknown, into: Set<string>): void {
   if (typeof value === "string") {
-    for (const match of value.matchAll(refPattern))
-      if (match[1] && !match[1].startsWith("data.")) into.add(match[1]);
+    for (const name of tokenRefsIn(value)) if (!name.startsWith("data.")) into.add(name);
   } else if (Array.isArray(value)) for (const item of value) refsIn(item, into);
   else if (value && typeof value === "object")
     for (const item of Object.values(value)) refsIn(item, into);

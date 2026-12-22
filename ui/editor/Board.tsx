@@ -16,8 +16,8 @@ import { effectiveTokens } from "../../src/model/library-view.js";
 import { findNode, stateTree } from "../../src/model/states.js";
 import { makeResolver } from "../../src/model/tokens.js";
 import type { DesignFile, Node, Page, Screen } from "../../src/model/types.js";
-import { Art } from "../art/Art.js";
-import { Arrows } from "./Arrows.js";
+import { Art, drawnFrom } from "../art/Art.js";
+import { Arrows, useArrowPaths } from "./Arrows.js";
 import { type Drop, dropAt } from "./board-drop.js";
 import {
   type FitHold,
@@ -151,7 +151,8 @@ export const Board = forwardRef<BoardHandle, Props>(function Board(props, ref) {
   // While the hand drags, the board draws the design as it would be after the drop.
   const shown = useMemo(() => {
     if (!preview) return doc;
-    const result = applyOps(doc, preview);
+    // Drawn only: the drop's edit is checked whole when it is kept.
+    const result = applyOps(doc, preview, { validate: false });
     return result.ok ? result.file : doc;
   }, [doc, preview]);
   const scopeOf = (id: string): Scope => ({
@@ -570,6 +571,34 @@ export const Board = forwardRef<BoardHandle, Props>(function Board(props, ref) {
     else onScreen(item.id);
   };
 
+  const sharedRef = useRef<{
+    readonly file: DesignFile;
+    readonly mode: string;
+    readonly rev: number;
+  }>({
+    file: shown,
+    mode,
+    rev: 0,
+  });
+  if (
+    sharedRef.current.mode !== mode ||
+    (sharedRef.current.file !== shown &&
+      drawnFrom.some((key) => sharedRef.current.file[key] !== shown[key]))
+  ) {
+    sharedRef.current = { file: shown, mode, rev: sharedRef.current.rev + 1 };
+  }
+  const shared = sharedRef.current.rev;
+  const arrowPaths = useArrowPaths({
+    doc: shown,
+    page,
+    frames: frames.current,
+    zoom: camera.zoom,
+    states,
+    moved: dragged,
+    active: screen,
+    mode,
+    enabled: !single,
+  });
   const inverse = 1 / camera.zoom;
   return (
     <div
@@ -596,18 +625,7 @@ export const Board = forwardRef<BoardHandle, Props>(function Board(props, ref) {
         style={{ transform: `translate(${camera.x}px, ${camera.y}px) scale(${camera.zoom})` }}
         onTransitionEnd={() => setEasing(false)}
       >
-        {!single && (
-          <Arrows
-            doc={shown}
-            page={page}
-            frames={frames.current}
-            zoom={camera.zoom}
-            states={states}
-            moved={dragged}
-            active={screen}
-            part="lines"
-          />
-        )}
+        {!single && <Arrows paths={arrowPaths} zoom={camera.zoom} part="lines" />}
         {(shown.pages.find((p) => p.id === page.id) ?? page).screens
           .filter((item) => !alone || item.id === alone.id)
           .map((item) => {
@@ -615,6 +633,7 @@ export const Board = forwardRef<BoardHandle, Props>(function Board(props, ref) {
             const state = states[item.id];
             const stateName = state ? item.states?.find((s) => s.id === state)?.name : undefined;
             const active = item.id === screen;
+            const tree = stateTree(item, state);
             // While another width is edited, the selection shows on that frame instead.
             const here = active && props.editingWidth === undefined;
             return [
@@ -680,19 +699,22 @@ export const Board = forwardRef<BoardHandle, Props>(function Board(props, ref) {
                     assetUrl={assetUrl}
                     still
                     liveMotion={!props.paused && (active || hover?.screen === item.id)}
-                    tree={stateTree(item, state)}
+                    tree={tree}
                   />
                   <SafeGuides screen={item} />
                   {!props.inspect && !props.commenting && !props.still && (
                     <EmptyFrames
                       frame={frames.current.get(item.id) ?? null}
-                      tree={stateTree(item, state)}
+                      tree={tree}
+                      shared={shared}
                     />
                   )}
                   {here && selected.size === 1 && !typing && !drop && !props.inspect && (
                     <SelectionHandles
                       frame={frames.current.get(item.id) ?? null}
                       layer={[...selected][0] ?? ""}
+                      version={tree}
+                      shared={shared}
                       onStart={(handle, box, event) =>
                         startResize(item, [...selected][0] ?? "", handle, box, event)
                       }
@@ -703,9 +725,11 @@ export const Board = forwardRef<BoardHandle, Props>(function Board(props, ref) {
                     <TypingHere
                       frame={frames.current.get(item.id) as HTMLElement}
                       layer={typing.layer}
+                      version={tree}
+                      shared={shared}
                       // The stored words, so typing keeps a {data.name} binding visible.
                       node={
-                        findNode(stateTree(item, state), typing.layer) ??
+                        findNode(tree, typing.layer) ??
                         findNode(drawnTree(shown, item, state), typing.layer)
                       }
                       onDone={(fields, label, note) => {
@@ -724,6 +748,8 @@ export const Board = forwardRef<BoardHandle, Props>(function Board(props, ref) {
                         key={layer}
                         frame={frames.current.get(item.id) ?? null}
                         layer={layer}
+                        version={tree}
+                        shared={shared}
                         kind="selected"
                       />
                     ))}
@@ -741,6 +767,8 @@ export const Board = forwardRef<BoardHandle, Props>(function Board(props, ref) {
                       <Outline
                         frame={frames.current.get(item.id) ?? null}
                         layer={hover.layer}
+                        version={tree}
+                        shared={shared}
                         kind="hover"
                       />
                     )}
@@ -758,6 +786,7 @@ export const Board = forwardRef<BoardHandle, Props>(function Board(props, ref) {
                   assetUrl={assetUrl}
                   editing={active ? props.editingWidth : undefined}
                   selected={selected}
+                  shared={shared}
                   onPick={(layer, extend, width) => {
                     if (!props.still) props.onPickAt(item.id, layer, extend, width);
                   }}
@@ -765,18 +794,7 @@ export const Board = forwardRef<BoardHandle, Props>(function Board(props, ref) {
               ),
             ];
           })}
-        {!single && (
-          <Arrows
-            doc={shown}
-            page={page}
-            frames={frames.current}
-            zoom={camera.zoom}
-            states={states}
-            moved={dragged}
-            active={screen}
-            part="labels"
-          />
-        )}
+        {!single && <Arrows paths={arrowPaths} zoom={camera.zoom} part="labels" />}
       </div>
     </div>
   );

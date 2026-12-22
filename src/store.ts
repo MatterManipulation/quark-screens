@@ -68,6 +68,10 @@ export type ProposalRow = {
   readonly doc: string;
   /** Named options as JSON ([{ name, doc, boundary? }]), or null for one unnamed change. */
   readonly options: string | null;
+  /** The agent that offered it, as its call gave it (JSON); null on a change stored before. */
+  readonly agent: string | null;
+  /** The agent's story lines (JSON), or null when it gave none. */
+  readonly story: string | null;
 };
 
 /** A picture coming in with an imported file. */
@@ -167,11 +171,11 @@ export function openStore(dataDir: string) {
     ),
     version: db.prepare("SELECT doc FROM versions WHERE file = ? AND rev = ?"),
     proposals: db.prepare(
-      "SELECT file, id, base, base_doc AS baseDoc, rev, by, note, at, doc, options FROM proposals WHERE file = ? ORDER BY at",
+      "SELECT file, id, base, base_doc AS baseDoc, rev, by, note, at, doc, options, agent, story FROM proposals WHERE file = ? ORDER BY at",
     ),
     allProposals: db.prepare("SELECT file, id, base, rev, by, note, at FROM proposals ORDER BY at"),
     putProposal: db.prepare(
-      "INSERT OR REPLACE INTO proposals (file, id, base, base_doc, rev, by, note, at, doc, options) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      "INSERT OR REPLACE INTO proposals (file, id, base, base_doc, rev, by, note, at, doc, options, agent, story) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     ),
     dropProposal: db.prepare("DELETE FROM proposals WHERE file = ? AND id = ?"),
     asset: db.prepare("SELECT id, type, w, h, bytes, file FROM assets WHERE id = ?"),
@@ -363,7 +367,7 @@ export function openStore(dataDir: string) {
         by: JSON.parse(row.by) as Author,
       }));
     },
-    allProposals(): Omit<ProposalRow, "doc" | "baseDoc" | "options">[] {
+    allProposals(): Omit<ProposalRow, "doc" | "baseDoc" | "options" | "agent" | "story">[] {
       return (q.allProposals.all() as RawProposal[]).map((row) => ({
         ...row,
         by: JSON.parse(row.by) as Author,
@@ -381,6 +385,8 @@ export function openStore(dataDir: string) {
         row.at,
         row.doc,
         row.options,
+        row.agent,
+        row.story,
       );
     },
     dropProposal: (file: string, id: string) => q.dropProposal.run(file, id),

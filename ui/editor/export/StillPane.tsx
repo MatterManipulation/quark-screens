@@ -82,6 +82,7 @@ export function StillPane({
           <MenuField
             label="Screen"
             size="sm"
+            className="screens-export-menu"
             value={choice.screen}
             options={allScreens(doc).map((item) => ({ value: item.id, label: item.name }))}
             onChange={pickScreen}
@@ -91,6 +92,7 @@ export function StillPane({
           <MenuField
             label="State"
             size="sm"
+            className="screens-export-menu"
             value={choice.state}
             options={states}
             disabled={states.length < 2}

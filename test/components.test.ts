@@ -146,6 +146,52 @@ describe("expansion", () => {
     expect(findNode(tree, "dock/home/label")?.text).toBe("Home");
   });
 
+  test("a layer moved into a still empty slot in one state stays in that state", () => {
+    const moved = edit(design(screenRoot), [
+      { op: "move", screen: "home", state: "busy", layer: "title", parent: "dock" },
+    ] as Op[]);
+    expect(findNode(drawn(moved, "busy"), "dock/extra")?.children?.map((c) => c.id)).toContain(
+      "title",
+    );
+  });
+
+  test("a layer or move into an instance with a slot fills its slot, in a state too", () => {
+    const doc = design(screenRoot);
+    const added = edit(doc, [
+      {
+        op: "layer",
+        screen: "home",
+        parent: "dock",
+        node: { id: "tag", type: "text", text: "New" },
+      },
+      { op: "move", screen: "home", layer: "title", parent: "dock", at: 0 },
+      {
+        op: "layer",
+        screen: "home",
+        state: "busy",
+        parent: "dock",
+        node: { id: "spin", type: "text", text: "…" },
+      },
+    ] as Op[]);
+    expect(findNode(drawn(added), "dock/extra")?.children?.map((child) => child.id)).toEqual([
+      "title",
+      "more",
+      "tag",
+    ]);
+    expect(findNode(drawn(added, "busy"), "dock/extra")?.children?.map((c) => c.id)).toContain(
+      "spin",
+    );
+    // Button has no slot: the refusal says what holds layers.
+    const withSave = edit(doc, [
+      { op: "layer", screen: "home", node: { id: "save", type: "instance", of: "button" } },
+    ] as Op[]);
+    expect(
+      problemsOf(withSave, [
+        { op: "layer", screen: "home", parent: "save", node: { id: "x", type: "text", text: "x" } },
+      ] as Op[]),
+    ).toContain("parent: save is an instance of a component with no slot");
+  });
+
   test("applies text, toggle and variant props, then overrides", () => {
     const instance: Node = {
       id: "save",

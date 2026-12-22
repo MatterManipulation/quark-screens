@@ -7,7 +7,14 @@ import { ownerOf } from "./components.js";
 import { withLibraries } from "./library-view.js";
 import { findNode, findParent, stateTree } from "./states.js";
 import { type Css, nodeCss, shadowCss } from "./style.js";
-import { aliasChain, makeResolver, ownValue, tokenPath } from "./tokens.js";
+import {
+  aliasChain,
+  makeResolver,
+  ownValue,
+  replaceTokenRefs,
+  tokenPath,
+  tokenRefsIn,
+} from "./tokens.js";
 import type { DesignFile, Node, PropValue, Screen, TokenValue, Typography } from "./types.js";
 import { activeBreakpoints, insetsOf, shownAt, widthLabel } from "./widths.js";
 
@@ -48,7 +55,6 @@ export type SpecView = {
 /** Keys that are structure, not values a builder reads. */
 const structural = new Set(["id", "type", "children", "of", "props", "over", "at", "name"]);
 const json = (value: unknown) => JSON.stringify(value);
-const embedded = /\{([^{}]+)\}/g;
 const fieldOf = (fields: object | undefined, field: string) =>
   (fields as Readonly<Record<string, unknown>> | undefined)?.[field];
 
@@ -103,8 +109,7 @@ function sourceOf(
 
 function tokensIn(value: unknown, into: Set<string>): void {
   if (Array.isArray(value)) for (const item of value) tokensIn(item, into);
-  else if (typeof value === "string")
-    for (const match of value.matchAll(embedded)) into.add(match[1] ?? "");
+  else if (typeof value === "string") for (const name of tokenRefsIn(value)) into.add(name);
 }
 
 /** One layer of a screen as drawn in a state, mode and width; undefined if it isn't there. */
@@ -234,8 +239,7 @@ function tokenCss(value: TokenValue, type: string): string {
   const ref = tokenPath(value);
   if (ref) return `var(${variable(ref)})`;
   if (typeof value === "number") return type === "dimension" ? `${value}px` : String(value);
-  if (typeof value === "string")
-    return value.replace(embedded, (_, name: string) => `var(${variable(name)})`);
+  if (typeof value === "string") return replaceTokenRefs(value, (name) => `var(${variable(name)})`);
   return "";
 }
 

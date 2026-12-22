@@ -383,23 +383,3 @@ export const groupTitles: Readonly<Record<Exclude<PartKind, "screen">, string>> 
   page: "Pages",
   other: "Also",
 };
-
-/** Names of the chosen parts that bring each unchosen one along. */
-export function broughtBy(
-  parts: readonly PartWire[],
-  chosen: ReadonlySet<string>,
-): ReadonlyMap<string, readonly string[]> {
-  const byId = new Map(parts.map((part) => [part.id, part]));
-  const out = new Map<string, string[]>();
-  const visit = (from: PartWire, id: string, seen: Set<string>) => {
-    if (seen.has(id)) return;
-    seen.add(id);
-    const part = byId.get(id);
-    if (!part) return;
-    if (!chosen.has(id)) out.set(id, [...new Set([...(out.get(id) ?? []), from.name])]);
-    for (const need of part.needs) visit(from, need, seen);
-  };
-  for (const part of parts)
-    if (chosen.has(part.id)) for (const need of part.needs) visit(part, need, new Set());
-  return out;
-}

@@ -83,10 +83,10 @@ export function readComponent(
 export const componentsKit = {
   notes: [
     "A component is a reusable frame. An instance draws it: {type:instance,of,props?,over?}; its own box fields (w,h,grow,margin,pins) and layout (dir,gap,pad,align,justify,wrap) win over the root's; set one to null to take the component's again.",
-    "props: text {layer,default} sets a text; icon {layer,default} sets an icon; toggle {layer,default} shows or hides a layer (or sets a boolean canvas param); number {layer,min,max,step?,default} sets a numeric canvas param; variant {options,default,layer?,deltas?:{option:delta}} applies deltas or sets a canvas param when layer targets a canvas; slot {layer}: the instance's children fill that frame. Control states are a variant named state.",
-    "Inner layers are instanceId/innerId. set on one writes the instance's override, or its prop when the field is bound; null restores the component's value.",
+    "props: text {layer,default} sets a text; icon {layer,default} sets an icon; toggle {layer,default} shows or hides a layer (or sets a boolean canvas param); number {layer,min,max,step?,default} sets a numeric canvas param; variant {options (names start with a letter),default,layer?,deltas?:{option:delta}} applies deltas, or sets a canvas param when layer targets a canvas; slot {layer}: the instance's children fill that frame (one slot per component). Toggles apply after variant deltas, so a shown toggle wins over a delta hiding its layer. Control states are a variant named state.",
+    "Inner layers are instanceId/innerId. set on one writes the instance's override, or its prop when the field is bound; null restores the component's value. set of props or over on an instance merges by key; a variant delta's set of props or over replaces them whole.",
     "read component:id shows its tree; read expand:true draws instances. make_component turns a frame into a component in place; detach turns an instance back into layers.",
-    'A linked library\'s components are <kit>.<id> (of:"studio.button"): use them like your own; they change in their library, not here (kit ops link_library).',
+    'A linked library\'s components are <kit>.<id> (of:"studio.button"); they change in their library, not here.',
   ],
   ops: {
     component:

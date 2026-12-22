@@ -1,4 +1,5 @@
 import "./art/art.css";
+import "./deck/deck.css";
 import "./editor/comments/comments.css";
 import "./editor/editor.css";
 import "./held/held.css";

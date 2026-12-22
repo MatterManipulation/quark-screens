@@ -207,6 +207,20 @@ describe("desktop friction fixes", () => {
     expect(over.omitted).toContain("t17");
   });
 
+  it("searches each word alone when several words match nothing together", () => {
+    const each = kitAnswer("icons", "terminal ban chevron-right") as {
+      icons: Record<string, string[]>;
+      note?: string;
+    };
+    expect(each.icons.terminal).toContain("terminal");
+    expect(each.icons.ban).toContain("ban");
+    expect(each.icons["chevron-right"]).toContain("chevron-right");
+    expect(each.note).toMatch(/each word alone/);
+    // Words that match together stay one search.
+    const together = kitAnswer("icons", "arrow up") as { icons: string[] };
+    expect(together.icons).toContain("arrow-up");
+  });
+
   it("describes blur as backdrop frosted glass in kit fields", () => {
     const answer = kitAnswer("fields") as unknown as { byType: { frame: Record<string, string> } };
     expect(answer.byType.frame.blur).toMatch(/backdrop blur/i);

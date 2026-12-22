@@ -7,7 +7,8 @@ import { join } from "node:path";
 import Database from "better-sqlite3";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { afterEach, describe, expect, test } from "vitest";
-import { outline, tokensAnswer } from "../src/answers.js";
+import { componentsList, outline, tokensAnswer } from "../src/answers.js";
+import { findAnswer } from "../src/answers-find.js";
 import { collectBundle } from "../src/archive/collect.js";
 import { packBundle } from "../src/archive/pack.js";
 import { unpackArchive } from "../src/archive/unpack.js";
@@ -166,6 +167,38 @@ describe("tokens: one flat namespace, the file's own wins", () => {
     expect(answer.tokens["radius.button"]).toMatchObject({ overrides: "studio", value: 2 });
     expect(answer.tokens["color.text"]?.from).toBeUndefined();
   });
+
+  test("tokens a file repeats unchanged from its library are counted, and listed on asking", () => {
+    const doc = linkedApp();
+    const own = {
+      ...doc,
+      tokens: {
+        ...doc.tokens,
+        set: {
+          ...doc.tokens.set,
+          "color.on-brand": { type: "color" as const, value: "#ffffff" },
+          "radius.button": { type: "dimension" as const, value: 2 },
+        },
+      },
+    };
+    type Answer = { tokens: Record<string, Record<string, unknown>>; unchanged?: string };
+    const short = tokensAnswer(own, undefined) as Answer;
+    expect(Object.keys(short.tokens)).not.toContain("color.on-brand");
+    expect(short.tokens["radius.button"]).toMatchObject({ overrides: "studio", value: 2 });
+    expect(short.tokens["color.brand"]).toMatchObject({ from: "studio" });
+    expect(short.unchanged).toMatch(/^1 .*unchanged: true/);
+    const all = tokensAnswer(own, undefined, 0, true) as Answer;
+    expect(all.tokens["color.on-brand"]).toMatchObject({ overrides: "studio", value: "#ffffff" });
+    expect(all.unchanged).toBeUndefined();
+  });
+
+  test("a library's tokens count their uses in its components", () => {
+    const answer = tokensAnswer(studioKit(), undefined) as {
+      tokens: Record<string, { uses?: number }>;
+    };
+    expect(answer.tokens["color.brand"]?.uses).toBe(1);
+    expect(answer.tokens["radius.button"]?.uses).toBe(2);
+  });
 });
 
 describe("components: <kit>.<id> beside the file's own", () => {
@@ -212,6 +245,31 @@ describe("components: <kit>.<id> beside the file's own", () => {
     expect(String(css)).toMatch(/color-brand/);
     const home = packet.files.find((file) => file.path.endsWith("screens/Home.css"))?.data;
     expect(String(home)).toMatch(/color-brand/);
+  });
+
+  test("outline lists the linked components the file places, and the rest on asking", () => {
+    // Home places studio.button, which draws studio.chip; nothing places studio.badge.
+    const doc = linkedApp();
+    const head = outline(doc, 3) as { components?: object; unlisted?: string };
+    expect(Object.keys(head.components ?? {}).sort()).toEqual(["studio.button", "studio.chip"]);
+    expect(head.unlisted).toMatch(/^1 more .*components: true/);
+    const all = componentsList(doc, 3) as { components?: object; pages?: unknown };
+    expect(Object.keys(all.components ?? {}).sort()).toEqual([
+      "studio.badge",
+      "studio.button",
+      "studio.chip",
+    ]);
+    expect(all.pages).toBeUndefined();
+  });
+
+  test("find says when an ID is no component, screen, token or picture here", () => {
+    const doc = linkedApp();
+    expect(findAnswer(doc, "window-pill").hint).toBe(
+      "No component, screen, token or picture window-pill here, and no words match it.",
+    );
+    expect(findAnswer(doc, "chip").hint).toMatch(/linked: studio\.chip/);
+    expect(findAnswer(doc, "settings").hint).toMatch(/^settings is a screen/);
+    expect(findAnswer(doc, "{color.nope}").hint).toMatch(/^No token \{color\.nope\} here/);
   });
 
   test("a file can't draw a kit component it doesn't link, nor name a kit with a dot", () => {
@@ -271,6 +329,69 @@ describe("linking and unlinking through edit ops", () => {
     expect(JSON.stringify(drawnTree(kept.file, screenOf(kept.file, "home")))).toBe(
       JSON.stringify(drawnTree(used, screenOf(used, "home"))),
     );
+  });
+
+  test("linking brings in the library's modes the file lacks, and says so", () => {
+    const lightOnly = valid({
+      ...appFile(),
+      tokens: {
+        modes: ["light"],
+        set: {
+          "color.text": { type: "color", value: "#111111" },
+          "color.ground": { type: "color", value: "#ffffff" },
+        },
+      },
+    });
+    const linked = applyOps(
+      lightOnly,
+      [{ op: "link_library", id: "studio", from: "Studio kit" } as Op],
+      { libraries: new Map([[0, source]]) },
+    );
+    if (!linked.ok) throw new Error(JSON.stringify(linked.problems));
+    expect(linked.file.tokens.modes).toEqual(["light", "dark"]);
+    expect(linked.notes[0]).toMatch(/Added its mode dark\.$/);
+    expect(tokenValue(effectiveTokens(linked.file), "color.brand", "dark")).toBe("#6688ff");
+  });
+
+  test("find of a token's bare name says it is a token and how to find its uses", () => {
+    expect(findAnswer(studioKit(), "color.brand").hint).toBe(
+      "color.brand is a token; find {color.brand} for its uses.",
+    );
+    expect(findAnswer(studioKit(), "color.brandy").hint).toMatch(/^No component, screen, token/);
+  });
+
+  test("a library whose first mode is dark brings dark too, though no token names it", () => {
+    const kit = studioKit();
+    const darkFirst = studioSnapshot({
+      ...kit,
+      tokens: {
+        modes: ["dark", "light"],
+        set: {
+          ...kit.tokens.set,
+          "color.brand": { type: "color", value: "#6688ff", modes: { light: "#3355ff" } },
+        },
+      },
+    });
+    const lightOnly = valid({
+      ...appFile(),
+      tokens: {
+        modes: ["light"],
+        set: {
+          "color.text": { type: "color", value: "#111111" },
+          "color.ground": { type: "color", value: "#ffffff" },
+        },
+      },
+    });
+    const linked = applyOps(
+      lightOnly,
+      [{ op: "link_library", id: "studio", from: "Studio kit" } as Op],
+      { libraries: new Map([[0, darkFirst]]) },
+    );
+    if (!linked.ok) throw new Error(JSON.stringify(linked.problems));
+    expect(linked.file.tokens.modes).toEqual(["light", "dark"]);
+    expect(linked.notes[0]).toMatch(/Added its mode dark\.$/);
+    expect(tokenValue(effectiveTokens(linked.file), "color.brand", "dark")).toBe("#6688ff");
+    expect(tokenValue(effectiveTokens(linked.file), "color.brand", "light")).toBe("#3355ff");
   });
 
   test("unlink keep none refuses while anything uses the library, and unlinks once nothing does", () => {
@@ -569,7 +690,9 @@ describe("saved Versions in the store", () => {
     first.close();
     // Back to how version 4 left it.
     const raw = new Database(join(dir, "screens-v2.sqlite"));
-    raw.exec("ALTER TABLE versions DROP COLUMN saved");
+    raw.exec(
+      "ALTER TABLE proposals DROP COLUMN agent; ALTER TABLE proposals DROP COLUMN story; ALTER TABLE versions DROP COLUMN saved;",
+    );
     raw.pragma("user_version = 4");
     raw.close();
     const store = openStore(dir);

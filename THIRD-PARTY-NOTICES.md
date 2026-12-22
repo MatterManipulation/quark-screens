@@ -72,7 +72,7 @@ SOFTWARE.
 
 ## Matter's own glyphs (MIT)
 
-The `matter:mark`, `matter:quarks`, `matter:gluon`, `matter:agent`, `matter:away`, `matter:waiting`, `matter:current`, `matter:theme`, `matter:linux`, `matter:mini-pc` and `matter:workstation` icons are Matter's UI glyphs. Copyright (c) 2026 Matter contributors, MIT licence.
+The `matter:mark`, `matter:quarks`, `matter:gluon`, `matter:agent`, `matter:away`, `matter:waiting`, `matter:current`, `matter:theme`, `matter:linux`, `matter:mini-pc`, `matter:workstation`, `matter:help`, `matter:question`, `matter:link`, `matter:devices`, `matter:fast` and `matter:stop` icons are Matter's UI glyphs. Copyright (c) 2026 Matter contributors, MIT licence.
 
 The `matter:logo` icon is Matter's mark, its `src/renderer/assets/logo.png` scaled to 128 px (`src/model/matter-logo.ts`). Copyright (c) 2026 Matter contributors, MIT licence.
 

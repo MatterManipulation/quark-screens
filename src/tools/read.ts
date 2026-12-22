@@ -1,6 +1,13 @@
 import { Call, type Handlers } from "@matter/sdk/backend";
 import * as Effect from "effect/Effect";
-import { kitAnswer, outline, readMotion, readScreen, tokensAnswer } from "../answers.js";
+import {
+  componentsList,
+  kitAnswer,
+  outline,
+  readMotion,
+  readScreen,
+  tokensAnswer,
+} from "../answers.js";
 import { readComponent } from "../answers-components.js";
 import { findAnswer } from "../answers-find.js";
 import { briefAnswer } from "../model/brief.js";
@@ -29,7 +36,14 @@ const VERSIONS_PAGE = 30;
 export function designRead(core: Core) {
   const { db, resolve, agentView, optionView } = core;
   return {
-    outline: Effect.fn(function* ({ file, page, find, versions, cursor }: DesignIn<"outline">) {
+    outline: Effect.fn(function* ({
+      file,
+      page,
+      find,
+      versions,
+      components,
+      cursor,
+    }: DesignIn<"outline">) {
       const entry = yield* resolve(file);
       if (versions) {
         const from = cursor ?? 0;
@@ -46,6 +60,7 @@ export function designRead(core: Core) {
       }
       const view = agentView(entry, authorOf((yield* Call).agent));
       if (find) return json(findAnswer(view.doc, find, cursor));
+      if (components) return json(componentsList(view.doc, entry.row.rev, cursor));
       const names = optionNames(view.proposal);
       const merged = view.proposal
         ? mergeDocs(view.proposal.baseDoc, view.doc, entry.doc)
@@ -55,8 +70,8 @@ export function designRead(core: Core) {
           ? clashSummaryLines(merged.clashParts, entry.doc, view.doc)
           : [];
       const proposalLine = names.length
-        ? `Your options wait for the person: ${names.join(", ")}. This is ${names[0]}; read, look, try and replay take option.`
-        : "You're editing your proposal; the person keeps or discards it.";
+        ? `Your options wait for the person: ${names.join(", ")}. This is ${names[0]}; read, look, try and replay take option. The take_back op withdraws one or all.`
+        : `Your change "${view.proposal?.note}" waits for the person to keep or discard; your edits add to it. The take_back op withdraws it.`;
       return json({
         ...outline(view.doc, entry.row.rev, page, cursor, db.latestSaved()),
         ...(view.proposal && {
@@ -68,12 +83,24 @@ export function designRead(core: Core) {
       });
     }),
     read: Effect.fn(function* (input: DesignIn<"read">) {
-      const { file, screen, component, motion, state, layer, depth, cursor, expand, width } = input;
+      const {
+        file,
+        screen,
+        component,
+        motion,
+        source,
+        state,
+        layer,
+        depth,
+        cursor,
+        expand,
+        width,
+      } = input;
       const entry = yield* resolve(file);
       const view = yield* optionView(entry, authorOf((yield* Call).agent), input.option);
       if (input.brief) return json(briefAnswer(view.doc));
       if (motion !== undefined) {
-        const answer = readMotion(view.doc, entry.row.rev, motion);
+        const answer = readMotion(view.doc, entry.row.rev, motion, source);
         return answer ? json(answer) : yield* new MotionGone({ motion });
       }
       if (component !== undefined) {
@@ -105,9 +132,10 @@ export function designRead(core: Core) {
       );
     }),
     kit: ({ topic, query }: DesignIn<"kit">) => Effect.succeed(kitAnswer(topic, query) as never),
-    tokens: Effect.fn(function* ({ file, query, cursor }: DesignIn<"tokens">) {
+    tokens: Effect.fn(function* ({ file, query, cursor, unchanged }: DesignIn<"tokens">) {
       const entry = yield* resolve(file);
-      return json(tokensAnswer(agentView(entry, authorOf((yield* Call).agent)).doc, query, cursor));
+      const { doc } = agentView(entry, authorOf((yield* Call).agent));
+      return json(tokensAnswer(doc, query, cursor, unchanged));
     }),
   };
 }

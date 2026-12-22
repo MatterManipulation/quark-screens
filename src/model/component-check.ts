@@ -1,6 +1,7 @@
 // What makes a component or an instance invalid. The tree checks themselves (fields,
 // tokens, IDs) are validate.ts's; this file adds what only components have.
 import { expandChecked, innerId, usedComponents } from "./components.js";
+import { unknownIconMessage } from "./icons.js";
 import { findNode } from "./states.js";
 import { type Components, limits, type Node, type Prop, propKinds } from "./types.js";
 
@@ -168,7 +169,7 @@ function checkProp(
     if (typeof prop.default !== "string" || !prop.default)
       checks.report(where, "default: give an icon name from kit icons.");
     else if (checks.icon && !checks.icon(prop.default))
-      checks.report(where, `default: ${prop.default} isn't a known icon. Search kit icons.`);
+      checks.report(where, `default: ${unknownIconMessage(prop.default, checks.icon)}`);
   } else if (kind === "toggle") {
     if (typeof prop.default !== "boolean") checks.report(where, "default: give true or false.");
     if (layer.type === "canvas") checkCanvasParamBinding(name, prop, layer, where, checks);
@@ -325,7 +326,7 @@ export function instanceProblems(
     if (prop.kind === "icon") {
       if (typeof value !== "string" || !value) problems.push(`props.${key}: give an icon name.`);
       else if (icon && !icon(value))
-        problems.push(`props.${key}: ${value} isn't a known icon. Search kit icons.`);
+        problems.push(`props.${key}: ${unknownIconMessage(value, icon)}`);
     }
     if (prop.kind === "toggle" && typeof value !== "boolean")
       problems.push(`props.${key}: give true or false.`);

@@ -5,6 +5,7 @@ import { assetNames } from "./asset-names.js";
 import { effectiveComponents } from "./library-view.js";
 import { pictureIds } from "./picture-modes.js";
 import { applyDelta, findNode, stateTree } from "./states.js";
+import { tokenPath } from "./tokens.js";
 import type { Component, DesignFile, Node } from "./types.js";
 
 export type FindKind = "token" | "component" | "picture" | "text";
@@ -23,11 +24,10 @@ export type Use = {
 
 /** Fields whose words a text search reads and a replace may change. */
 export const wordFields: ReadonlySet<string> = new Set(["text", "placeholder", "label"]);
-const tokenRef = /^\{([^{}]+)\}$/;
 
 /** What a search string means: `{token}`, a component or picture ID, else words. */
 export function classify(file: DesignFile, query: string): Query {
-  const token = tokenRef.exec(query.trim())?.[1];
+  const token = tokenPath(query.trim());
   if (token) return { kind: "token", key: token };
   const components = effectiveComponents(file);
   if (components && Object.hasOwn(components, query)) return { kind: "component", key: query };
@@ -191,4 +191,32 @@ export function findUses(file: DesignFile, query: Query, scope: Scope = {}): rea
     for (const [id, component] of Object.entries(file.components ?? {}))
       componentUses(file, id, component, query, uses);
   return uses;
+}
+
+/** The components a screen or a state places, the file's own, and every one those place. */
+export function placedComponents(file: DesignFile): ReadonlySet<string> {
+  const placed = new Set<string>(Object.keys(file.components ?? {}));
+  const components = effectiveComponents(file) ?? {};
+  const waiting = [...placed];
+  const visit = (node: Node) => {
+    if (node.type === "instance" && typeof node.of === "string" && !placed.has(node.of)) {
+      placed.add(node.of);
+      waiting.push(node.of);
+    }
+    for (const child of node.children ?? []) visit(child);
+  };
+  for (const screen of file.pages.flatMap((page) => page.screens)) {
+    visit(screen.root);
+    for (const state of screen.states ?? []) visit(stateTree(screen, state.id));
+  }
+  for (let id = waiting.pop(); id !== undefined; id = waiting.pop()) {
+    const component = Object.hasOwn(components, id) ? components[id] : undefined;
+    if (!component) continue;
+    visit(component.root);
+    for (const prop of Object.values(component.props ?? {}))
+      if (prop.kind === "variant")
+        for (const delta of Object.values(prop.deltas ?? {}))
+          visit(applyDelta(component.root, delta));
+  }
+  return placed;
 }

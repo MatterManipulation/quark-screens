@@ -25,11 +25,23 @@ const instanceId = "component";
 /** The frame a component's picture crops to. */
 export const sheetLayer = "sheet";
 
-/** The ID a layer inside the component has in the sheet. */
-export const sheetInner = (layer: string) => innerId(instanceId, layer);
+/** The ID a layer of the component has in the sheet: the instance itself for its `root`. */
+export const sheetInner = (layer: string, root?: string) =>
+  layer === root ? instanceId : innerId(instanceId, layer);
+
+/** A sheet layer's ID as the component names it, as `layer` takes it (its `root` for the
+ * instance that draws it); undefined for the sheet's own layers. */
+export const sheetOuter = (id: string, root?: string): string | undefined =>
+  id === instanceId
+    ? root
+    : id.startsWith(`${instanceId}/`)
+      ? id.slice(instanceId.length + 1)
+      : undefined;
 
 export type ComponentSheet = {
   readonly screen: Screen;
+  /** The component's root layer, which the sheet's instance draws. */
+  readonly root: string;
   /** The state ID for a state ID, an option's name or "default". */
   readonly find: (name: string) => string | undefined;
 };
@@ -123,6 +135,7 @@ export function componentSheet(
   };
   return {
     screen,
+    root: component.root.id,
     find: (name) => (name === "default" || taken.has(name) ? name : options.get(name)),
   };
 }

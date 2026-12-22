@@ -5,7 +5,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
-import { layerBoxes } from "../ui/art/boxes.js";
+import { layerBoxes, listedBoxes } from "../ui/art/boxes.js";
 import { measure } from "../ui/art/measure.js";
 import { boundsOf, cancelZoom, unzoomed, zoomOf } from "../ui/art/unzoom.js";
 
@@ -110,6 +110,15 @@ describe("boxes read in 1× px", () => {
       surface.remove();
     }
     expect(atOne.find((box) => box.id === "said")).toMatchObject({ x: 27, y: 160, w: 189, h: 23 });
+    // A look cropped to a layer lists its box and those it holds, in words.
+    const surface = drawn(1);
+    const status = surface.querySelector('[data-layer="status"]');
+    expect(listedBoxes(layerBoxes(surface), status)).toEqual([
+      "status 27,160 336×23",
+      "said 27,160 189×23",
+    ]);
+    expect(listedBoxes(layerBoxes(surface))).toHaveLength(2);
+    surface.remove();
   });
 
   test("a phone screen drawn small is still a phone: no touch-target or spill words from zoom", () => {

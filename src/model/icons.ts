@@ -72,6 +72,35 @@ const matterIcons: Record<string, { readonly markup: string; readonly tags: read
       '<rect width="18" height="14" x="3" y="5" rx="2"/><path d="M7 15h.01M11 15h.01M15 15h.01"/>',
     tags: ["workstation", "mac-studio", "studio", "computer", "device", "matter"],
   },
+  // Lucide draws these six anew in the version bundled here; Matter keeps the shapes below.
+  "matter:help": {
+    markup:
+      '<circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3M12 17h.01"/>',
+    tags: ["help", "question", "about", "info", "matter"],
+  },
+  "matter:question": {
+    markup:
+      '<path d="M2.992 16.342a2 2 0 0 1 .094 1.167l-1.065 3.29a1 1 0 0 0 1.236 1.168l3.413-.998a2 2 0 0 1 1.099.092 10 10 0 1 0-4.777-4.719M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3M12 17h.01"/>',
+    tags: ["question", "ask", "message", "chat", "matter"],
+  },
+  "matter:link": {
+    markup:
+      '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
+    tags: ["link", "chain", "url", "matter"],
+  },
+  "matter:devices": {
+    markup: '<rect width="14" height="20" x="5" y="2" rx="2"/><path d="M12 18h.01"/>',
+    tags: ["devices", "phone", "smartphone", "mobile", "device", "matter"],
+  },
+  "matter:fast": {
+    markup:
+      '<path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z" fill="currentColor"/>',
+    tags: ["fast", "zap", "lightning", "bolt", "speed", "matter"],
+  },
+  "matter:stop": {
+    markup: '<rect width="14" height="14" x="5" y="5" rx="2" fill="currentColor"/>',
+    tags: ["stop", "square", "end", "matter"],
+  },
 };
 
 export const lucideVersion = lucideCatalog.version;
@@ -92,6 +121,15 @@ export function isIcon(name: string): boolean {
 
 export const iconCount = Object.keys(lucideCatalog.icons).length + Object.keys(matterIcons).length;
 
+function scoreIconWord(name: string, tags: readonly string[], word: string): number {
+  if (name === word) return 10;
+  if (name.split(/[-:]/).includes(word)) return 6;
+  if (name.includes(word)) return 3;
+  if (tags.includes(word)) return 2;
+  if (tags.some((tag) => tag.includes(word))) return 1;
+  return 0;
+}
+
 /** Names whose name or tags match every word of the query, best matches first. */
 export function searchIcons(query: string, limit = 24): string[] {
   const words = query
@@ -103,12 +141,9 @@ export function searchIcons(query: string, limit = 24): string[] {
   const consider = (name: string, tags: readonly string[]) => {
     let score = 0;
     for (const word of words) {
-      if (name === word) score += 10;
-      else if (name.split(/[-:]/).includes(word)) score += 6;
-      else if (name.includes(word)) score += 3;
-      else if (tags.includes(word)) score += 2;
-      else if (tags.some((tag) => tag.includes(word))) score += 1;
-      else return;
+      const hit = scoreIconWord(name, tags, word);
+      if (!hit) return;
+      score += hit;
     }
     scored.push([name, score - name.length / 100]);
   };
@@ -119,6 +154,56 @@ export function searchIcons(query: string, limit = 24): string[] {
     .sort((a, b) => b[1] - a[1])
     .slice(0, limit)
     .map(([name]) => name);
+}
+
+/** Up to `limit` known icons nearest an unknown name, using the same word match as search. */
+export function nearestIcons(
+  raw: string,
+  limit = 3,
+  accept: (name: string) => boolean = isIcon,
+): string[] {
+  const words = [
+    ...new Set(
+      raw
+        .toLowerCase()
+        .split(/[\s,:-]+/)
+        .filter(Boolean),
+    ),
+  ];
+  if (!words.length) return [];
+  const all: [string, number][] = [];
+  const partial: [string, number][] = [];
+  const consider = (name: string, tags: readonly string[]) => {
+    if (!accept(name)) return;
+    let score = 0;
+    let hits = 0;
+    for (const word of words) {
+      const hit = scoreIconWord(name, tags, word);
+      if (hit > 0) {
+        score += hit;
+        hits++;
+      }
+    }
+    if (hits === words.length) all.push([name, score - name.length / 100]);
+    else if (hits > 0) partial.push([name, hits * 20 + score - name.length / 100]);
+  };
+  for (const [name, icon] of Object.entries(matterIcons)) consider(name, icon.tags);
+  for (const name of Object.keys(lucideCatalog.icons))
+    consider(name, lucideCatalog.tags[name] ?? []);
+  const pick = all.length ? all : partial;
+  return pick
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, limit)
+    .map(([name]) => name);
+}
+
+/** Plain refusal for an unknown icon name, naming up to three nearest matches when any exist. */
+export function unknownIconMessage(
+  name: string,
+  accept: (name: string) => boolean = isIcon,
+): string {
+  const near = nearestIcons(name, 3, accept);
+  return `${name} isn't a known icon.${near.length ? ` Did you mean ${near.join(", ")}?` : " Search kit icons."}`;
 }
 
 /** Comma-separated icon lookup: one batch call resolves several terms at once. */

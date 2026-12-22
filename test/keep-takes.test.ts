@@ -8,6 +8,7 @@ import { mergeDocs } from "../src/model/merge.js";
 import { planKeep, proposalParts } from "../src/model/partial.js";
 import type { DesignFile } from "../src/model/types.js";
 import { Design, Feedback, Library, Notes } from "../src/service.js";
+import { toldMessages } from "../src/tools/keep.js";
 
 const folder = join(import.meta.dirname, "..");
 const answer = (value: unknown) => (typeof value === "string" ? JSON.parse(value) : value);
@@ -150,6 +151,205 @@ describe("a Keep that takes nothing", () => {
             expect(after.proposals).toEqual([]);
             const read = answer(yield* quark.agent.call(Feedback.feedback, { file, note: note.n }));
             expect(read).not.toHaveProperty("resolved");
+          }),
+        ),
+      ),
+    60_000,
+  );
+});
+
+describe("a change offered with a story", () => {
+  test(
+    "the person answers it card by card in one act",
+    () =>
+      Effect.runPromise(
+        Effect.scoped(
+          Effect.gen(function* () {
+            const quark = yield* runQuark({ folder });
+            const designer = quark.agent;
+            const made = answer(yield* designer.call(Design.create, { title: "Studio desk" }));
+            const file = made.file as string;
+            const offered = answer(
+              yield* designer.call(Design.edit, {
+                file,
+                note: "A warmer start",
+                story: [{ screen: "screen-1", title: "A greeting", look: "The words at the top." }],
+                ops: [
+                  {
+                    op: "layer",
+                    screen: "screen-1",
+                    node: { id: "title", type: "text", text: "Hi Mira" },
+                  },
+                  {
+                    op: "screen",
+                    id: "help",
+                    name: "Help",
+                    root: { id: "root", type: "frame", children: [] },
+                  },
+                  {
+                    op: "component",
+                    id: "badge",
+                    name: "Badge",
+                    root: { id: "root", type: "frame" },
+                  },
+                ],
+              }),
+            );
+            // Missing words are named, never refused.
+            expect(offered.story).toContain("screen:help");
+            expect(offered.story).toContain("component:badge");
+            expect(offered.story).not.toContain("screen:screen-1");
+            // A line about what the design doesn't have is refused.
+            const wrong = yield* Effect.flip(
+              designer.call(Design.edit, {
+                file,
+                ops: [],
+                story: [
+                  { screen: "screen-1", state: "nowhere", title: "Busy", look: "The spinner." },
+                ],
+              }),
+            );
+            expect(wrong).toMatchObject({ code: "SCREENS_EDIT_REJECTED" });
+            // A story alone adds words to the waiting change.
+            const told = answer(
+              yield* designer.call(Design.edit, {
+                file,
+                ops: [],
+                story: [
+                  { screen: "help", title: "Somewhere to ask", look: "An empty page for now." },
+                ],
+              }),
+            );
+            expect(told.story).toContain("component:badge");
+            expect(told.story).not.toContain("screen:help");
+
+            const waiting = yield* quark.call(Library.open, { file });
+            const proposal = waiting.proposals[0];
+            const cards = proposal?.options[0]?.cards ?? [];
+            expect(cards.map((card) => [card.id, card.title])).toEqual([
+              ["screen:screen-1", "A greeting"],
+              ["screen:help", "Somewhere to ask"],
+              ["component:badge", "New: Badge"],
+            ]);
+            if (!proposal) throw new Error("no proposal");
+            const done = yield* quark.call(Library.answer, {
+              file,
+              proposal: proposal.id,
+              base: waiting.rev,
+              proposalRev: proposal.rev,
+              answers: [
+                { card: "screen:screen-1", verdict: "keep", words: "Lovely." },
+                { card: "screen:help", verdict: "almost", words: "Add a way back." },
+                { card: "component:badge", verdict: "drop" },
+              ],
+            });
+            // Kept went into the file; sent back still waits; dropped is gone from both.
+            const after = yield* quark.call(Library.open, { file });
+            const doc = JSON.parse(after.doc) as DesignFile;
+            expect(JSON.stringify(doc.pages)).toContain("Hi Mira");
+            expect(doc.pages.flatMap((page) => page.screens).map((s) => s.id)).not.toContain(
+              "help",
+            );
+            expect(doc.components?.badge).toBeUndefined();
+            expect(after.proposals[0]?.options[0]?.cards?.map((card) => card.id)).toEqual([
+              "screen:help",
+            ]);
+            expect(after.proposals[0]?.options[0]?.doc).not.toContain("badge");
+            // The answer names the waiting change's own revision.
+            expect(done.waiting).toBe(after.proposals[0]?.rev);
+          }),
+        ),
+      ),
+    60_000,
+  );
+
+  // Under the runner no agent Screens didn't open has a life to tell, so the words are read here.
+  test("the agent is told once in sum, then each comment in a message of its own", () => {
+    expect(
+      toldMessages({
+        note: "A warmer start",
+        file: "Studio desk",
+        said: [
+          { title: "A greeting", verdict: "keep", words: "Lovely." },
+          { title: "Somewhere to ask", verdict: "almost", words: "Add a way back." },
+          { title: "New: Badge", verdict: "drop" },
+        ],
+      }),
+    ).toEqual([
+      'The person answered your waiting change "A warmer start" in Studio desk. Kept into the file: "A greeting". Dropped: "New: Badge". Sent back: "Somewhere to ask". These still wait in your change; edit them to revise. Their comments follow, one message each.',
+      'On "A greeting" (Keep): Lovely.',
+      'On "Somewhere to ask" (Almost): Add a way back.',
+    ]);
+  });
+
+  test(
+    "an agent that can't be told still leaves the answer saved, with why",
+    () =>
+      Effect.runPromise(
+        Effect.scoped(
+          Effect.gen(function* () {
+            const quark = yield* runQuark({ folder });
+            const made = answer(yield* quark.agent.call(Design.create, { title: "Studio desk" }));
+            const file = made.file as string;
+            yield* quark.agent.call(Design.edit, {
+              file,
+              note: "A greeting",
+              story: [{ screen: "screen-1", title: "A greeting", look: "The words at the top." }],
+              ops: [
+                {
+                  op: "layer",
+                  screen: "screen-1",
+                  node: { id: "title", type: "text", text: "Hi Mira" },
+                },
+              ],
+            });
+            const waiting = yield* quark.call(Library.open, { file });
+            const proposal = waiting.proposals[0];
+            if (!proposal) throw new Error("no proposal");
+            const done = yield* quark.call(Library.answer, {
+              file,
+              proposal: proposal.id,
+              base: waiting.rev,
+              proposalRev: proposal.rev,
+              answers: [{ card: "screen:screen-1", verdict: "keep", words: "Lovely." }],
+            });
+            expect(done.told).toBe("failed");
+            expect(done.why).toBeTruthy();
+            // Nothing waits any more.
+            expect(done).not.toHaveProperty("waiting");
+            const after = yield* quark.call(Library.open, { file });
+            expect(after.rev).toBe(done.rev);
+            expect(after.doc).toContain("Hi Mira");
+            expect(after.proposals).toEqual([]);
+          }),
+        ),
+      ),
+    60_000,
+  );
+
+  test(
+    "resending a design the file already has, with a story, stages nothing",
+    () =>
+      Effect.runPromise(
+        Effect.scoped(
+          Effect.gen(function* () {
+            const quark = yield* runQuark({ folder });
+            const made = answer(yield* quark.agent.call(Design.create, { title: "Studio desk" }));
+            const file = made.file as string;
+            const ops = [
+              { op: "tokens", set: { "color.retry": { type: "color", value: "#118844" } } },
+            ];
+            yield* quark.agent.call(Design.edit, { file, ops });
+            const again = answer(
+              yield* quark.agent.call(Design.edit, {
+                file,
+                ops,
+                story: [{ screen: "screen-1", title: "A greeting", look: "The words." }],
+              }),
+            );
+            expect(again.changed).toEqual([]);
+            const after = yield* quark.call(Library.open, { file });
+            expect(after.proposals).toEqual([]);
           }),
         ),
       ),

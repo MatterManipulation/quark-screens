@@ -6,6 +6,7 @@ import { makeCore } from "./tools/core.js";
 import { designEdit, editDescribe } from "./tools/edit.js";
 import { designExport, libraryExports } from "./tools/export.js";
 import { feedbackDescribe, feedbackTools } from "./tools/feedback.js";
+import { designFileActs, fileDescribe } from "./tools/file-acts.js";
 import { createDescribe, designFiles, libraryFiles } from "./tools/files.js";
 import { libraryKeep } from "./tools/keep.js";
 import { libraryLinks } from "./tools/libraries.js";
@@ -24,15 +25,18 @@ export default defineQuark({
     const core = yield* makeCore;
     const { notes, pictures } = core;
     const carry = makeCarry(core);
+    // One set of the window's file acts, which the agent's file and delete tools call too.
+    const windowActs = { files: libraryFiles(core), trash: libraryTrash(core, carry) };
+    const windowKeep = libraryKeep(core);
     // Safety copies of the whole store while Screens runs, seen or not (src/archive/safety.ts).
     yield* Effect.asVoid(Poller.every("1 hour", safetyCheck(core, carry), { unseen: true }));
     return [
       implement(Library, {
         files: core.files,
-        ...libraryFiles(core),
-        ...libraryTrash(core, carry),
+        ...windowActs.files,
+        ...windowActs.trash,
         ...libraryVersions(core),
-        ...libraryKeep(core),
+        ...windowKeep,
         ...libraryExports(core),
         ...libraryLinks(core),
       }),
@@ -40,8 +44,9 @@ export default defineQuark({
         Design,
         {
           ...designFiles(core, carry),
+          ...designFileActs(core, windowActs),
           ...designRead(core),
-          ...designEdit(core),
+          ...designEdit(core, windowKeep.discard),
           ...designLook(core),
           ...designShow(core),
           ...designVersions(core),
@@ -50,6 +55,7 @@ export default defineQuark({
         {
           describe: {
             create: createDescribe,
+            file: fileDescribe(core),
             edit: editDescribe(core),
             saveVersion: saveVersionDescribe(core),
           },

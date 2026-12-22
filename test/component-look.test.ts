@@ -126,6 +126,10 @@ describe("look at a component", () => {
     expect(plan.layer).toBe("sheet");
     const label = lookPlan(file(), { component: "button", layer: "label" });
     expect(label.gone === undefined && label.layer).toBe("component/label");
+    // Its root is the instance the sheet draws: the ID a box list names crops to the whole of it.
+    const whole = lookPlan(file(), { component: "button", layer: "root" });
+    expect(whole.gone === undefined && whole.layer).toBe("component");
+    expect(plan.root).toBe("root");
     expect(plan.cases.map((item) => `${item.state ?? "default"}/${item.mode}`)).toContain(
       "state-pressed/dark",
     );

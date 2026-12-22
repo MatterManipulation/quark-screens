@@ -41,6 +41,7 @@ export function JourneyControls({
       )}
       <Tooltip label={open ? "Hide journeys" : "Journeys"}>
         <Button
+          className="screens-player-journeys"
           icon={<Glyph name="list-checks" />}
           aria-label="Journeys"
           aria-pressed={open}

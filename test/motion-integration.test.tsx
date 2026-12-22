@@ -225,7 +225,11 @@ describe("Libraries × Motions", () => {
       "mk.nucleus": "Matter Nucleus: shape galaxy|blackHole|pulsar|star, voice 0..1",
     });
     expect((answer.libraries as Record<string, { motions?: number }>).mk?.motions).toBe(1);
-    expect(readMotion(doc, 1, "mk.nucleus")?.motion.code).toBe(NUCLEUS_CODE);
+    const summary = readMotion(doc, 1, "mk.nucleus");
+    expect(summary?.motion.code).toBeUndefined();
+    expect(summary?.motion.codeBytes).toBe(new TextEncoder().encode(NUCLEUS_CODE).byteLength);
+    expect(summary?.source).toContain("source: true");
+    expect(readMotion(doc, 1, "mk.nucleus", true)?.motion.code).toBe(NUCLEUS_CODE);
   });
 
   test('unlink "used" makes the played motion the file\'s own and repoints every canvas', () => {

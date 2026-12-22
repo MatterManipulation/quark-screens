@@ -206,6 +206,8 @@ export function planExpandedKeep(
       const np = parsePartId(need);
       if (np.kind === "screen" && !np.field && byScreen.has(np.screen))
         return (byScreen.get(np.screen) ?? []).map((atom) => atom.id);
+      // A width this part uses comes with it width by width once widths are split up.
+      if (need === "breakpoints" && expandBreakpoints) return bpParts.map((bp) => bp.id);
       return [need];
     });
     return [{ ...part, needs: [...new Set(needs)] }];

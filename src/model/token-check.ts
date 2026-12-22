@@ -11,7 +11,7 @@ import {
   tokenNamePattern,
 } from "./field-check.js";
 import { fields } from "./fields.js";
-import { resolveToken, tokenPath } from "./tokens.js";
+import { resolveToken, tokenPath, tokenRefsIn } from "./tokens.js";
 import { limits, type Token, type Tokens, tokenTypes } from "./types.js";
 
 export function checkTokens(context: Context, tokens: unknown): tokens is Tokens {
@@ -146,7 +146,7 @@ export function aliasProblem(tokens: Tokens, name: string): string | undefined {
 /** A shadow may name a colour (and lengths) by token inside it; each must resolve in the mode. */
 function insideShadowProblem(tokens: Tokens, value: unknown, mode: string): string | undefined {
   if (typeof value !== "string") return;
-  for (const [, path = ""] of value.matchAll(/\{([^}]+)\}/g)) {
+  for (const path of tokenRefsIn(value)) {
     const type = tokens.set[path]?.type;
     if (type === undefined) return `{${path}} isn't in the file.`;
     if (type !== "color" && type !== "dimension" && type !== "number")

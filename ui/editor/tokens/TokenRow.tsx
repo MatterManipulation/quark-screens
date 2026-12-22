@@ -150,9 +150,10 @@ export function TokenRow(props: Props) {
                 </span>
               )}
               {provenance?.kind === "overrides" && (
-                <span className="screens-tok-provenance">
+                <span className="screens-tok-provenance" title={`Overrides ${provenance.label}`}>
                   <span className="screens-tok-source" data-override="">
-                    Overrides {provenance.label}
+                    Overrides
+                    <span className="screens-tok-hidden"> {provenance.label}</span>
                   </span>
                   {acts.reset && (
                     <button

@@ -2,7 +2,13 @@
 // is one switch of variables; sizes, type and numbers print as the renderer resolves them
 // (the cascade adds a mode rule wherever one of those differs by mode).
 import { shadowCss } from "../model/style.js";
-import { makeResolver, type Resolver, tokenPath, tokenValue } from "../model/tokens.js";
+import {
+  makeResolver,
+  type Resolver,
+  replaceTokenRefs,
+  tokenPath,
+  tokenValue,
+} from "../model/tokens.js";
 import type { Tokens } from "../model/types.js";
 import { cssVar } from "./names.js";
 
@@ -20,7 +26,7 @@ export function variableValue(tokens: Tokens, name: string, mode: string): strin
 
 /** Tokens inside a shadow: a colour as its variable (so it follows the mode), a length as px. */
 function inside(tokens: Tokens, value: string, mode: string): string {
-  return value.replace(/\{([^}]+)\}/g, (_, path: string) => {
+  return replaceTokenRefs(value, (path) => {
     const found = tokenValue(tokens, path, mode);
     if (asVariable(tokens, path) && typeof found === "string") return `var(${cssVar(path)})`;
     return typeof found === "number" ? `${found}px` : String(found ?? "transparent");

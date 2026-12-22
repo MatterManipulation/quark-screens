@@ -2,6 +2,7 @@
 // included) anything inside it names. Partial Keep reads it for what a part needs; libraries
 // read it for what a snapshot carries and what an unlink would strand.
 import { customFontFamily } from "./font-meta.js";
+import { tokenRefsIn } from "./tokens.js";
 import type { DesignFile } from "./types.js";
 
 export type Refs = {
@@ -10,8 +11,6 @@ export type Refs = {
   pictures: Set<string>;
   motions: Set<string>;
 };
-
-const tokenRefs = /\{([^{}]+)\}/g;
 
 /** Tokens, components, motions and pictures anything in `value` points at, against `file`'s pictures. */
 export function refsIn(value: unknown, file: Pick<DesignFile, "assets">): Refs {
@@ -34,7 +33,7 @@ export function refsIn(value: unknown, file: Pick<DesignFile, "assets">): Refs {
   };
   const walk = (item: unknown) => {
     if (typeof item === "string") {
-      for (const match of item.matchAll(tokenRefs)) refs.tokens.add(match[1] ?? "");
+      for (const name of tokenRefsIn(item)) refs.tokens.add(name);
       if (Object.hasOwn(assets, item)) refs.pictures.add(item);
     } else if (Array.isArray(item)) for (const inner of item) walk(inner);
     else if (typeof item === "object" && item !== null) {

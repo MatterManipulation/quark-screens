@@ -1,10 +1,8 @@
-// Compare's checklist and the clash choice, without a window: what each side shows, and
-// which unchecked parts come along with the chosen ones.
+// Compare's rows and the clash choice, without a window: what each side shows.
 import { describe, expect, test } from "vitest";
 import { linkKey } from "../src/model/merge.js";
 import type { DesignFile } from "../src/model/types.js";
-import type { PartWire } from "../src/service.js";
-import { broughtBy, partSide, splitPart } from "../ui/editor/keep/values.js";
+import { partSide } from "../ui/editor/keep/values.js";
 
 const doc: DesignFile = {
   format: 2,
@@ -37,14 +35,6 @@ const doc: DesignFile = {
   ],
 };
 
-const part = (id: string, name: string, needs: string[] = []): PartWire => ({
-  id,
-  kind: splitPart(id).kind === "token" ? "token" : "screen",
-  name,
-  change: "changed",
-  needs,
-});
-
 describe("a part's side", () => {
   test("a colour token shows its swatch, its mode and hex, and alias", () => {
     expect(partSide(doc, "token:color.text", "dark")).toEqual({
@@ -73,22 +63,5 @@ describe("a part's side", () => {
       kind: "words",
       words: "Goes to Home",
     });
-  });
-});
-
-describe("comes with", () => {
-  test("an unchecked part a chosen one needs names what brings it, through needs of needs", () => {
-    const parts = [
-      part("screen:failed", "Pairing failed", ["token:color.retry"]),
-      part("token:color.retry", "color.retry", ["token:color.green"]),
-      part("token:color.green", "color.green"),
-      part("token:color.spare", "color.spare"),
-    ];
-    const brought = broughtBy(parts, new Set(["screen:failed"]));
-    expect([...brought.entries()]).toEqual([
-      ["token:color.retry", ["Pairing failed"]],
-      ["token:color.green", ["Pairing failed"]],
-    ]);
-    expect(broughtBy(parts, new Set(parts.map((p) => p.id))).size).toBe(0);
   });
 });

@@ -980,6 +980,9 @@
 /* Half a screen and a phone: the proposal bar spans the stage in two parts, who changed
    what (whole words, up to two lines each), then its acts on their own row. */
 @container screens-stage (width < 640px) {
+  .screens-compare-sides {
+    height: auto;
+  }
   .screens-proposal {
     left: 8px;
     right: 8px;

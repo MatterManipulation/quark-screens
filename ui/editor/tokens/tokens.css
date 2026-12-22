@@ -360,6 +360,7 @@
   background: transparent;
   font-size: 11.5px;
   font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
 }
 .screens-tok .screens-tok-input:hover {
   border-color: var(--matter-border-subtle);

@@ -23,7 +23,9 @@
   left: 50%;
   top: 100%;
 }
+/* Above, it starts at the box's left: the line to the top edge has its length at the middle. */
 .screens-measure-anchor[data-size="top"] {
+  left: 0;
   top: 0;
 }
 .screens-measure-tag {
@@ -41,7 +43,7 @@
   translate: -50% 4px;
 }
 .screens-measure-anchor[data-size="top"] > .screens-measure-tag {
-  translate: -50% calc(-100% - 4px);
+  translate: 0 calc(-100% - 4px);
 }
 .screens-measure-line {
   position: absolute;

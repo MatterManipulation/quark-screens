@@ -165,6 +165,7 @@ export function outline(
   const libraries = librariesOutline(file, latest);
   const head = {
     rev,
+    screens: `${allScreens(file).length} of ${limits.screens}`,
     modes: file.tokens.modes,
     tokens: Object.keys(effectiveTokens(file).set).length,
     ...(libraries && { libraries }),

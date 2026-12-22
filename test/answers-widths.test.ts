@@ -75,6 +75,8 @@ describe("agent answers for widths", () => {
   test("outline finds a page by its name too, and names the pages when none matches", () => {
     const name = file.pages[0]?.name ?? "";
     expect(outline(file, 3, name.toUpperCase()).pages).toHaveLength(1);
+    // The whole file's, whichever page is asked for: a file holds 400.
+    expect(outline(file, 3, "Nowhere").screens).toBe("2 of 400");
     const none = outline(file, 3, "Nowhere") as { note?: string };
     expect(none.note).toContain(`No page Nowhere; the pages are ${name}`);
   });

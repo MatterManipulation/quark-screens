@@ -73,6 +73,8 @@
   display: flex;
   flex-direction: column;
   gap: 14px;
+  /* The still's height, so the dialog doesn't jump between the two. */
+  min-height: 22rem;
 }
 .screens-export-from {
   grid-template-columns: 4rem minmax(0, 22rem);
@@ -145,5 +147,8 @@
   .screens-export-size {
     align-self: center;
     margin: 0;
+  }
+  .screens-export-packet {
+    min-height: 0;
   }
 }

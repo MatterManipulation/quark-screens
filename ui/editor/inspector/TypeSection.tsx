@@ -140,6 +140,7 @@ export function TypeSection({ t: own }: { t: Target }) {
               {
                 value: "",
                 label: typeof style?.weight === "number" ? weightName(style.weight) : "Regular",
+                description: typeof style?.weight === "number" ? "From the style" : "The default",
               },
               ...weights.map((value) => ({ value: String(value), label: weightName(value) })),
             ]}

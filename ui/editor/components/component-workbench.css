@@ -566,6 +566,13 @@
   flex-direction: column;
   gap: 4px;
 }
+.screens-bench-try-switch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.screens-bench-try-switch .screens-bench-control-name,
 .screens-bench-try-field .screens-bench-control-name {
   padding: 0;
 }

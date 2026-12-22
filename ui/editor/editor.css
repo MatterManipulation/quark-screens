@@ -779,7 +779,7 @@
   translate: -50% -50%;
   border: calc(1.5px / var(--screens-zoom)) solid var(--matter-accent);
   border-radius: calc(2px / var(--screens-zoom));
-  background: var(--matter-window);
+  background: var(--matter-raised);
 }
 .screens-handle[data-handle="e"] {
   cursor: ew-resize;

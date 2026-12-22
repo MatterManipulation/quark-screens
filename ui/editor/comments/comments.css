@@ -245,7 +245,6 @@ button.screens-note-where:focus-visible {
 .screens-note-acts {
   display: flex;
   gap: 4px;
-  margin: 0 -8px;
 }
 @keyframes screens-note-in {
   from {

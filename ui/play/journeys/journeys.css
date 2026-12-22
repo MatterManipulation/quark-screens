@@ -196,9 +196,10 @@
     padding-right: 16px;
   }
   .screens-journeys {
+    top: 0;
     left: 0;
     width: auto;
     border-left: 0;
-    background: var(--matter-window);
+    background: var(--matter-raised);
   }
 }

@@ -116,6 +116,9 @@
 
 /* A phone upright: the preview small above the form, so every field and the acts show. */
 @media (max-width: 640px) {
+  .screens-export-head {
+    flex-wrap: wrap;
+  }
   .screens-export-still {
     grid-template-columns: minmax(0, 1fr);
     gap: 12px;

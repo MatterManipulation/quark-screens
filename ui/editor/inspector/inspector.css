@@ -366,6 +366,10 @@
   min-width: 0;
   padding: 8px;
 }
+/* The picker's menu caps its height: the list gives way, never the field. */
+.screens-pop-search {
+  flex: none;
+}
 .screens-color-edit {
   display: flex;
   align-items: center;

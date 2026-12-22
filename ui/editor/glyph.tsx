@@ -34,6 +34,24 @@ export function Glyph({
   );
 }
 
+/** What each kind of layer is called, in the tree and in the panel. */
+export const layerKinds: Record<string, string> = {
+  frame: "Frame",
+  text: "Text",
+  icon: "Icon",
+  image: "Picture",
+  vector: "Vector",
+  field: "Field",
+  switch: "Switch",
+  slider: "Slider",
+  segmented: "Segmented tabs",
+  progress: "Progress",
+  chart: "Chart",
+  canvas: "Motion",
+  dots: "Working dots",
+  instance: "Instance",
+};
+
 /** The glyph a layer's row shows: what kind of thing it is. */
 export function layerGlyph(node: Node): string {
   switch (node.type) {
@@ -47,6 +65,16 @@ export function layerGlyph(node: Node): string {
       return "pen-tool";
     case "field":
       return "text-cursor-input";
+    case "switch":
+      return "toggle-right";
+    case "slider":
+      return "sliders-horizontal";
+    case "segmented":
+      return "rectangle-ellipsis";
+    case "chart":
+      return "chart-column";
+    case "canvas":
+      return "sparkles";
     case "progress":
       return "loader";
     case "dots":
@@ -72,20 +100,9 @@ export function layerName(node: Node, components?: Components): string {
   if (node.type === "field" && typeof node.placeholder === "string" && node.placeholder)
     return node.placeholder;
   if (typeof node.label === "string" && node.label) return node.label;
-  const kind: Record<string, string> = {
-    frame: "Frame",
-    text: "Text",
-    icon: "Icon",
-    image: "Picture",
-    vector: "Vector",
-    field: "Field",
-    progress: "Progress",
-    dots: "Working dots",
-    instance: "Instance",
-  };
   if (node.type === "frame" && typeof node.overlay === "string") return "Overlay";
   if (node.type === "frame") return frameName(node);
-  return kind[node.type] ?? node.type;
+  return layerKinds[node.type] ?? node.type;
 }
 
 /**

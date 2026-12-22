@@ -292,14 +292,14 @@
   height: 22px;
   padding: 0 9px;
   border-radius: var(--matter-radius-pill);
-  background: color-mix(in srgb, var(--matter-accent) 16%, transparent);
+  background: color-mix(in srgb, var(--matter-accent) 10%, transparent);
   color: var(--matter-accent);
   font: 600 11.5px / 1 var(--matter-font);
   cursor: pointer;
   transition: background-color var(--matter-motion-quick) var(--matter-ease-out);
 }
 .screens-lib-update-pill:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--matter-accent) 24%, transparent);
+  background: color-mix(in srgb, var(--matter-accent) 16%, transparent);
 }
 .screens-lib-update-pill:focus-visible {
   box-shadow: var(--matter-focus-ring);

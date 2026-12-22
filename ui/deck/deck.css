@@ -629,7 +629,7 @@
 }
 .screens-deck-btn-keep .screens-deck-kbd {
   background: color-mix(in srgb, var(--matter-on-accent) 16%, transparent);
-  color: color-mix(in srgb, var(--matter-on-accent) 78%, transparent);
+  color: var(--matter-on-accent);
 }
 
 /* ━━ Wide bar layout (keyed on [data-wide], set in pane & window >= 720 px with fine pointer) ━━ */

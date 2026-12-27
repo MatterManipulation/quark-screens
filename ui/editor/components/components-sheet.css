@@ -760,6 +760,11 @@
 .screens-marks-ref-summary:hover {
   color: var(--matter-text-strong);
 }
+.screens-marks-ref-summary:focus-visible {
+  border-radius: var(--matter-radius-small);
+  outline: none;
+  box-shadow: var(--matter-focus-ring);
+}
 
 /* ━━ Shared param & chip controls (used by Studio / ParamControls) ━━ */
 .screens-comp-chips {

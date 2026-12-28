@@ -77,7 +77,7 @@
   left: 0;
   right: 0;
   bottom: 0;
-  height: 1.5px;
+  height: 2px;
   border-radius: 1px;
   background: var(--matter-accent);
 }
@@ -759,6 +759,11 @@
 }
 .screens-marks-ref-summary:hover {
   color: var(--matter-text-strong);
+}
+.screens-marks-ref-summary:focus-visible {
+  border-radius: var(--matter-radius-small);
+  outline: none;
+  box-shadow: var(--matter-focus-ring);
 }
 
 /* ━━ Shared param & chip controls (used by Studio / ParamControls) ━━ */

@@ -106,7 +106,7 @@
   margin: 4px 16px 12px;
   padding: 12px;
   border-radius: var(--matter-radius);
-  background: var(--matter-selection);
+  background: var(--matter-hover);
   animation: screens-note-in var(--matter-motion-arrive) var(--matter-ease-out) both;
 }
 .screens-comments-draft-where {

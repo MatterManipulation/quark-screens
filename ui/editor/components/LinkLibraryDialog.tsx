@@ -92,7 +92,7 @@ export function LinkLibraryDialog({ fileId, rev, doc, files, saved, onCancel, on
         >
           <h2>Link library</h2>
           <SearchField
-            label="Find a design file to link"
+            label="Search design files to link"
             placeholder="Search files on this computer"
             value={query}
             onValue={setQuery}

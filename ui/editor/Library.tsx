@@ -639,7 +639,13 @@ export function Library(props: Props) {
       onPointerLeave={() => setPointing(false)}
     >
       <div className="screens-library-head">
-        <SearchField label="Find a file" placeholder="Find" value={query} onValue={setQuery} />
+        <SearchField
+          label="Search files"
+          placeholder="Search"
+          variant="quiet"
+          value={query}
+          onValue={setQuery}
+        />
         {!named && (
           <Tooltip label="New file">
             <Button

@@ -48,7 +48,7 @@
   display: flex;
   align-items: center;
   min-height: 30px;
-  border-radius: var(--matter-radius);
+  border-radius: var(--matter-radius-small);
   color: var(--matter-text-secondary);
   transition: background-color var(--matter-motion-quick) var(--matter-ease-out);
 }

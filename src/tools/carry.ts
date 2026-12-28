@@ -6,7 +6,7 @@ import { readFile, stat } from "node:fs/promises";
 import { basename, isAbsolute } from "node:path";
 import * as Effect from "effect/Effect";
 import quark from "../../quark.json" with { type: "json" };
-import { collectBundle, type Source } from "../archive/collect.js";
+import { collectSteps, type Source } from "../archive/collect.js";
 import {
   ARCHIVE_EXTENSION,
   archiveLimits,
@@ -14,8 +14,9 @@ import {
   type Bundle,
   sha256,
 } from "../archive/format.js";
-import { packBundle } from "../archive/pack.js";
+import { packSteps } from "../archive/pack.js";
 import { type CopyReason, listCopies, pruneCopies, takeCopy } from "../archive/safety.js";
+import { inTurns } from "../archive/steps.js";
 import { unpackArchive } from "../archive/unpack.js";
 import { AlreadyThere, writeFileAt } from "../archive/write-file.js";
 import { assetId, sniff } from "../assets.js";
@@ -94,9 +95,10 @@ export function makeCarry(core: Core) {
   /** The file whole as archive bytes, with what couldn't be carried (pictures lost before). */
   const archiveOf = (entry: Entry) =>
     Effect.gen(function* () {
-      const collected = yield* kept(() => collectBundle(sourceOf(entry)));
+      const source = yield* kept(() => sourceOf(entry));
+      const collected = yield* inTurns(collectSteps(source), kept);
       if (!collected.ok) return yield* new ExportFailed({ reason: collected.reason });
-      const packed = yield* kept(() => packBundle(collected.bundle, quark.version, new Date()));
+      const packed = yield* inTurns(packSteps(collected.bundle, quark.version, new Date()), kept);
       return { ...packed, notCarried: collected.notCarried };
     });
 

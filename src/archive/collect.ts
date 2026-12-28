@@ -7,6 +7,7 @@ import type { DesignFile } from "../model/types.js";
 import { checkFile } from "../model/validate.js";
 import type { Author, VersionRow } from "../store.js";
 import { archiveLimits, type Bundle, type BundleAsset, type BundleVersion } from "./format.js";
+import { atOnce, type Steps } from "./steps.js";
 
 /** What a store gives for one file. */
 export type Source = {
@@ -41,7 +42,8 @@ function parse(text: string): unknown {
   }
 }
 
-export function collectBundle(source: Source): Collected {
+/** One Version a step. */
+export function* collectSteps(source: Source): Steps<Collected> {
   const assets = new Map<string, BundleAsset>();
   let remainingFontDecoded = archiveLimits.fontDecodedBytes;
   const takeAsset = (id: string): { ok: true } | { ok: false; reason: string } => {
@@ -74,6 +76,7 @@ export function collectBundle(source: Source): Collected {
   const notCarried: string[] = [];
   const versions: BundleVersion[] = [];
   for (const version of source.versions) {
+    yield;
     const doc = parse(version.doc);
     const design = checkFile(doc, { icon: isIcon });
     if (!design.ok) {
@@ -136,3 +139,5 @@ export function collectBundle(source: Source): Collected {
     },
   };
 }
+
+export const collectBundle = (source: Source): Collected => atOnce(collectSteps(source));

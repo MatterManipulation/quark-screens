@@ -1,15 +1,17 @@
 // Writes a Bundle as a `.screens` archive. Pictures are stored as they are (already
 // compressed); the JSON parts are deflated.
-import { strToU8, type Zippable, zipSync } from "fflate";
+import { strToU8, Zip, ZipDeflate, ZipPassThrough } from "fflate";
 import { allScreens } from "../model/edit.js";
 import {
   ARCHIVE_FORMAT,
   assetPathIn,
   type Bundle,
   type Manifest,
+  type ManifestAsset,
   sha256,
   versionPathIn,
 } from "./format.js";
+import { atOnce, type Steps } from "./steps.js";
 
 /** What the file holds, counted the way a person reads it. */
 export function countsOf(bundle: Bundle): Readonly<Record<string, number>> {
@@ -28,29 +30,48 @@ export function countsOf(bundle: Bundle): Readonly<Record<string, number>> {
 
 const text = (value: unknown) => strToU8(JSON.stringify(value));
 
-export function packBundle(
-  bundle: Bundle,
-  screens: string,
-  saved: Date,
-): { readonly bytes: Uint8Array; readonly manifest: Manifest } {
-  const files: Zippable = {};
+type Packed = { readonly bytes: Uint8Array; readonly manifest: Manifest };
+
+/** One part of the archive a step. */
+export function* packSteps(bundle: Bundle, screens: string, saved: Date): Steps<Packed> {
+  const chunks: Uint8Array[] = [];
+  const zip = new Zip((error, chunk) => {
+    if (error) throw error;
+    chunks.push(chunk);
+  });
+  const put = (name: string, bytes: Uint8Array) => {
+    const file = new ZipDeflate(name, { level: 6 });
+    zip.add(file);
+    file.push(bytes, true);
+  };
+  // The manifest goes first, so a reader learns what to expect before anything else. It
+  // names every part's hash, so it is filled last: the archive holds back what follows it.
+  const first = new ZipDeflate("manifest.json", { level: 6 });
+  zip.add(first);
   const doc = text(bundle.doc);
-  files["doc.json"] = doc;
-  const assets = [...bundle.assets.entries()]
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([id, asset]) => {
-      files[assetPathIn(id, asset.type)] = [asset.bytes, { level: 0 }];
-      return { id, type: asset.type, bytes: asset.bytes.byteLength, sha256: sha256(asset.bytes) };
+  put("doc.json", doc);
+  const assets: ManifestAsset[] = [];
+  for (const [id, asset] of [...bundle.assets.entries()].sort(([a], [b]) => a.localeCompare(b))) {
+    yield;
+    const file = new ZipPassThrough(assetPathIn(id, asset.type));
+    zip.add(file);
+    file.push(asset.bytes, true);
+    assets.push({
+      id,
+      type: asset.type,
+      bytes: asset.bytes.byteLength,
+      sha256: sha256(asset.bytes),
     });
-  const versions = [...bundle.versions]
-    .sort((a, b) => a.rev - b.rev)
-    .map((version) => {
-      const bytes = text(version);
-      files[versionPathIn(version.rev)] = bytes;
-      return { rev: version.rev, sha256: sha256(bytes) };
-    });
+  }
+  const versions: Manifest["versions"][number][] = [];
+  for (const version of [...bundle.versions].sort((a, b) => a.rev - b.rev)) {
+    yield;
+    const bytes = text(version);
+    put(versionPathIn(version.rev), bytes);
+    versions.push({ rev: version.rev, sha256: sha256(bytes) });
+  }
   const notes = bundle.notes.length ? text(bundle.notes) : undefined;
-  if (notes) files["notes.json"] = notes;
+  if (notes) put("notes.json", notes);
   const manifest: Manifest = {
     format: ARCHIVE_FORMAT,
     kind: "screens-file",
@@ -65,7 +86,10 @@ export function packBundle(
     versions,
     ...(notes && { notes: { sha256: sha256(notes) } }),
   };
-  // The manifest goes first, so a reader learns what to expect before anything else.
-  const bytes = zipSync({ "manifest.json": text(manifest), ...files }, { level: 6 });
-  return { bytes, manifest };
+  first.push(text(manifest), true);
+  zip.end();
+  return { bytes: Buffer.concat(chunks), manifest };
 }
+
+export const packBundle = (bundle: Bundle, screens: string, saved: Date): Packed =>
+  atOnce(packSteps(bundle, screens, saved));

@@ -3,10 +3,11 @@
 // Nothing leaves Deleted on its own within TRASH_DAYS.
 import type { Handlers } from "@matter/sdk/backend";
 import * as Effect from "effect/Effect";
-import { collectBundle } from "../archive/collect.js";
+import { collectSteps } from "../archive/collect.js";
 import { sourceInCopy } from "../archive/copy-source.js";
 import { TRASH_DAYS } from "../archive/keep.js";
 import { copyFolder, listCopies } from "../archive/safety.js";
+import { inTurns } from "../archive/steps.js";
 import { allScreens } from "../model/edit.js";
 import { optionNames, type Proposal, proposalOf } from "../proposals.js";
 import {
@@ -146,7 +147,10 @@ export function libraryTrash(core: Core, carry: Carry) {
       if (!folder) return yield* new CopyGone();
       const source = yield* kept(() => sourceInCopy(folder, file, decodeDoc));
       if (typeof source === "string") return yield* new ImportRefused({ reason: source });
-      const collected = collectBundle(source);
+      const collected = yield* inTurns(collectSteps(source), kept);
+      // Its pictures are read as it is gathered: a copy past its days, removed meanwhile,
+      // would come back without them.
+      if (!(yield* kept(() => copyFolder(dataDir, copy)))) return yield* new CopyGone();
       if (!collected.ok) return yield* new ImportRefused({ reason: collected.reason });
       const made = yield* lane.withPermit(carry.bringIn(collected.bundle, source.title));
       return { id: made.id, title: made.title };

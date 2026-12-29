@@ -78,14 +78,16 @@ const STEPS: readonly string[] = [
   `ALTER TABLE proposals ADD COLUMN agent TEXT CHECK (agent IS NULL OR json_valid(agent));
   ALTER TABLE proposals ADD COLUMN story TEXT CHECK (story IS NULL OR json_valid(story));`,
   // 7: a packed Version's bytes (store-pack.ts), in a table of its own: a column added to
-  // versions has SQLite read and check every design in it first.
+  // versions has SQLite read and check every design in it first. A key can't be replaced or
+  // go while another Version is packed against it.
   `CREATE TABLE packs (
     file TEXT NOT NULL,
     rev INTEGER NOT NULL,
     key INTEGER,
     bytes BLOB NOT NULL,
     PRIMARY KEY (file, rev),
-    FOREIGN KEY (file, rev) REFERENCES versions(file, rev) ON DELETE CASCADE
+    FOREIGN KEY (file, rev) REFERENCES versions(file, rev) ON DELETE CASCADE,
+    FOREIGN KEY (file, key) REFERENCES packs(file, rev)
   ) STRICT;`,
 ];
 export const STORE_VERSION = STEPS.length;
@@ -94,8 +96,11 @@ export const STORE_VERSION = STEPS.length;
  * version: it reads and changes no row, so failing or cut short it leaves version 6 as it was.
  * A copy here could cost the start itself: Matter gives it ten seconds, the designs alone take
  * six of them on a large store, and copying its 1.9 GB took two to six more. What is given up
- * is a copy an older Screens opens. The first change to a Version (packing) still waits for a
- * whole safety copy (safetyCheck). A step that touches what is stored never belongs here. */
+ * is a copy an older Screens opens. That is so of the "update" copies other steps take too: the
+ * hourly check packs them like the rest (pack-copies.ts), and only a Screens that knows step 7
+ * opens them then. It is meant: each would hold the disk for as long as it is kept. The first
+ * change to a Version (packing) still waits for a whole safety copy (packVersions). A step that
+ * touches what is stored never belongs here. */
 const WITHOUT_COPY: ReadonlySet<number> = new Set([7]);
 const copyFirst = (at: number) =>
   STEPS.some((_step, index) => index >= at && !WITHOUT_COPY.has(index + 1));

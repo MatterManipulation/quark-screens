@@ -159,10 +159,12 @@ export function libraryTrash(core: Core, carry: Carry) {
   };
 }
 
-/** Packs what is still text and gives the disk back. Cut short or without room, each Version
- * stays readable as it is and the next check goes on; the rest of this one still runs. */
-const packVersions = (core: Core) =>
+/** Packs what is still text, never before a whole copy holds it, and gives the disk back. Cut
+ * short or without room, each Version stays readable as it is and the next check goes on; the
+ * rest of this one still runs. */
+const packVersions = (core: Core, carry: Carry) =>
   Effect.gen(function* () {
+    if (yield* kept(core.db.anyOld)) yield* carry.safetyCopy("timer");
     yield* inTurns(core.db.packOld(), kept);
     yield* core.lane.withPermit(kept(core.db.shrink));
   }).pipe(
@@ -171,14 +173,14 @@ const packVersions = (core: Core) =>
     ),
   );
 
-/** The timer's work: old Versions packed, then files deleted over TRASH_DAYS ago go for good
- * after a copy that holds them (in the store's lane), then a safety copy if anything changed
- * since the last (outside it: SQLite's backup runs beside writes), then old copies packed. */
+/** The timer's work: old copies packed (the room that gives back may be what the next copy
+ * needs), old Versions packed, then files deleted over TRASH_DAYS ago go for good after a copy
+ * that holds them (in the store's lane), then a safety copy if anything changed since the last
+ * (outside it: SQLite's backup runs beside writes), then what copies this check made packed. */
 export const safetyCheck = (core: Core, carry: Carry) =>
   Effect.gen(function* () {
-    // Versions an older Screens kept as text are packed, once a copy holds them as they were.
-    if (yield* kept(core.db.anyOld)) yield* carry.safetyCopy("timer");
-    yield* packVersions(core);
+    yield* packCopies(core.dataDir);
+    yield* packVersions(core, carry);
     yield* core.lane.withPermit(
       Effect.gen(function* () {
         const now = Date.now();

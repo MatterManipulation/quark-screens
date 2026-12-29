@@ -83,6 +83,53 @@ describe("a Version kept packed", () => {
   });
 });
 
+describe("a key other Versions are packed against", () => {
+  test("can't be replaced or taken away, and the file goes whole all the same", () => {
+    const dir = fresh();
+    const store = filled(dir, 12);
+    // Revision 1 is the key of 2 to 8; 9 starts another.
+    expect(() => store.write("f1", 1, design(5), false, made)).toThrow(/FOREIGN KEY/);
+    expect(store.doc("f1")).toBe(design(12));
+    expect(docs(store)).toEqual(designs(12));
+    const raw = new Database(join(dir, DB));
+    expect(() => raw.exec("DELETE FROM packs WHERE rev = 9")).toThrow(/FOREIGN KEY/);
+    store.write("f1", 12, design(4), false, { ...made, note: "again" });
+    expect(docs(store)).toEqual([...designs(11), design(4)]);
+    store.create({ ...file, id: "f2", doc: design(5) });
+    store.remove("f1");
+    expect(raw.prepare("SELECT file, rev FROM packs").all()).toEqual([{ file: "f2", rev: 1 }]);
+    raw.close();
+    store.close();
+  });
+
+  test("comes in with a file whatever order its Versions are in", () => {
+    const store = openStore(fresh());
+    const orders = {
+      up: Array.from({ length: 20 }, (_, i) => i + 1),
+      down: Array.from({ length: 20 }, (_, i) => 20 - i),
+      mixed: Array.from({ length: 20 }, (_, i) => ((i * 7) % 20) + 1),
+    };
+    for (const [id, order] of Object.entries(orders)) {
+      const versions = order.map((rev) => ({ ...made, rev, at: rev, doc: design(rev) }));
+      const row = {
+        id,
+        title: id,
+        rev: 20,
+        touched: false,
+        doc: design(20),
+        notes: [],
+        assets: [],
+      };
+      store.importFile({ ...row, versions });
+      expect(docs(store, id)).toEqual(designs(20));
+      store.write(id, 21, design(21), false, made);
+      expect(docs(store, id)).toEqual(designs(21));
+      store.remove(id);
+    }
+    store.close();
+  });
+});
+
 describe("a store from before Versions were packed", () => {
   test("opens without a copy, its Versions untouched and readable", () => {
     const dir = fresh();

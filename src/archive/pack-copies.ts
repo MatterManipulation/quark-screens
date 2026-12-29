@@ -1,15 +1,15 @@
 // Safety copies an older Screens made hold every Version as text: each is packed as the live
 // store is, in a new file beside it that takes its place only once whole.
 import { rmSync } from "node:fs";
-import { copyFile, open, rename } from "node:fs/promises";
+import { open, rename } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import Database from "better-sqlite3";
 import * as Effect from "effect/Effect";
 import { StoreFailed } from "../service.js";
 import { STORE_VERSION, upgrade, versionOf } from "../store-open.js";
-import { versionPacks } from "../store-pack.js";
+import { PACKED, versionPacks } from "../store-pack.js";
 import { copyDbName, listCopies, SAFETY_FOLDER } from "./safety.js";
-import { inTurns } from "./steps.js";
+import { inTurns, type Steps } from "./steps.js";
 
 const kept = <A>(action: () => A) =>
   Effect.try({ try: action, catch: (cause) => new StoreFailed({ cause }) });
@@ -27,14 +27,47 @@ export const packCopies = (dataDir: string) =>
     }
   });
 
-/** Whether a copy at this version has Versions still kept as text (taken before they were packed). */
-function holdsText(file: string): boolean {
+/** Whether a copy at this version still holds text, or the room text left (it was taken while the
+ * store was being packed, or before it gave that room back). */
+function worthPacking(file: string): boolean {
   const db = new Database(file, { readonly: true, fileMustExist: true });
   try {
-    return versionPacks(db).anyOld();
+    const packs = versionPacks(db);
+    return packs.anyOld() || packs.mostlyEmpty();
   } finally {
     db.close();
   }
+}
+
+/** The database `from` (at version `at`) written anew into the empty `to`, a row a step: its
+ * tables as they are and every row but the Versions' text, then the steps to STORE_VERSION, then
+ * each Version's text packed. No text is written, so it takes only the room of what it makes. */
+function* packInto(from: Database.Database, to: Database.Database, at: number): Steps<void> {
+  const made = from
+    .prepare(
+      "SELECT type, name, sql FROM sqlite_schema WHERE sql IS NOT NULL AND name NOT GLOB 'sqlite_*' ORDER BY rowid",
+    )
+    .all() as { type: string; name: string; sql: string }[];
+  for (const { sql } of made) to.exec(sql);
+  to.pragma(`user_version = ${at}`);
+  // In the order they were made and filled, so a row comes after those it refers to.
+  for (const { name } of made.filter((item) => item.type === "table")) {
+    const columns = from.prepare("SELECT name FROM pragma_table_info(?)").pluck().all(name);
+    const quoted = columns.map((column) => `"${column}"`);
+    const read = quoted.map((column) =>
+      name === "versions" && column === '"doc"' ? `'${PACKED}'` : column,
+    );
+    const row = from.prepare(`SELECT ${read} FROM "${name}" WHERE rowid = ?`).raw();
+    const put = to.prepare(
+      `INSERT INTO "${name}" (${quoted}) VALUES (${columns.map(() => "?").join(", ")})`,
+    );
+    for (const id of from.prepare(`SELECT rowid FROM "${name}" ORDER BY rowid`).pluck().all()) {
+      put.run(row.get(id));
+      yield;
+    }
+  }
+  upgrade(to, at);
+  yield* versionPacks(to).packOld(from);
 }
 
 /** On the disk whole, then under the copy's name; off the main thread, as both take a while. */
@@ -48,11 +81,17 @@ async function putInPlace(temp: string, file: string) {
   await rename(temp, file);
 }
 
+const opened = (path: string, options?: Database.Options) =>
+  Effect.acquireRelease(
+    kept(() => new Database(path, options)),
+    (db) => Effect.sync(() => db.close()),
+  );
+
 const packCopy = (file: string) =>
   Effect.gen(function* () {
     const at = yield* kept(() => versionOf(file));
     if (at === "new" || at > STORE_VERSION) return;
-    if (at === STORE_VERSION && !(yield* kept(() => holdsText(file)))) return;
+    if (at === STORE_VERSION && !(yield* kept(() => worthPacking(file)))) return;
     const temp = join(dirname(file), ".packing.sqlite");
     const clear = kept(() => {
       for (const end of ["", "-journal", "-wal", "-shm"]) rmSync(`${temp}${end}`, { force: true });
@@ -60,30 +99,25 @@ const packCopy = (file: string) =>
     // One cut short left its files; its journal or log would be played into the new one.
     yield* clear;
     yield* Effect.gen(function* () {
-      yield* Effect.tryPromise({
-        try: () => copyFile(file, temp),
-        catch: (cause) => new StoreFailed({ cause }),
-      });
       yield* Effect.scoped(
         Effect.gen(function* () {
-          const db = yield* Effect.acquireRelease(
-            kept(() => new Database(temp)),
-            (open) => Effect.sync(() => open.close()),
-          );
+          const from = yield* opened(file, { readonly: true, fileMustExist: true });
+          const to = yield* opened(temp);
           // The file is no one's until its rename: a crash leaves only the hidden one.
           yield* kept(() => {
-            db.pragma("journal_mode = DELETE");
-            db.pragma("synchronous = OFF");
-            upgrade(db, at);
+            to.pragma("journal_mode = MEMORY");
+            to.pragma("synchronous = OFF");
           });
-          const packs = versionPacks(db);
-          yield* inTurns(packs.packOld(), kept);
-          yield* kept(packs.shrink);
+          yield* inTurns(packInto(from, to, at), kept);
         }),
       );
       yield* Effect.tryPromise({
         try: () => putInPlace(temp, file),
         catch: (cause) => new StoreFailed({ cause }),
+      });
+      // The log of the database it replaced, empty as nothing writes to a copy.
+      yield* kept(() => {
+        for (const end of ["-wal", "-shm"]) rmSync(`${file}${end}`, { force: true });
       });
     }).pipe(Effect.ensuring(Effect.ignore(clear)));
   });

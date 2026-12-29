@@ -160,7 +160,7 @@ export function openStore(dataDir: string) {
     remove: db.prepare("DELETE FROM files WHERE id = ?"),
     insertVersion: db.prepare(
       // A revision cut again takes its old pack with it (the cascade). Only a file's newest
-      // revision is, and a pack's key is always an older one, so no other Version needs it.
+      // revision is; one that others are packed against is refused (the packs table's own key).
       "INSERT OR REPLACE INTO versions (file, rev, at, by, note, kind, doc, saved) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
     ),
     versions: db.prepare(

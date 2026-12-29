@@ -22,11 +22,12 @@ import { copyFolder, listCopies, takeCopy } from "../src/archive/safety.js";
 import { assetId } from "../src/assets.js";
 import sample from "../src/sample.json" with { type: "json" };
 import { openStore, type Store } from "../src/store.js";
+import { STORE_VERSION } from "../src/store-open.js";
 import { makeCarry } from "../src/tools/carry.js";
 import type { Core } from "../src/tools/core.js";
 import { decodeDoc } from "../src/tools/shared.js";
 import { libraryTrash, safetyCheck } from "../src/tools/trash.js";
-import { backToText, DB, textLeft } from "./packs-fixture.js";
+import { backToText, backToVersion, contents, DB, textLeft } from "./packs-fixture.js";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -145,6 +146,93 @@ test("a packed copy holds all it held, and brings the same file back as before",
   expect(held(dir, name)).toEqual(before);
   expect(held(dir, other)).toEqual(before);
   expect(await restored(dir, name)).toEqual(unpacked);
+  // Only the copy is left: no hidden file, and no log of the database it replaced.
+  expect(readdirSync(join(dir, "safety", name)).sort()).toEqual(["assets", "copy.json", DB]);
+});
+
+test.each([1, 2, 3, 4, 5, 6])("a copy from version %i keeps every row and column", async (at) => {
+  const dir = await older(0);
+  const store = openStore(dir);
+  store.create({ id: "f2", title: "Gone", doc: design(3), by: null, touched: false, note: "Made" });
+  store.setDeleted("f2", 5);
+  store.write("f1", COUNT + 1, design(1), true, { by: null, note: "Kept", kind: "keep" });
+  const asked = { file: "f1", base: 2, baseDoc: design(2), rev: 1, at: 7, doc: design(4) };
+  const by = { kind: "outside" as const, name: "Agent" };
+  const told = { options: '[{"name":"A"}]', agent: '{"id":"a"}', story: '["Look"]' };
+  store.putProposal({ ...asked, id: "p1", by, note: "One", ...told });
+  store.putProposal({
+    ...asked,
+    id: "p0",
+    by,
+    note: "Two",
+    options: null,
+    agent: null,
+    story: null,
+  });
+  store.putReview("f1", 3, 9);
+  store.close();
+  backToText(dir);
+  backToVersion(join(dir, DB), at);
+  const raw = new Database(join(dir, DB));
+  await takeCopy(dir, "update", (target) => raw.backup(target));
+  raw.close();
+  const [path = ""] = copyDbs(dir);
+  const before = contents(path);
+  expect(before.versions).toHaveLength(COUNT + 2);
+  expect(before.versions.filter((row) => "saved" in row && row.saved === 1).length).toBe(
+    at < 5 ? 1 : 1 + COUNT / 2,
+  );
+  await run(packCopies(dir));
+  expect(textLeft(path)).toBe(0);
+  expect(contents(path)).toEqual(before);
+  const packed = new Database(path, { readonly: true });
+  expect(packed.pragma("user_version", { simple: true })).toBe(STORE_VERSION);
+  expect(packed.pragma("foreign_key_check")).toEqual([]);
+  packed.close();
+});
+
+test("packing a copy takes only the room of the packed one", async () => {
+  const dir = await older(1);
+  const [path = ""] = copyDbs(dir);
+  const [name = ""] = listCopies(dir).map((copy) => copy.name);
+  const hidden = join(dir, "safety", name, ".packing.sqlite");
+  const whole = statSync(path).size;
+  let most = 0;
+  let going = true;
+  const look = () => {
+    most = Math.max(most, statSync(hidden, { throwIfNoEntry: false })?.size ?? 0);
+    if (going) setImmediate(look);
+  };
+  look();
+  await run(packCopies(dir));
+  going = false;
+  expect(most).toBeGreaterThan(0);
+  expect(most).toBeLessThan(whole / 2);
+  expect(statSync(path).size).toBeLessThan(whole / 2);
+});
+
+test.each([
+  ["while the store was being packed", 5],
+  ["before the store gave its room back", COUNT],
+])("a copy taken %s is packed too", async (_when, steps) => {
+  const dir = await older(0);
+  const store = openStore(dir);
+  const packing = store.packOld();
+  for (let n = 0; n < steps; n++) packing.next();
+  // One newer than those still text, packed before them.
+  store.write("f1", COUNT + 1, design(3), true, { by: null, note: "", kind: "agent" });
+  await takeCopy(dir, "timer", store.backup);
+  const [path = ""] = copyDbs(dir);
+  const before = contents(path);
+  const big = statSync(path).size;
+  expect(textLeft(path)).toBe(COUNT - steps);
+  await run(packCopies(dir));
+  expect(statSync(path).size).toBeLessThan(big / 2);
+  expect(contents(path)).toEqual(before);
+  const at = statSync(path).ino;
+  await run(packCopies(dir));
+  expect(statSync(path).ino).toBe(at);
+  store.close();
 });
 
 test("a copy whose packing was cut short is whole, and is packed the next time", async () => {
@@ -208,13 +296,28 @@ test("the first check copies the text once, packs all, and the next finds nothin
   store.close();
 });
 
-test("without room for the copy that comes first, nothing is packed", async () => {
-  const dir = await older(0);
+test("without room for the copy that comes first only the packing waits, and old copies make room", async () => {
+  const dir = await older(1);
   const store = openStore(dir);
-  const backup = () => Promise.reject(new Error("database or disk is full"));
+  store.create({ id: "old", title: "Old", doc: design(1), by: null, touched: false, note: "Made" });
+  store.setDeleted("old", 1);
+  let asked = 0;
+  const leftThen: number[] = [];
+  const backup = (target: string) => {
+    leftThen.push(...copyDbs(dir).map(textLeft));
+    return asked++ === 0
+      ? Promise.reject(new Error("database or disk is full"))
+      : store.backup(target);
+  };
   const core = await coreOn(dir, { ...store, backup });
-  await expect(run(safetyCheck(core, makeCarry(core)))).rejects.toThrow();
+  await run(safetyCheck(core, makeCarry(core)));
+  // The older copy was packed before the first full one was tried.
+  expect(leftThen[0]).toBe(0);
   expect(textLeft(join(dir, DB))).toBe(COUNT);
+  expect(store.row("old")).toBeUndefined();
+  expect(store.allVersions("f1").map((version) => version.doc)).toEqual(expected);
+  await run(safetyCheck(core, makeCarry(core)));
+  expect(textLeft(join(dir, DB))).toBe(0);
   expect(store.allVersions("f1").map((version) => version.doc)).toEqual(expected);
   store.close();
 });

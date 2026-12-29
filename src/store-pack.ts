@@ -6,7 +6,7 @@ import { constants, zstdCompressSync, zstdDecompressSync } from "node:zlib";
 import type Database from "better-sqlite3";
 
 /** What a packed row's `doc` holds; no design is this. */
-const PACKED = "null";
+export const PACKED = "null";
 /** A pack over one part in this many of its key starts a new key: the design has moved away. */
 const KEY_SHARE = 10;
 const params = {
@@ -48,6 +48,24 @@ export function versionReader(db: Database.Database, file: string) {
   return { at, keyAt };
 }
 
+/** The Versions `db` keeps as text, whatever its version. */
+function textVersions(db: Database.Database) {
+  // The size is in the row's head: no design is read.
+  const kept = db.prepare(
+    `SELECT file, rev FROM versions WHERE octet_length(doc) > ${PACKED.length} ORDER BY file, rev`,
+  );
+  const text = db.prepare("SELECT doc FROM versions WHERE file = ? AND rev = ?").pluck();
+  return {
+    any: () => kept.get() !== undefined,
+    all: () => kept.all() as { file: string; rev: number }[],
+    /** None once it is packed or its file is gone. */
+    textOf(file: string, rev: number) {
+      const doc = text.get(file, rev) as string | undefined;
+      return doc === PACKED ? undefined : doc;
+    },
+  };
+}
+
 export function versionPacks(db: Database.Database) {
   const keyBefore = db.prepare(
     "SELECT k.rev, length(k.bytes) AS size FROM packs p JOIN packs k ON k.file = p.file AND k.rev = ifnull(p.key, p.rev) WHERE p.file = ? AND p.rev < ? ORDER BY p.rev DESC LIMIT 1",
@@ -59,13 +77,8 @@ export function versionPacks(db: Database.Database) {
     return reading.read;
   };
   const put = db.prepare("INSERT INTO packs (file, rev, key, bytes) VALUES (?, ?, ?, ?)");
-  const text = db.prepare("SELECT doc FROM versions WHERE file = ? AND rev = ?").pluck();
-  // The size is in the row's head: no design is read.
-  const old = db.prepare(
-    `SELECT file, rev FROM versions WHERE octet_length(doc) > ${PACKED.length} ORDER BY file, rev`,
-  );
   const drop = db.prepare("DELETE FROM packs WHERE file = ? AND rev = ?");
-  const empty = db.prepare(`UPDATE versions SET doc = '${PACKED}' WHERE file = ? AND rev = ?`);
+  const hold = db.prepare("UPDATE versions SET doc = ? WHERE file = ? AND rev = ?");
   /** A damaged key takes no more Versions, so its file can still be edited: the next is a key. */
   const keyOrNone = (file: string, rev: number) => {
     try {
@@ -88,9 +101,12 @@ export function versionPacks(db: Database.Database) {
   const packRow = db.transaction((file: string, rev: number, doc: string) => {
     const { key, bytes } = packed(file, rev, doc);
     put.run(file, rev, key, bytes);
-    if (readerOf(file).at(rev, PACKED) === doc) empty.run(file, rev);
-    else drop.run(file, rev);
+    const same = readerOf(file).at(rev, PACKED) === doc;
+    if (!same) drop.run(file, rev);
+    hold.run(same ? PACKED : doc, file, rev);
   });
+  const pages = (name: string) => Number(db.pragma(name, { simple: true }));
+  const mostlyEmpty = () => pages("freelist_count") * 2 >= pages("page_count");
   return {
     /** What `doc` holds of a Version whose pack `add` then keeps. */
     held: PACKED,
@@ -99,20 +115,22 @@ export function versionPacks(db: Database.Database) {
       put.run(file, rev, key, bytes);
     },
     /** Whether any Version is still kept as text. */
-    anyOld: () => old.get() !== undefined,
-    /** Packs every Version still kept as text, one a step, each read back before its text goes
-     * (one that doesn't stays text). */
-    *packOld() {
-      for (const { file, rev } of old.all() as { file: string; rev: number }[]) {
-        const doc = text.get(file, rev) as string | undefined;
-        if (doc !== undefined && doc !== PACKED) packRow(file, rev, doc);
+    anyOld: textVersions(db).any,
+    /** Packs every Version `from` keeps as text (this store, or the one its rows came from), one
+     * a step, each read back and compared before it counts (one that differs is kept as text). */
+    *packOld(from: Database.Database = db) {
+      const old = textVersions(from);
+      for (const { file, rev } of old.all()) {
+        const doc = old.textOf(file, rev);
+        if (doc !== undefined) packRow(file, rev, doc);
         yield;
       }
     },
+    /** Whether packing left most of the database's room unused. */
+    mostlyEmpty,
     /** Gives the disk back what packing freed. */
     shrink() {
-      const pages = (name: string) => Number(db.pragma(name, { simple: true }));
-      if (pages("freelist_count") * 2 < pages("page_count")) return;
+      if (!mostlyEmpty()) return;
       db.exec("VACUUM");
       db.pragma("wal_checkpoint(TRUNCATE)");
     },

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // The editor's draft against changes from elsewhere: a field's late commit, a clash
 // with another window, and Undo after a clean rebase.
-import { testWindowPort } from "@matter/testing";
+import { testFailure, testWindowPort } from "@matter/testing";
 import { act, Suspense, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, test } from "vitest";
@@ -268,4 +268,266 @@ test("Open the latest saves again after an update cut a draft's save off", async
   await settle();
   expect(textOf(lastSave(run, design("Matter", "Desk")).doc, "pair")).toBe("Tomas");
   expect(editor.now().save.kind).toBe("saved");
+});
+
+type Answer = {
+  readonly outcome: string;
+  readonly ok?: boolean;
+  readonly value?: { readonly rev: number };
+  readonly problem?: { readonly code: string; readonly message: string };
+};
+type Clash = { readonly doc: DesignFile; readonly rev: number; readonly names: readonly string[] };
+type OldHooks = {
+  readonly onSaved: (doc: DesignFile, rev: number, stillDirty: boolean) => void;
+  readonly onChanged: () => void;
+  readonly onState: (state: { readonly kind: string; readonly message?: string }) => void;
+  readonly onSettledEmpty: (key: string) => void;
+};
+const refused: Answer = {
+  outcome: "notRun",
+  problem: { code: "INVALID_INPUT", message: "input must have required property 'patch'" },
+};
+const kept = () =>
+  (globalThis as unknown as Record<symbol, Map<string, unknown>>)[
+    Symbol.for("matter.screens.retainedQueues")
+  ];
+
+/** The queue Screens 0.4.4 leaves on the page: it sends the whole design as `doc`. */
+class OldQueue {
+  baseDoc: DesignFile;
+  baseRev = 4;
+  latest: DesignFile;
+  dirty = false;
+  sending = false;
+  clash: Clash | undefined;
+  lastError: string | undefined;
+  detached = true;
+  hooks: OldHooks;
+  readonly sends: { readonly base: number; readonly doc: DesignFile }[] = [];
+  answer: (answer: Answer) => Promise<void> = async () => {};
+  private timer: ReturnType<typeof setTimeout> | undefined;
+
+  constructor(
+    readonly file: string,
+    base: DesignFile,
+    latest: DesignFile,
+    private readonly answers?: Answer,
+  ) {
+    this.baseDoc = base;
+    this.latest = latest;
+    this.hooks = {
+      onSaved() {},
+      onChanged() {},
+      onState() {},
+      onSettledEmpty: (key) => void kept()?.delete(key),
+    };
+    kept()?.set(this.key, this);
+  }
+  get key() {
+    return `\0${this.file}`;
+  }
+  reattach(hooks: OldHooks) {
+    this.hooks = hooks;
+    this.detached = false;
+    if (this.clash) return { kind: "clash", names: this.clash.names };
+    if (this.lastError) return { kind: "failed", message: this.lastError };
+    return { kind: this.sending || this.dirty ? "saving" : "saved" };
+  }
+  schedule(doc: DesignFile) {
+    if (this.detached) return;
+    this.latest = doc;
+    this.dirty = true;
+    this.lastError = undefined;
+    clearTimeout(this.timer);
+    if (!this.clash) this.timer = setTimeout(() => void this.flush(), 250);
+  }
+  pauseForClash(doc: DesignFile, rev: number, names: readonly string[]) {
+    this.clash = { doc, rev, names };
+    clearTimeout(this.timer);
+  }
+  adopt(doc: DesignFile, rev: number, clearDirty: boolean) {
+    this.baseDoc = doc;
+    this.baseRev = rev;
+    this.clash = undefined;
+    this.lastError = undefined;
+    if (!clearDirty) return;
+    this.latest = doc;
+    this.dirty = false;
+  }
+  async flush() {
+    if (this.clash || this.sending || !this.dirty) return;
+    this.dirty = false;
+    this.sending = true;
+    const doc = this.latest;
+    this.sends.push({ base: this.baseRev, doc });
+    const answer = await (this.answers ??
+      new Promise<Answer>((done) => {
+        this.answer = async (late) => act(async () => done(late));
+      }));
+    this.sending = false;
+    if (answer.ok && answer.value) {
+      this.baseDoc = doc;
+      this.baseRev = answer.value.rev;
+      if (!this.detached) this.hooks.onSaved(doc, answer.value.rev, this.dirty);
+      if (this.dirty && !this.clash) void this.flush();
+      else if (this.detached) this.hooks.onSettledEmpty(this.key);
+      return;
+    }
+    if (answer.problem?.code === "SCREENS_FILE_CHANGED") {
+      this.dirty = true;
+      if (!this.detached) this.hooks.onChanged();
+      return;
+    }
+    this.lastError = answer.problem?.message;
+    if (!this.detached) this.hooks.onState({ kind: "failed", message: this.lastError });
+  }
+  detach(flushPending: boolean) {
+    this.detached = true;
+    clearTimeout(this.timer);
+    if (flushPending) {
+      void this.flush();
+      return this.dirty || this.sending || Boolean(this.clash ?? this.lastError);
+    }
+    this.dirty = false;
+    this.clash = undefined;
+    this.lastError = undefined;
+    return false;
+  }
+}
+
+/** A server holding one file: it stores a save made on its revision and tells the window. */
+function serving(id: string, first: DesignFile) {
+  const run = testWindowPort();
+  const now = { rev: 4, doc: first };
+  const tell = () => run.set(Library.file, { ...fileAt(now.rev, now.doc), id }, { file: id });
+  const store = (doc: DesignFile) => {
+    now.rev += 1;
+    now.doc = doc;
+    tell();
+    return { rev: now.rev };
+  };
+  run.set(Library.file, fileAt(4, design("Matter", "Desk")), { file: "f1" });
+  tell();
+  run.on(Library.save, ({ base, patch }) => {
+    if (base !== now.rev) throw testFailure({ code: "SCREENS_FILE_CHANGED", message: "Changed." });
+    return store(withPatch(now.doc, patch));
+  });
+  const stored = () => [textOf(now.doc, "pair"), textOf(now.doc, "other"), now.rev];
+  return { run, store: (doc: DesignFile) => act(async () => void store(doc)), stored };
+}
+
+const typedDesk = (text: string) =>
+  [{ op: "set" as const, screen: "other", layers: ["t"], fields: { text } }] as const;
+
+test("an edit an older version couldn't save is saved with the next one, and so are those after", async () => {
+  const { run, stored } = serving("cut", design("Matter", "Desk"));
+  const old = new OldQueue("cut", design("Matter", "Desk"), design("Mira", "Desk"), refused);
+  old.lastError = "Screens stopped before answering.";
+  const editor = await mount(run);
+  await editor.show("cut");
+  expect(textOf(editor.now().doc, "pair")).toBe("Mira");
+  expect(editor.now().save).toEqual({
+    kind: "failed",
+    message: "Screens stopped before answering.",
+  });
+
+  await act(async () => void editor.now().apply(typedDesk("Mira's desk"), "Text"));
+  await settle();
+  expect(editor.now().save).toEqual({ kind: "saved" });
+  expect(stored()).toEqual(["Mira", "Mira's desk", 5]);
+
+  await act(async () => void editor.now().apply(typed("Mira K"), "Text"));
+  await settle();
+  expect(stored()).toEqual(["Mira K", "Mira's desk", 6]);
+  expect(old.sends).toEqual([]);
+});
+
+test("Keep mine in a clash an older version left saves mine, and the edits after it", async () => {
+  const { run, store, stored } = serving("clash", design("Matter", "Desk"));
+  await store(design("Tomas", "Desk"));
+  const old = new OldQueue("clash", design("Matter", "Desk"), design("Mira", "Desk"), refused);
+  old.dirty = true;
+  old.clash = { doc: design("Tomas", "Desk"), rev: 5, names: ["Pair · Text"] };
+  const editor = await mount(run);
+  await editor.show("clash");
+  expect(editor.now().save).toEqual({ kind: "clash", names: ["Pair · Text"] });
+
+  await act(async () => editor.now().resolve("mine"));
+  await settle();
+  expect(editor.now().save).toEqual({ kind: "saved" });
+  expect(stored()).toEqual(["Mira", "Desk", 6]);
+
+  await act(async () => void editor.now().apply(typedDesk("Mira's desk"), "Text"));
+  await settle();
+  expect(stored()).toEqual(["Mira", "Mira's desk", 7]);
+  expect(old.sends).toEqual([]);
+});
+
+/** An older version's queue whose save of "Mira" has no answer yet, opened by this version. */
+async function openedMidSave(id: string) {
+  const server = serving(id, design("Matter", "Desk"));
+  const old = new OldQueue(id, design("Matter", "Desk"), design("Mira", "Desk"));
+  old.dirty = true;
+  void old.flush();
+  const editor = await mount(server.run);
+  await editor.show(id);
+  return { ...server, old, editor };
+}
+
+test("a save an older version still had under way that never landed is saved again", async () => {
+  const { old, editor, stored } = await openedMidSave("lost");
+  await settle();
+  expect(stored()).toEqual(["Mira", "Desk", 5]);
+  expect(editor.now().save).toEqual({ kind: "saved" });
+
+  // Its late answer says nothing about this version's save.
+  await old.answer(refused);
+  expect(editor.now().save).toEqual({ kind: "saved" });
+  await act(async () => void editor.now().apply(typed("Mira K"), "Text"));
+  await settle();
+  expect(stored()).toEqual(["Mira K", "Desk", 6]);
+  expect(old.sends).toHaveLength(1);
+});
+
+test("a save an older version still had under way that landed is not saved twice", async () => {
+  const { old, editor, run, store, stored } = await openedMidSave("landed");
+  await store(design("Mira", "Desk"));
+  await old.answer({ outcome: "answered", ok: true, value: { rev: 5 } });
+  await settle();
+  expect(editor.now().save).toEqual({ kind: "saved" });
+  expect(editor.now().canUndo).toBeUndefined();
+  expect(run.callsOf(Library.save)).toEqual([]);
+  expect(stored()).toEqual(["Mira", "Desk", 5]);
+});
+
+test("typing on after a save that landed late is no clash with it", async () => {
+  const { old, editor, store, stored } = await openedMidSave("typed-on");
+  await act(async () => void editor.now().apply(typed("Mira K"), "Text"));
+  await store(design("Mira", "Desk"));
+  await old.answer({ outcome: "answered", ok: true, value: { rev: 5 } });
+  await settle();
+  expect(editor.now().save).toEqual({ kind: "saved" });
+  expect(stored()).toEqual(["Mira K", "Desk", 6]);
+
+  await act(async () => editor.now().undo());
+  await settle();
+  expect(stored()).toEqual(["Mira", "Desk", 7]);
+  expect(editor.now().canUndo).toBeUndefined();
+});
+
+test("leaving a file mid-save and coming back keeps what was typed since", async () => {
+  const { run, stored } = serving("away", design("Matter", "Desk"));
+  const editor = await mount(run);
+  await editor.show("away");
+  const release = run.hold(Library.save);
+  await act(async () => void editor.now().apply(typed("Mira"), "Text"));
+  await settle();
+  await act(async () => void editor.now().apply(typed("Mira K"), "Text"));
+  await editor.show("f1");
+  await editor.show("away");
+  await act(async () => release());
+  await settle();
+  await settle();
+  expect(editor.now().save).toEqual({ kind: "saved" });
+  expect(stored()).toEqual(["Mira K", "Desk", 6]);
 });

@@ -243,3 +243,29 @@ test("opening another file during a clash leaves no question behind", async () =
   await editor.show("f2");
   expect(editor.now().save.kind).toBe("saved");
 });
+
+test("Open the latest saves again after an update cut a draft's save off", async () => {
+  const opened = async () => {
+    const run = start();
+    run.set(Library.file, { ...fileAt(4, design("Matter", "Desk")), id: "f3" }, { file: "f3" });
+    const editor = await mount(run);
+    await editor.show("f3");
+    return { run, editor };
+  };
+  // The version before the update: its save is refused, so the draft waits on the page.
+  const before = await opened();
+  before.run.fail(Library.save, { code: "INVALID_INPUT", message: "Not sent." });
+  await act(async () => void before.editor.now().apply(typed("Mira"), "Text"));
+  await settle();
+  await cleanup?.();
+
+  const { run, editor } = await opened();
+  expect(textOf(editor.now().doc, "pair")).toBe("Mira");
+  expect(editor.now().save).toEqual({ kind: "failed", message: "Not sent." });
+
+  await act(async () => editor.now().reload());
+  await act(async () => void editor.now().apply(typed("Tomas"), "Text"));
+  await settle();
+  expect(textOf(lastSave(run, design("Matter", "Desk")).doc, "pair")).toBe("Tomas");
+  expect(editor.now().save.kind).toBe("saved");
+});

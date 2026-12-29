@@ -520,13 +520,9 @@ export function useDesign(file: string | undefined, computer?: string): Design {
   const reload = useCallback(() => {
     if (!open || !file || !key) return;
     const doc = readParts(open.doc);
-    const active = queue.current;
-    if (active && active.key === key) {
-      active.adopt(doc, open.rev, true);
-    } else {
-      active?.detach(false);
-      queue.current = makeQueue(key, file, doc, open.rev);
-    }
+    // A new queue: one kept from before an update saves as that version did.
+    queue.current?.detach(false);
+    queue.current = makeQueue(key, file, doc, open.rev);
     retainedQueues().delete(key);
     setDraft({ key, file, doc, rev: open.rev });
     setSave({ kind: "saved" });

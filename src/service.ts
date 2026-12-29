@@ -446,7 +446,7 @@ export const Library = defineService("library", {
       /** The library Version it would pin. */
       rev,
       note: optional(Schema.String),
-      /** Both sides as JSON text, as OpenFile.doc. */
+      /** Both sides whole, as JSON text. */
       currentDoc: Schema.String,
       updatedDoc: Schema.String,
       /** Screens the update changes, by ID. */

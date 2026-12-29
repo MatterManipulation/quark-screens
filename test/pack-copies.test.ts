@@ -133,11 +133,11 @@ test("a packed copy holds all it held, and brings the same file back as before",
   const dir = await older(2);
   const [name = "", other = ""] = listCopies(dir).map((copy) => copy.name);
   const before = held(dir, name);
-  expect(before.versions.map((version) => version.doc)).toEqual(expected);
+  expect(before.versions.map((version) => version.doc.toString())).toEqual(expected);
   expect(before.notes).toHaveLength(2);
   expect(before.asset?.bytes).toEqual(picture);
   const unpacked = await restored(dir, name);
-  expect(unpacked.versions.map((version) => version.doc)).toEqual(expected);
+  expect(unpacked.versions.map((version) => version.doc.toString())).toEqual(expected);
   expect(unpacked.notes).toEqual([note(1), note(2)]);
 
   await run(packCopies(dir));
@@ -288,7 +288,7 @@ test("the first check copies the text once, packs all, and the next finds nothin
   expect(copies).toHaveLength(1);
   expect(textLeft(copyDbs(dir)[0] as string)).toBe(0);
   expect(textLeft(join(dir, DB))).toBe(0);
-  expect(store.allVersions("f1").map((version) => version.doc)).toEqual(expected);
+  expect(store.allVersions("f1").map((version) => version.doc.toString())).toEqual(expected);
   const at = copyDbs(dir).map((path) => statSync(path).ino);
   await run(safetyCheck(core, carry));
   expect(listCopies(dir)).toEqual(copies);
@@ -315,10 +315,10 @@ test("without room for the copy that comes first only the packing waits, and old
   expect(leftThen[0]).toBe(0);
   expect(textLeft(join(dir, DB))).toBe(COUNT);
   expect(store.row("old")).toBeUndefined();
-  expect(store.allVersions("f1").map((version) => version.doc)).toEqual(expected);
+  expect(store.allVersions("f1").map((version) => version.doc.toString())).toEqual(expected);
   await run(safetyCheck(core, makeCarry(core)));
   expect(textLeft(join(dir, DB))).toBe(0);
-  expect(store.allVersions("f1").map((version) => version.doc)).toEqual(expected);
+  expect(store.allVersions("f1").map((version) => version.doc.toString())).toEqual(expected);
   store.close();
 });
 
@@ -336,7 +336,7 @@ test("without room to pack or to shrink, the store reads on and the check does t
   for (const short of [{ packOld }, { shrink: full }]) {
     const core = await coreOn(dir, { ...store, ...short } as Store);
     await run(safetyCheck(core, makeCarry(core)));
-    expect(store.allVersions("f1").map((version) => version.doc)).toEqual(expected);
+    expect(store.allVersions("f1").map((version) => version.doc.toString())).toEqual(expected);
     // The deleted file past its days went, after a copy; the copies were packed.
     expect(store.row("old")).toBeUndefined();
     for (const path of copyDbs(dir)) expect(textLeft(path)).toBe(0);

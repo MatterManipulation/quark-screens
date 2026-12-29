@@ -41,7 +41,7 @@ const filled = (dir: string, count: number) => {
   return store;
 };
 const docs = (store: ReturnType<typeof openStore>, id = "f1") =>
-  store.allVersions(id).map((version) => version.doc);
+  store.allVersions(id).map((version) => version.doc.toString());
 
 describe("a Version kept packed", () => {
   test("reads back as written, one by one and all together, across keys", () => {
@@ -110,7 +110,12 @@ describe("a key other Versions are packed against", () => {
       mixed: Array.from({ length: 20 }, (_, i) => ((i * 7) % 20) + 1),
     };
     for (const [id, order] of Object.entries(orders)) {
-      const versions = order.map((rev) => ({ ...made, rev, at: rev, doc: design(rev) }));
+      const versions = order.map((rev) => ({
+        ...made,
+        rev,
+        at: rev,
+        doc: Buffer.from(design(rev)),
+      }));
       const row = {
         id,
         title: id,

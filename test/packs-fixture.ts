@@ -11,7 +11,7 @@ export const DB = "screens-v2.sqlite";
 export function backToText(dir: string) {
   const store = openStore(dir);
   const texts = [...store.files(), ...store.trash()].flatMap(({ id }) =>
-    store.allVersions(id).map(({ rev, doc }) => ({ id, rev, doc })),
+    store.allVersions(id).map(({ rev, doc }) => ({ id, rev, doc: doc.toString() })),
   );
   store.close();
   const raw = new Database(join(dir, DB));

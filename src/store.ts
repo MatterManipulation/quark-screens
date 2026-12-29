@@ -98,7 +98,8 @@ export type ImportedFile = {
     readonly note: string;
     readonly kind: VersionRow["kind"];
     readonly saved?: boolean;
-    readonly doc: string;
+    /** JSON in bytes (BundleVersion). */
+    readonly doc: Buffer;
   }[];
   readonly notes: readonly { readonly n: number }[];
   readonly assets: readonly ImportedAsset[];
@@ -139,7 +140,7 @@ export function openStore(dataDir: string) {
       "INSERT INTO files (id, title, created, updated, archived, rev, touched, doc) VALUES (?, ?, ?, ?, 0, ?, ?, ?)",
     ),
     allVersions: db.prepare(
-      "SELECT rev, at, by, note, kind, saved, doc FROM versions WHERE file = ? ORDER BY rev",
+      "SELECT rev, at, by, note, kind, saved, CAST(doc AS BLOB) AS doc FROM versions WHERE file = ? ORDER BY rev",
     ),
     fingerprint: db.prepare(
       `SELECT (SELECT group_concat(id || ':' || rev || ':' || updated || ':' || ifnull(deleted, '-') || ':' || archived || ':' || title, ',') FROM (SELECT * FROM files ORDER BY id))
@@ -211,7 +212,10 @@ export function openStore(dataDir: string) {
     }
     return true;
   };
-  const insertVersion = (id: string, v: { rev: number; at: number; doc: string } & VersionMeta) => {
+  const insertVersion = (
+    id: string,
+    v: { rev: number; at: number; doc: string | Buffer } & VersionMeta,
+  ) => {
     q.insertVersion.run(
       id,
       v.rev,
@@ -290,10 +294,10 @@ export function openStore(dataDir: string) {
         throw error;
       }
     },
-    /** Every saved Version of a file with its design as stored, oldest first. */
-    allVersions(id: string): (VersionRow & { readonly doc: string })[] {
-      const read = versionReader(db, id).at;
-      return (q.allVersions.all(id) as (Omit<RawVersion, "file"> & { doc: string })[]).map(
+    /** Every saved Version of a file with its design as stored, in bytes, oldest first. */
+    allVersions(id: string): (VersionRow & { readonly doc: Buffer })[] {
+      const read = versionReader(db, id).bytesAt;
+      return (q.allVersions.all(id) as (Omit<RawVersion, "file"> & { doc: Buffer })[]).map(
         (row) => ({ ...versionOf({ ...row, file: id }), doc: read(row.rev, row.doc) }),
       );
     },

@@ -7,6 +7,7 @@ import type Database from "better-sqlite3";
 
 /** What a packed row's `doc` holds; no design is this. */
 export const PACKED = "null";
+const PACKED_BYTES = Buffer.from(PACKED);
 /** A pack over one part in this many of its key starts a new key: the design has moved away. */
 const KEY_SHARE = 10;
 const params = {
@@ -39,13 +40,15 @@ export function versionReader(db: Database.Database, file: string) {
     if (last?.rev !== rev) last = { rev, bytes: unpacked(rev, packAt(rev).bytes) };
     return last.bytes;
   };
-  /** A Version's design from what its row's `doc` holds; a damaged one throws, never a wrong one. */
-  const at = (rev: number, doc: string): string => {
-    if (doc !== PACKED) return doc;
+  const unpackedAt = (rev: number) => {
     const { key, bytes } = packAt(rev);
-    return (key === null ? keyAt(rev) : unpacked(rev, bytes, keyAt(key))).toString();
+    return key === null ? keyAt(rev) : unpacked(rev, bytes, keyAt(key));
   };
-  return { at, keyAt };
+  /** A Version's design from what its row's `doc` holds; a damaged one throws, never a wrong one. */
+  const at = (rev: number, doc: string) => (doc === PACKED ? unpackedAt(rev).toString() : doc);
+  /** As `at`, in bytes, from a `doc` read as bytes. */
+  const bytesAt = (rev: number, doc: Buffer) => (doc.equals(PACKED_BYTES) ? unpackedAt(rev) : doc);
+  return { at, bytesAt, keyAt };
 }
 
 /** The Versions `db` keeps as text, whatever its version. */
@@ -87,8 +90,8 @@ export function versionPacks(db: Database.Database) {
       return;
     }
   };
-  const packed = (file: string, rev: number, doc: string): Pack => {
-    const bytes = Buffer.from(doc);
+  const packed = (file: string, rev: number, doc: string | Buffer): Pack => {
+    const bytes = typeof doc === "string" ? Buffer.from(doc) : doc;
     const key = keyBefore.get(file, rev) as { rev: number; size: number } | undefined;
     const dictionary = key && keyOrNone(file, key.rev);
     if (key && dictionary) {
@@ -110,7 +113,7 @@ export function versionPacks(db: Database.Database) {
   return {
     /** What `doc` holds of a Version whose pack `add` then keeps. */
     held: PACKED,
-    add(file: string, rev: number, doc: string) {
+    add(file: string, rev: number, doc: string | Buffer) {
       const { key, bytes } = packed(file, rev, doc);
       put.run(file, rev, key, bytes);
     },

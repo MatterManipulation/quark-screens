@@ -157,7 +157,12 @@ class SaveQueue {
     const doc = this.latest;
     const base = this.baseRev;
     this.sent = [...(this.sent ?? []), doc];
-    const answer = await this.call({ file: this.file, base, patch: patchOf(this.baseDoc, doc) });
+    const input = { file: this.file, base, patch: patchOf(this.baseDoc, doc) };
+    let answer = await this.call(input);
+    // It may have been lost with the connection: it goes once more, waiting until that is back.
+    // Stored after all, or someone else's save since, and the server refuses it by its base.
+    // A queue given up meanwhile (`detach`) has forgotten what it sent, and sends no more.
+    if (answer.outcome === "unknown" && this.sent) answer = await this.call(input);
     this.sending = false;
     if (answer.outcome === "answered" && answer.ok) {
       this.baseDoc = doc;
@@ -191,6 +196,7 @@ class SaveQueue {
     }
     if (!flushPending) {
       this.dirty = false;
+      this.sent = undefined;
       this.clash = undefined;
       this.lastError = undefined;
       return false;

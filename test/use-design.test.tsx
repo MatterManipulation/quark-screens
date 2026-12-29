@@ -6,6 +6,7 @@ import { act, Suspense, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, test } from "vitest";
 import { screenById } from "../src/model/edit.js";
+import { partsOf, withPatch } from "../src/model/parts.js";
 import type { DesignFile } from "../src/model/types.js";
 import { Library, type OpenFile } from "../src/service.js";
 import { type Design, useDesign } from "../ui/editor/useDesign.js";
@@ -42,13 +43,19 @@ const fileAt = (rev: number, doc: DesignFile): OpenFile => ({
   id: "f1",
   title: "Studio desk",
   rev,
-  doc: JSON.stringify(doc),
+  doc: partsOf(doc),
   touched: true,
   proposals: [],
 });
 
-const textOf = (doc: unknown, id: string) =>
-  screenById(doc as DesignFile, id)?.root.children?.[0]?.text;
+const textOf = (doc: DesignFile | undefined, id: string) =>
+  doc && screenById(doc, id)?.root.children?.[0]?.text;
+
+/** The last save: its base, and the design it makes of `over`, the file at that base. */
+const lastSave = (run: ReturnType<typeof testWindowPort>, over: DesignFile) => {
+  const saved = run.callsOf(Library.save).at(-1);
+  return { base: saved?.base, doc: saved && withPatch(over, saved.patch) };
+};
 
 const typed = (text: string) =>
   [{ op: "set" as const, screen: "pair", layers: ["t"], fields: { text } }] as const;
@@ -111,10 +118,10 @@ test("a field opened before a change elsewhere commits over the newer file", asy
   await act(async () => void applyAtFocus(typed("Mira"), "Text"));
   await settle();
 
-  const saved = run.callsOf(Library.save).at(-1);
-  expect(saved?.base).toBe(5);
-  expect(textOf(saved?.doc, "pair")).toBe("Mira");
-  expect(textOf(saved?.doc, "other")).toBe("Kept from Tomas");
+  const saved = lastSave(run, design("Matter", "Kept from Tomas"));
+  expect(saved.base).toBe(5);
+  expect(textOf(saved.doc, "pair")).toBe("Mira");
+  expect(textOf(saved.doc, "other")).toBe("Kept from Tomas");
 });
 
 test("a clash with another window stops saving and asks which to keep", async () => {
@@ -130,9 +137,9 @@ test("a clash with another window stops saving and asks which to keep", async ()
 
   await act(async () => editor.now().resolve("mine"));
   await settle();
-  const saved = run.callsOf(Library.save).at(-1);
-  expect(saved?.base).toBe(5);
-  expect(textOf(saved?.doc, "pair")).toBe("Mira");
+  const saved = lastSave(run, design("Tomas", "Desk"));
+  expect(saved.base).toBe(5);
+  expect(textOf(saved.doc, "pair")).toBe("Mira");
   expect(editor.now().save.kind).toBe("saved");
 });
 
@@ -156,10 +163,10 @@ test("taking theirs keeps the person's other changes", async () => {
   await act(async () => editor.now().resolve("theirs"));
   await settle();
   expect(textOf(editor.now().doc, "pair")).toBe("Tomas");
-  const saved = run.callsOf(Library.save).at(-1);
-  expect(saved?.base).toBe(5);
-  expect(textOf(saved?.doc, "pair")).toBe("Tomas");
-  expect(textOf(saved?.doc, "other")).toBe("Mira's desk");
+  const saved = lastSave(run, design("Tomas", "Desk"));
+  expect(saved.base).toBe(5);
+  expect(textOf(saved.doc, "pair")).toBe("Tomas");
+  expect(textOf(saved.doc, "other")).toBe("Mira's desk");
 });
 
 test("taking theirs alone saves nothing", async () => {
@@ -182,15 +189,46 @@ test("Undo after a clean rebase keeps the other window's change", async () => {
   await act(async () => void editor.now().apply(typed("Mira"), "Text"));
   await arrive(run, fileAt(5, design("Matter", "Tomas's desk")));
   await settle();
-  const rebased = run.callsOf(Library.save).at(-1);
-  expect(textOf(rebased?.doc, "pair")).toBe("Mira");
-  expect(textOf(rebased?.doc, "other")).toBe("Tomas's desk");
+  const rebased = lastSave(run, design("Matter", "Tomas's desk"));
+  expect(textOf(rebased.doc, "pair")).toBe("Mira");
+  expect(textOf(rebased.doc, "other")).toBe("Tomas's desk");
 
   await act(async () => editor.now().undo());
   expect(textOf(editor.now().doc, "pair")).toBe("Matter");
   expect(textOf(editor.now().doc, "other")).toBe("Tomas's desk");
   await settle();
-  expect(textOf(run.callsOf(Library.save).at(-1)?.doc, "other")).toBe("Tomas's desk");
+  const undone = lastSave(run, design("Mira", "Tomas's desk"));
+  expect(textOf(undone.doc, "pair")).toBe("Matter");
+  expect(textOf(undone.doc, "other")).toBe("Tomas's desk");
+});
+
+test("an edit saves the screen it changed alone, however many the file has", async () => {
+  const run = testWindowPort();
+  const [page] = design("Matter", "Desk").pages;
+  const more = Array.from({ length: 398 }, (_, n) => screen(`s${n}`, `S${n}`, n * 440, "More"));
+  const large: DesignFile = {
+    ...design("Matter", "Desk"),
+    pages: [{ id: "p1", name: "Flows", screens: [...(page?.screens ?? []), ...more] }],
+  };
+  run.set(Library.file, fileAt(4, large), { file: "f1" });
+  run.on(Library.save, () => ({ rev: 5 }));
+  const editor = await mount(run);
+  await act(async () => void editor.now().apply(typed("Mira"), "Text"));
+  await settle();
+  const saved = run.callsOf(Library.save).at(-1);
+  expect(Object.keys(saved?.patch ?? {})).toEqual(["screen:pair"]);
+  expect(textOf(lastSave(run, large).doc, "pair")).toBe("Mira");
+});
+
+test("a change from elsewhere leaves the screens it didn't touch as they were read", async () => {
+  const run = start();
+  const editor = await mount(run);
+  const read = editor.now().doc;
+  await arrive(run, fileAt(5, design("Tomas", "Desk")));
+  const now = editor.now().doc;
+  if (!read || !now) throw new Error("no design");
+  expect(textOf(now, "pair")).toBe("Tomas");
+  expect(screenById(now, "other")).toBe(screenById(read, "other"));
 });
 
 test("opening another file during a clash leaves no question behind", async () => {

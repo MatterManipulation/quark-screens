@@ -11,6 +11,7 @@ import { act, type ReactElement, Suspense } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import { applyOps, type Op } from "../src/model/edit.js";
+import { partsOf } from "../src/model/parts.js";
 import { blankFile } from "../src/model/starters.js";
 import type { Component, DesignFile, Screen } from "../src/model/types.js";
 import { opsAt } from "../src/model/widths.js";
@@ -188,7 +189,7 @@ function docWithKitAndBreakpoint(): DesignFile {
 }
 
 function openFile(id: string, title: string, rev: number, doc: DesignFile): OpenFile {
-  return { id, title, rev, doc: JSON.stringify(doc), touched: false, proposals: [] };
+  return { id, title, rev, doc: partsOf(doc), touched: false, proposals: [] };
 }
 
 describe("P1: Board shortcuts & breakpoint guard on Components Sheet", () => {
@@ -418,7 +419,6 @@ describe("P1: File-switch and stale-revision races on Library Preview, Pull, and
       toRev: 5,
       currentDoc: doc,
       updatedDoc: doc,
-      updatedDocText: JSON.stringify(doc),
       screens: ["home"],
       broken: [],
       canKeepRemoved: false,

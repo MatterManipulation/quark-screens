@@ -6,6 +6,7 @@ import { runQuark } from "@matter/testing";
 import * as Effect from "effect/Effect";
 import { describe, expect, test } from "vitest";
 import { screenById } from "../src/model/edit.js";
+import { partsOf } from "../src/model/parts.js";
 import { findNode } from "../src/model/states.js";
 import type { DesignFile } from "../src/model/types.js";
 import { Design, Library } from "../src/service.js";
@@ -80,7 +81,7 @@ describe("partial Keep through the quark", () => {
             yield* quark.call(Library.save, {
               file: made.file,
               base: opened.rev,
-              doc: desk(JSON.parse(opened.doc) as DesignFile) as never,
+              patch: partsOf(desk(JSON.parse(opened.doc) as DesignFile)),
             });
 
             // The agent's staged fix (promising to leave home untouched): a Retry in a new token, a darker accent, and a paper tint.
@@ -136,7 +137,7 @@ describe("partial Keep through the quark", () => {
             yield* quark.call(Library.save, {
               file: made.file,
               base: before.rev,
-              doc: edited as never,
+              patch: partsOf(edited),
             });
 
             const waiting = yield* quark.call(Library.open, { file: made.file });

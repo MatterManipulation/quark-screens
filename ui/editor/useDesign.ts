@@ -3,10 +3,12 @@
 import { type LastingCall, useCall, useLastingCall, useRead } from "@matter/sdk/window";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { applyOps, type Op } from "../../src/model/edit.js";
+import { type Parts, patchOf, readParts } from "../../src/model/parts.js";
 import type { DesignFile } from "../../src/model/types.js";
 import { Library, Notes, type OpenFile } from "../../src/service.js";
 import { keepLabel } from "./ActNote.js";
 import { choose, pushStep, rebase, type Snapshot, sameDesign, stepsOver } from "./rebase.js";
+import { useParts } from "./use-parts.js";
 
 export type SaveState =
   | { readonly kind: "saved" }
@@ -23,7 +25,7 @@ type Draft = {
 };
 
 type SaveCall = LastingCall<
-  { readonly file: string; readonly base: number; readonly doc: never },
+  { readonly file: string; readonly base: number; readonly patch: Parts },
   { readonly rev: number },
   unknown
 >;
@@ -131,7 +133,7 @@ class SaveQueue {
     if (!this.detached) this.hooks.onState({ kind: "saving" });
     const doc = this.latest;
     const base = this.baseRev;
-    const answer = await this.call({ file: this.file, base, doc: doc as never });
+    const answer = await this.call({ file: this.file, base, patch: patchOf(this.baseDoc, doc) });
     this.sending = false;
     if (answer.outcome === "answered" && answer.ok) {
       this.baseDoc = doc;
@@ -207,7 +209,7 @@ function retainedQueues(): Map<string, SaveQueue> {
   }
   return map;
 }
-/** The window reads each revision's JSON once. */
+/** A design that came whole as JSON text, read once. */
 export function parseDoc(text: string): DesignFile {
   let doc = parsed.get(text);
   if (!doc) {
@@ -219,7 +221,10 @@ export function parseDoc(text: string): DesignFile {
 }
 
 /** What Undo calls a change saved elsewhere: a Keep, restore or agent edit by name, else from elsewhere. */
-export function incomingStep(open: OpenFile): { readonly label: string; readonly kept?: string } {
+export function incomingStep(open: Pick<OpenFile, "rev" | "last">): {
+  readonly label: string;
+  readonly kept?: string;
+} {
   const last = open.last?.rev === open.rev ? open.last : undefined;
   if (last?.kind === "keep")
     return { label: keepLabel(last.by), ...(last.proposal && { kept: last.proposal }) };
@@ -248,6 +253,7 @@ export function useDesign(file: string | undefined, computer?: string): Design {
       : lastOpen && lastOpen.key === key
         ? lastOpen.value
         : undefined;
+  const incoming = useParts(readyValue?.doc);
 
   const call = useLastingCall(Library.save) as unknown as SaveCall;
   // Undo of a Keep reopens the notes it resolved; Redo resolves them again.
@@ -374,8 +380,7 @@ export function useDesign(file: string | undefined, computer?: string): Design {
       setSave({ kind: "saved" });
       return;
     }
-    if (!readyValue || readyValue.id !== file) return;
-    const incoming = parseDoc(readyValue.doc);
+    if (!readyValue || !incoming || readyValue.id !== file) return;
     let active = queue.current;
     if (!active || active.key !== key) {
       if (active) {
@@ -429,7 +434,7 @@ export function useDesign(file: string | undefined, computer?: string): Design {
       setFuture([]);
     }
     setDraft({ key, file, doc: incoming, rev: readyValue.rev });
-  }, [hasReady, readyValue, file, key, hooksFor, makeQueue, settled, setDraft]);
+  }, [hasReady, readyValue, incoming, file, key, hooksFor, makeQueue, settled, setDraft]);
 
   const resolve = useCallback(
     (way: "mine" | "theirs") => {
@@ -514,7 +519,7 @@ export function useDesign(file: string | undefined, computer?: string): Design {
 
   const reload = useCallback(() => {
     if (!open || !file || !key) return;
-    const doc = parseDoc(open.doc);
+    const doc = readParts(open.doc);
     const active = queue.current;
     if (active && active.key === key) {
       active.adopt(doc, open.rev, true);

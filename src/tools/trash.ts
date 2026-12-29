@@ -6,6 +6,7 @@ import * as Effect from "effect/Effect";
 import { collectSteps } from "../archive/collect.js";
 import { sourceInCopy } from "../archive/copy-source.js";
 import { TRASH_DAYS } from "../archive/keep.js";
+import { packCopies } from "../archive/pack-copies.js";
 import { copyFolder, listCopies } from "../archive/safety.js";
 import { inTurns } from "../archive/steps.js";
 import { allScreens } from "../model/edit.js";
@@ -158,11 +159,26 @@ export function libraryTrash(core: Core, carry: Carry) {
   };
 }
 
-/** The timer's work: files deleted over TRASH_DAYS ago go for good after a copy that holds
- * them (in the store's lane), then a safety copy if anything changed since the last (outside
- * it: SQLite's backup runs beside writes). */
+/** Packs what is still text and gives the disk back. Cut short or without room, each Version
+ * stays readable as it is and the next check goes on; the rest of this one still runs. */
+const packVersions = (core: Core) =>
+  Effect.gen(function* () {
+    yield* inTurns(core.db.packOld(), kept);
+    yield* core.lane.withPermit(kept(core.db.shrink));
+  }).pipe(
+    Effect.catch((failure) =>
+      Effect.logWarning(`Screens left Versions to pack for its next check: ${failure.cause}`),
+    ),
+  );
+
+/** The timer's work: old Versions packed, then files deleted over TRASH_DAYS ago go for good
+ * after a copy that holds them (in the store's lane), then a safety copy if anything changed
+ * since the last (outside it: SQLite's backup runs beside writes), then old copies packed. */
 export const safetyCheck = (core: Core, carry: Carry) =>
   Effect.gen(function* () {
+    // Versions an older Screens kept as text are packed, once a copy holds them as they were.
+    if (yield* kept(core.db.anyOld)) yield* carry.safetyCopy("timer");
+    yield* packVersions(core);
     yield* core.lane.withPermit(
       Effect.gen(function* () {
         const now = Date.now();
@@ -179,4 +195,5 @@ export const safetyCheck = (core: Core, carry: Carry) =>
       }),
     );
     yield* carry.safetyCopy("timer");
+    yield* packCopies(core.dataDir);
   });

@@ -101,7 +101,7 @@ describe("a safety copy", () => {
     // Back to how version 3 left it.
     const raw = new Database(join(dir, "screens-v2.sqlite"));
     raw.exec(
-      "ALTER TABLE proposals DROP COLUMN agent; ALTER TABLE proposals DROP COLUMN story; ALTER TABLE files DROP COLUMN deleted; ALTER TABLE versions DROP COLUMN saved;",
+      "UPDATE versions SET doc = (SELECT doc FROM files WHERE id = file); DROP TABLE packs; ALTER TABLE proposals DROP COLUMN agent; ALTER TABLE proposals DROP COLUMN story; ALTER TABLE files DROP COLUMN deleted; ALTER TABLE versions DROP COLUMN saved;",
     );
     raw.pragma("user_version = 3");
     raw.close();

@@ -1,0 +1,242 @@
+// The hourly check on a store an older Screens left: its Versions and its safety copies are
+// packed, and each copy still brings a file back whole.
+import {
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import Database from "better-sqlite3";
+import * as Effect from "effect/Effect";
+import * as Semaphore from "effect/Semaphore";
+import { afterEach, expect, test } from "vitest";
+import { sourceInCopy } from "../src/archive/copy-source.js";
+import { packCopies } from "../src/archive/pack-copies.js";
+import { copyFolder, listCopies, takeCopy } from "../src/archive/safety.js";
+import { assetId } from "../src/assets.js";
+import sample from "../src/sample.json" with { type: "json" };
+import { openStore, type Store } from "../src/store.js";
+import { makeCarry } from "../src/tools/carry.js";
+import type { Core } from "../src/tools/core.js";
+import { decodeDoc } from "../src/tools/shared.js";
+import { libraryTrash, safetyCheck } from "../src/tools/trash.js";
+import { backToText, DB, textLeft } from "./packs-fixture.js";
+
+const dirs: string[] = [];
+afterEach(() => {
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+/** The stand-in core tells nobody of a change, so nothing the work asks for is missing. */
+const run = <A, E, R>(work: Effect.Effect<A, E, R>) =>
+  Effect.runPromise(work as Effect.Effect<A, E>);
+
+const picture = Buffer.alloc(64);
+picture.set([137, 80, 78, 71, 13, 10, 26, 10]);
+picture.writeUInt32BE(120, 16);
+picture.writeUInt32BE(80, 20);
+const pictureId = assetId(picture);
+const [page] = sample.pages;
+const design = (n: number) =>
+  JSON.stringify({
+    ...sample,
+    pages: [{ ...page, name: `Page ${n}` }, ...sample.pages.slice(1)],
+    assets: { [pictureId]: { name: "desk", type: "image/png", w: 120, h: 80, bytes: 64 } },
+  });
+const note = (n: number) => ({
+  n,
+  words: `Note ${n}`,
+  at: 1,
+  by: { kind: "person", name: "You" },
+  where: { screen: "home", mode: "light", version: 1 },
+  box: { x: 0, y: 0, w: 1, h: 1 },
+  replies: [],
+});
+const COUNT = 12;
+
+/** The parts of a quark the check and a restore use, on `store`. */
+const coreOn = (dataDir: string, db: Store) =>
+  run(
+    Effect.map(
+      Semaphore.make(1),
+      (lane) =>
+        ({
+          dataDir,
+          db,
+          lane,
+          library: new Map(),
+          proposals: new Map(),
+          announce: () => Effect.void,
+        }) as unknown as Core,
+    ),
+  );
+
+/** A store of text Versions with `copies` safety copies of itself, opened by this Screens. */
+async function older(copies: number) {
+  const dir = mkdtempSync(join(tmpdir(), "screens-pack-copies-"));
+  dirs.push(dir);
+  const first = openStore(dir);
+  first.create({ id: "f1", title: "Desk", doc: design(1), by: null, touched: true, note: "Made" });
+  first.putAsset(pictureId, "image/png", 120, 80, picture, "png");
+  for (let n = 2; n <= COUNT; n++)
+    first.write("f1", n, design(n), true, {
+      by: { kind: "person", name: "You" },
+      note: `Edit ${n}`,
+      kind: "person",
+      saved: n % 2 === 0,
+    });
+  first.putNotes("f1", [note(1), note(2)]);
+  first.close();
+  backToText(dir);
+  const raw = new Database(join(dir, DB));
+  const store = { backup: (target: string) => raw.backup(target) };
+  for (let n = 0; n < copies; n++) await takeCopy(dir, "timer", store.backup);
+  raw.close();
+  return dir;
+}
+const copyDbs = (dir: string) => listCopies(dir).map(({ name }) => join(dir, "safety", name, DB));
+
+/** All a copy holds of f1, its picture's bytes included. */
+function held(dir: string, name: string) {
+  const source = sourceInCopy(copyFolder(dir, name) as string, "f1", decodeDoc);
+  if (typeof source === "string") throw new Error(source);
+  return { ...source, asset: source.asset(pictureId) };
+}
+const expected = Array.from({ length: COUNT }, (_, i) => design(i + 1));
+
+/** Restores f1 from copy `name` as the window does, and answers what then stands in the store. */
+async function restored(dir: string, name: string) {
+  const store = openStore(dir);
+  try {
+    const core = await coreOn(dir, store);
+    const { id } = await run(
+      libraryTrash(core, makeCarry(core)).restoreCopy({ copy: name, file: "f1" }),
+    );
+    return {
+      doc: store.doc(id),
+      versions: store.allVersions(id).map(({ file: _file, ...version }) => version),
+      notes: store.notes(id).map((text) => JSON.parse(text)),
+      picture: store.assetBytes(pictureId),
+    };
+  } finally {
+    store.close();
+  }
+}
+
+test("a packed copy holds all it held, and brings the same file back as before", async () => {
+  const dir = await older(2);
+  const [name = "", other = ""] = listCopies(dir).map((copy) => copy.name);
+  const before = held(dir, name);
+  expect(before.versions.map((version) => version.doc)).toEqual(expected);
+  expect(before.notes).toHaveLength(2);
+  expect(before.asset?.bytes).toEqual(picture);
+  const unpacked = await restored(dir, name);
+  expect(unpacked.versions.map((version) => version.doc)).toEqual(expected);
+  expect(unpacked.notes).toEqual([note(1), note(2)]);
+
+  await run(packCopies(dir));
+  for (const path of [name, other].map((copy) => join(dir, "safety", copy, DB)))
+    expect(textLeft(path)).toBe(0);
+  expect(held(dir, name)).toEqual(before);
+  expect(held(dir, other)).toEqual(before);
+  expect(await restored(dir, name)).toEqual(unpacked);
+});
+
+test("a copy whose packing was cut short is whole, and is packed the next time", async () => {
+  const dir = await older(1);
+  const [path = ""] = copyDbs(dir);
+  const [name = ""] = listCopies(dir).map((copy) => copy.name);
+  const before = held(dir, name);
+  // What a kill may leave: the hidden file half written, and a log of changes SQLite would play
+  // into whatever file is there next.
+  const hidden = join(dir, "safety", name, ".packing.sqlite");
+  copyFileSync(path, hidden);
+  const raw = new Database(hidden);
+  raw.pragma("journal_mode = WAL");
+  raw.exec("UPDATE versions SET doc = '{}'");
+  const log = readFileSync(`${hidden}-wal`);
+  raw.close();
+  writeFileSync(hidden, readFileSync(path).subarray(0, 20_000));
+  writeFileSync(`${hidden}-wal`, log);
+  expect(held(dir, name)).toEqual(before);
+  await run(packCopies(dir));
+  expect(textLeft(path)).toBe(0);
+  expect(held(dir, name)).toEqual(before);
+  expect(readdirSync(join(dir, "safety", name)).filter((item) => item.startsWith("."))).toEqual([]);
+});
+
+test("a copy that can't be packed stays as it was, and the next is still packed", async () => {
+  const dir = await older(2);
+  const [first = "", second = ""] = copyDbs(dir);
+  const [name = "", other = ""] = listCopies(dir).map((copy) => copy.name);
+  const before = held(dir, name);
+  // A folder where the hidden file goes: nothing can be written there.
+  mkdirSync(join(dir, "safety", name, ".packing.sqlite", "taken"), { recursive: true });
+  await run(packCopies(dir));
+  expect(textLeft(first)).toBe(COUNT);
+  expect(held(dir, name)).toEqual(before);
+  expect(textLeft(second)).toBe(0);
+  expect(held(dir, other).versions).toEqual(before.versions);
+});
+
+test("the first check copies the text once, packs all, and the next finds nothing to do", async () => {
+  const dir = await older(0);
+  const store = openStore(dir);
+  const heldFirst: number[] = [];
+  const packOld = function* () {
+    heldFirst.push(...copyDbs(dir).map(textLeft));
+    yield* store.packOld();
+  };
+  const core = await coreOn(dir, { ...store, packOld });
+  const carry = makeCarry(core);
+  await run(safetyCheck(core, carry));
+  expect(heldFirst).toEqual([COUNT]);
+  const copies = listCopies(dir);
+  expect(copies).toHaveLength(1);
+  expect(textLeft(copyDbs(dir)[0] as string)).toBe(0);
+  expect(textLeft(join(dir, DB))).toBe(0);
+  expect(store.allVersions("f1").map((version) => version.doc)).toEqual(expected);
+  const at = copyDbs(dir).map((path) => statSync(path).ino);
+  await run(safetyCheck(core, carry));
+  expect(listCopies(dir)).toEqual(copies);
+  expect(copyDbs(dir).map((path) => statSync(path).ino)).toEqual(at);
+  store.close();
+});
+
+test("without room for the copy that comes first, nothing is packed", async () => {
+  const dir = await older(0);
+  const store = openStore(dir);
+  const backup = () => Promise.reject(new Error("database or disk is full"));
+  const core = await coreOn(dir, { ...store, backup });
+  await expect(run(safetyCheck(core, makeCarry(core)))).rejects.toThrow();
+  expect(textLeft(join(dir, DB))).toBe(COUNT);
+  expect(store.allVersions("f1").map((version) => version.doc)).toEqual(expected);
+  store.close();
+});
+
+test("without room to pack or to shrink, the store reads on and the check does the rest", async () => {
+  const dir = await older(1);
+  const store = openStore(dir);
+  store.create({ id: "old", title: "Old", doc: design(1), by: null, touched: false, note: "Made" });
+  store.setDeleted("old", 1);
+  const full = (): undefined => {
+    throw new Error("database or disk is full");
+  };
+  const packOld = function* () {
+    yield full();
+  };
+  for (const short of [{ packOld }, { shrink: full }]) {
+    const core = await coreOn(dir, { ...store, ...short } as Store);
+    await run(safetyCheck(core, makeCarry(core)));
+    expect(store.allVersions("f1").map((version) => version.doc)).toEqual(expected);
+    // The deleted file past its days went, after a copy; the copies were packed.
+    expect(store.row("old")).toBeUndefined();
+    for (const path of copyDbs(dir)) expect(textLeft(path)).toBe(0);
+  }
+  store.close();
+});

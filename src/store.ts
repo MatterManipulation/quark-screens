@@ -13,6 +13,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { openDatabase } from "./store-open.js";
+import { versionPacks, versionReader } from "./store-pack.js";
 
 export type Author = {
   readonly kind: "person" | "matter" | "quark" | "outside";
@@ -121,6 +122,7 @@ export function openStore(dataDir: string) {
   const assetsDir = join(dataDir, "assets");
   mkdirSync(assetsDir, { recursive: true, mode: 0o700 });
   const db = openDatabase(dataDir);
+  const packs = versionPacks(db);
 
   const q = {
     files: db.prepare(
@@ -157,6 +159,8 @@ export function openStore(dataDir: string) {
     archive: db.prepare("UPDATE files SET archived = ? WHERE id = ?"),
     remove: db.prepare("DELETE FROM files WHERE id = ?"),
     insertVersion: db.prepare(
+      // A revision cut again takes its old pack with it (the cascade). Only a file's newest
+      // revision is, and a pack's key is always an older one, so no other Version needs it.
       "INSERT OR REPLACE INTO versions (file, rev, at, by, note, kind, doc, saved) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
     ),
     versions: db.prepare(
@@ -207,19 +211,22 @@ export function openStore(dataDir: string) {
     }
     return true;
   };
+  const insertVersion = (id: string, v: { rev: number; at: number; doc: string } & VersionMeta) => {
+    q.insertVersion.run(
+      id,
+      v.rev,
+      v.at,
+      v.by && JSON.stringify(v.by),
+      v.note,
+      v.kind,
+      packs.held,
+      savedFlag(v),
+    );
+    packs.add(id, v.rev, v.doc);
+  };
   const insertFile = (row: ImportedFile, now: number) => {
     q.insertImported.run(row.id, row.title, now, now, row.rev, row.touched ? 1 : 0, row.doc);
-    for (const v of row.versions)
-      q.insertVersion.run(
-        row.id,
-        v.rev,
-        v.at,
-        v.by && JSON.stringify(v.by),
-        v.note,
-        v.kind,
-        v.doc,
-        savedFlag(v),
-      );
+    for (const v of row.versions) insertVersion(row.id, v);
     for (const note of row.notes) q.putNote.run(row.id, note.n, JSON.stringify(note));
   };
   const rowOf = (row: RawFile): FileRow => ({
@@ -285,8 +292,9 @@ export function openStore(dataDir: string) {
     },
     /** Every saved Version of a file with its design as stored, oldest first. */
     allVersions(id: string): (VersionRow & { readonly doc: string })[] {
+      const read = versionReader(db, id).at;
       return (q.allVersions.all(id) as (Omit<RawVersion, "file"> & { doc: string })[]).map(
-        (row) => ({ ...versionOf({ ...row, file: id }), doc: row.doc }),
+        (row) => ({ ...versionOf({ ...row, file: id }), doc: read(row.rev, row.doc) }),
       );
     },
     /** What the store holds, in short: it moves with every change a safety copy would keep. */
@@ -309,16 +317,14 @@ export function openStore(dataDir: string) {
       const now = Date.now();
       db.transaction(() => {
         q.insertFile.run(row.id, row.title, now, now, 1, row.touched ? 1 : 0, row.doc);
-        q.insertVersion.run(
-          row.id,
-          1,
-          now,
-          row.by && JSON.stringify(row.by),
-          row.note,
-          "create",
-          row.doc,
-          0,
-        );
+        insertVersion(row.id, {
+          rev: 1,
+          at: now,
+          by: row.by,
+          note: row.note,
+          kind: "create",
+          doc: row.doc,
+        });
       })();
     },
     /** Write the current document; a Version is kept only when `version` is given. */
@@ -326,17 +332,7 @@ export function openStore(dataDir: string) {
       const now = Date.now();
       db.transaction(() => {
         q.writeFile.run(doc, rev, now, touched ? 1 : 0, id);
-        if (version)
-          q.insertVersion.run(
-            id,
-            rev,
-            now,
-            version.by && JSON.stringify(version.by),
-            version.note,
-            version.kind,
-            doc,
-            savedFlag(version),
-          );
+        if (version) insertVersion(id, { ...version, rev, at: now, doc });
       })();
     },
     rename: (id: string, title: string) => q.rename.run(title, Date.now(), id),
@@ -359,8 +355,13 @@ export function openStore(dataDir: string) {
       return new Map(rows.map((row) => [row.file, row.rev]));
     },
     version(id: string, rev: number): string | undefined {
-      return (q.version.get(id, rev) as { doc: string } | undefined)?.doc;
+      const row = q.version.get(id, rev) as { doc: string } | undefined;
+      return row && versionReader(db, id).at(rev, row.doc);
     },
+    /** Packs the Versions an older Screens kept as text, one a step (store-pack.ts). */
+    packOld: packs.packOld,
+    anyOld: packs.anyOld,
+    shrink: packs.shrink,
     proposals(file: string): ProposalRow[] {
       return (q.proposals.all(file) as RawProposal[]).map((row) => ({
         ...row,

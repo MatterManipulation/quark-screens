@@ -4,6 +4,7 @@ import { join } from "node:path";
 import Database from "better-sqlite3";
 import type { Asset, DesignFile } from "../model/types.js";
 import type { Author, VersionRow } from "../store.js";
+import { versionReader } from "../store-pack.js";
 import type { Source } from "./collect.js";
 import { copyDbName } from "./safety.js";
 
@@ -34,6 +35,9 @@ export function sourceInCopy(
     if (!row) return "That file isn't in this safety copy.";
     const doc = decode(row.doc);
     if (!doc) return "That file's design doesn't read in this safety copy.";
+    const read = hasTable(db, "packs")
+      ? versionReader(db, id).at
+      : (_rev: number, text: string) => text;
     const versions = (
       db
         // Every column: a copy from before Versions said they were saved on purpose has no `saved`.
@@ -54,7 +58,7 @@ export function sourceInCopy(
       note: version.note,
       kind: version.kind,
       saved: version.saved === 1 || version.kind === "keep",
-      doc: version.doc,
+      doc: read(version.rev, version.doc),
     }));
     const notes = hasTable(db, "notes")
       ? (

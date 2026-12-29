@@ -17,7 +17,7 @@ import {
 import { packSteps } from "../archive/pack.js";
 import { type CopyReason, listCopies, pruneCopies, takeCopy } from "../archive/safety.js";
 import { inTurns } from "../archive/steps.js";
-import { unpackArchive } from "../archive/unpack.js";
+import { unpackSteps } from "../archive/unpack.js";
 import { AlreadyThere, writeFileAt } from "../archive/write-file.js";
 import { assetId, sniff } from "../assets.js";
 import { expandHome, stillRefusal } from "../export/write.js";
@@ -213,7 +213,7 @@ export function makeCarry(core: Core) {
         try: () => readFile(full),
         catch: () => new ImportRefused({ reason: `Screens couldn't read ${full}.` }),
       });
-      const unpacked = unpackArchive(bytes);
+      const unpacked = yield* inTurns(unpackSteps(bytes), kept);
       if (!unpacked.ok) return yield* new ImportRefused({ reason: unpacked.reason });
       return { path: full, bytes: bytes.byteLength, ...unpacked };
     });

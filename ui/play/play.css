@@ -16,9 +16,9 @@
   background: none;
 }
 /* Matter's surfaces are glass: the stage's board is hidden, not covered, while it plays
-   (kept mounted so its camera stays where the person left it). */
-.screens-stage:has(> .screens-player[data-variant="window"])
-  > :not(.screens-player):not(.screens-lead) {
+   (kept mounted so its camera stays where the person left it). The stage says so itself: a
+   `:has()` for the player here made each letter typed on the board restyle the whole page. */
+.screens-stage[data-playing] > :not(.screens-player):not(.screens-lead) {
   visibility: hidden;
 }
 .screens-player[data-variant="card"] {

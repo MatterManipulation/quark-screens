@@ -37,7 +37,7 @@ import { Dots, Icon, Vector } from "./Glyphs.js";
 import { Keyboard } from "./Keyboard.js";
 import { MotionLayer } from "./MotionLayer.js";
 import { motionLight } from "./motion-light.js";
-import { scrollAttrs, useScrolls } from "./scroll.js";
+import { focusInView, scrollAttrs, useScrolls } from "./scroll.js";
 
 export type Play = {
   /** Layers with a press link in the current step. */
@@ -803,24 +803,14 @@ function Caret() {
   );
 }
 
-/** Scroll the root so the focused field sits above the keyboard, as a phone does. */
+/** Keep the focused field above the keyboard (capture does it for a picture). */
 function useFocusInView(
   holder: { readonly current: HTMLElement | null },
   focus: string | undefined,
   room: number,
 ) {
   useLayoutEffect(() => {
-    const root = holder.current;
-    if (!root || !focus || !room) return;
-    const field = root.querySelector<HTMLElement>(`[data-layer="${CSS.escape(focus)}"]`);
-    if (!field) return;
-    const scale = root.getBoundingClientRect().height / (root.offsetHeight || 1) || 1;
-    const box = root.getBoundingClientRect();
-    const own = field.getBoundingClientRect();
-    const below = (own.bottom - box.bottom) / scale + 16;
-    const above = (box.top - own.top) / scale + 16;
-    if (below > 0) root.scrollTop += below;
-    else if (above > 0) root.scrollTop -= above;
+    if (holder.current && focus && room) focusInView(holder.current, focus);
   }, [holder, focus, room]);
 }
 
@@ -884,14 +874,16 @@ function Body({
   };
   const inner = childAxis(root);
   const holder = useRef<HTMLDivElement>(null);
-  useScrolls(holder);
-  useFocusInView(holder, beneath ? undefined : keyboard?.focus, keys);
+  const focus = beneath ? undefined : keyboard?.focus;
+  useScrolls(holder, capture);
+  useFocusInView(holder, capture ? undefined : focus, keys);
   return (
     <>
       <div
         ref={holder}
         data-layer={beneath ? undefined : root.id}
         data-root=""
+        data-focus={capture ? focus : undefined}
         data-motion={
           !still && typeof root.motion === "string" && root.motion !== "none"
             ? root.motion

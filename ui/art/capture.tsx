@@ -18,7 +18,7 @@ import { registerDocFonts, registerFonts } from "./fonts.js";
 import { measure } from "./measure.js";
 import { settleMotions } from "./motion-capture.js";
 import { dataUrl, freeze, rasterize, settlePictures } from "./raster.js";
-import { applyScrolls } from "./scroll.js";
+import { placeForPicture } from "./scroll.js";
 import { boundsOf, cancelZoom, zoomOf } from "./unzoom.js";
 
 const maxPixels = 4_000_000;
@@ -80,8 +80,9 @@ async function draw(
     const errors = await settleMotions([surface], view, { scale: stillScale });
     motionErrors.push([...errors.values()].flat());
   }
-  // Fonts and pictures are in: a frame shown scrolled to its end ends where they end it.
-  for (const surface of surfaces) applyScrolls(surface);
+  // Only now, with fonts, pictures and stills in: placed earlier, the browser moves a scrolled
+  // frame to keep its words in view as they grow.
+  for (const surface of surfaces) placeForPicture(surface);
   const frames = await Promise.all(
     surfaces.map(async (surface, index) => {
       const item = job.cases[index] as PictureCase;

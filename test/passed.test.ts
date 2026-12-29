@@ -128,10 +128,13 @@ describe("only what changed is checked again", () => {
     expect(icons).toEqual(["b"]);
   });
 
-  test("after two edits made side by side are merged", () => {
+  test.each([
+    ["with pictures", file],
+    ["without any", { ...file, assets: undefined }],
+  ])("after two edits made side by side are merged, %s", (_words, from) => {
     const { icons, icon } = listening();
-    const [ours, theirs] = [edit(file, "a", icon), edit(file, "b", icon)];
-    const merged = mergeDocs(file, ours, theirs);
+    const [ours, theirs] = [edit(from, "a", icon), edit(from, "b", icon)];
+    const merged = mergeDocs(from, ours, theirs);
     expect(merged.clashes).toEqual([]);
     expect(asked(merged.doc, icons, icon)).toEqual(["a"]);
   });

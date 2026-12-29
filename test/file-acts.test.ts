@@ -68,8 +68,8 @@ describe("an agent's acts on a whole file", () => {
             );
             const second = named.copy as { file: string; title: string };
             expect(second.title).toBe("Studio dark");
-            const opened = yield* quark.call(Library.wholeFile, { file: second.file });
-            const original = yield* quark.call(Library.wholeFile, { file });
+            const opened = yield* quark.call(Library.open, { file: second.file });
+            const original = yield* quark.call(Library.open, { file });
             expect(opened.doc).toBe(original.doc);
             expect(
               yield* quark.agent.describe(Design.file, { file, act: "duplicate", title: "B" }),
@@ -80,7 +80,7 @@ describe("an agent's acts on a whole file", () => {
             const again = answer(yield* quark.agent.call(Design.file, { file, act: "duplicate" }));
             expect((again.copy as { title: string }).title).toBe("Studio v2 copy 2");
             const byWindow = yield* quark.call(Library.copy, { file });
-            expect(yield* quark.call(Library.wholeFile, { file: byWindow.id })).toMatchObject({
+            expect(yield* quark.call(Library.open, { file: byWindow.id })).toMatchObject({
               title: "Studio v2 copy 3",
             });
             for (const input of [
@@ -178,7 +178,7 @@ describe("an agent's acts on a whole file", () => {
             deleted: [],
           });
           // Its waiting change came back with it.
-          const restored = yield* quark.call(Library.wholeFile, { file });
+          const restored = yield* quark.call(Library.open, { file });
           expect(restored.proposals).toHaveLength(1);
         }),
       ),
@@ -290,7 +290,7 @@ describe("an agent takes back its own waiting change", () => {
               }),
             );
             expect(one.took).toBe("Took back Probe weight; still waiting: Bold.");
-            const left = yield* quark.call(Library.wholeFile, { file });
+            const left = yield* quark.call(Library.open, { file });
             expect(left.proposals[0]?.options.map((item) => item.name)).toEqual(["Bold"]);
             // The window says it from this, once, while Screens is open.
             expect(left.tookBack).toMatchObject({ option: "Probe weight" });
@@ -313,7 +313,7 @@ describe("an agent takes back its own waiting change", () => {
             );
             expect(all.took).toBe("Took back your change on Lib; your next edits apply directly.");
             expect(quark.notified.at(-1)?.title).toMatch(/took back its change to Lib\.$/);
-            const none = yield* quark.call(Library.wholeFile, { file });
+            const none = yield* quark.call(Library.open, { file });
             expect(none.proposals).toEqual([]);
             expect(none.tookBack).not.toHaveProperty("option");
             expect(none.tookBack?.at).toBeGreaterThanOrEqual(left.tookBack?.at ?? Infinity);
@@ -367,7 +367,7 @@ describe("an agent takes back its own waiting change", () => {
                 },
               ],
             });
-            const waiting = yield* quark.call(Library.wholeFile, { file });
+            const waiting = yield* quark.call(Library.open, { file });
             const proposal = waiting.proposals[0];
             if (!proposal) throw new Error("no proposal");
             yield* quark.call(Library.answer, {
@@ -381,7 +381,7 @@ describe("an agent takes back its own waiting change", () => {
               ],
             });
             yield* quark.agent.call(Design.edit, { file, ops: [{ op: "take_back" }] });
-            const after = yield* quark.call(Library.wholeFile, { file });
+            const after = yield* quark.call(Library.open, { file });
             const doc = JSON.parse(after.doc) as DesignFile;
             expect(after.proposals).toEqual([]);
             expect(after.doc).toContain("Hi Mira");
@@ -420,7 +420,7 @@ describe("an agent takes back its own waiting change", () => {
             );
             expect(refused).toMatchObject({ _tag: "SCREENS_CHANGE_NOT_YOURS", by: "Helper" });
             expect((refused as Error).message).toContain("is Helper's");
-            const still = yield* quark.call(Library.wholeFile, { file });
+            const still = yield* quark.call(Library.open, { file });
             expect(still.proposals).toHaveLength(1);
           }),
         ),

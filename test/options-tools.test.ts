@@ -57,9 +57,9 @@ describe("options through the tools", () => {
             const made = (yield* quark.call(Design.create, { title: "Studio desk" })) as {
               file: string;
             };
-            const opened = yield* quark.call(Library.wholeFile, { file: made.file });
+            const opened = yield* quark.call(Library.open, { file: made.file });
             const doc = desk(JSON.parse(opened.doc) as DesignFile);
-            yield* quark.call(Library.savePatch, {
+            yield* quark.call(Library.save, {
               file: made.file,
               base: opened.rev,
               patch: partsOf(doc),
@@ -136,7 +136,7 @@ describe("options through the tools", () => {
             expect(gone.message).toMatch(/the options are A · Calm, B · Bold/);
 
             // The window sees both, each from the same base, with A's boundary.
-            const waiting = yield* quark.call(Library.wholeFile, { file: made.file });
+            const waiting = yield* quark.call(Library.open, { file: made.file });
             const proposal = waiting.proposals[0];
             expect(proposal?.options.map((option) => option.name)).toEqual([
               "A · Calm",
@@ -153,7 +153,7 @@ describe("options through the tools", () => {
 
             // Options survive a restart.
             yield* quark.restart;
-            const again = yield* quark.call(Library.wholeFile, { file: made.file });
+            const again = yield* quark.call(Library.open, { file: made.file });
             expect(again.proposals[0]?.options.map((option) => option.name)).toEqual([
               "A · Calm",
               "B · Bold",
@@ -170,7 +170,7 @@ describe("options through the tools", () => {
               proposalRev: proposal.rev,
               option: "B · Bold",
             });
-            const kept = yield* quark.call(Library.wholeFile, { file: made.file });
+            const kept = yield* quark.call(Library.open, { file: made.file });
             expect(kept.proposals).toEqual([]);
             expect(titleIn(kept.doc)).toBe("BOLD DESK");
             const brief = (JSON.parse(kept.doc) as DesignFile).brief;

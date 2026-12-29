@@ -49,8 +49,8 @@ describe("notes through the window and the feedback tool", { timeout: 30_000 }, 
             file: string;
           };
           const file = made.file;
-          const opened = yield* quark.call(Library.wholeFile, { file });
-          const saved = yield* quark.call(Library.savePatch, {
+          const opened = yield* quark.call(Library.open, { file });
+          const saved = yield* quark.call(Library.save, {
             file,
             base: opened.rev,
             patch: partsOf(desk(JSON.parse(opened.doc) as DesignFile)),
@@ -112,7 +112,7 @@ describe("notes through the window and the feedback tool", { timeout: 30_000 }, 
           expect(replied.done).toBe("Replied to note 1; keeping your proposal resolves it.");
           expect(replied).toMatchObject({ note: 1, fix: "your waiting proposal" });
 
-          const waiting = yield* quark.call(Library.wholeFile, { file });
+          const waiting = yield* quark.call(Library.open, { file });
           const proposal = waiting.proposals[0];
           if (!proposal) throw new Error("no proposal");
           yield* quark.call(Library.keep, {

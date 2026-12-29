@@ -134,7 +134,7 @@ describe("Versions through the tools and the window", { timeout: 30_000 }, () =>
           );
           expect(back).toMatchObject({ rev: second.rev + 1, restored: second.rev - 1 });
           expect(back.changed).toEqual(["screen-1"]);
-          const after = yield* quark.call(Library.wholeFile, { file });
+          const after = yield* quark.call(Library.open, { file });
           expect(words(after.doc).text).toBe("Studio desk");
           const again = answer(yield* quark.agent.call(Design.outline, { file, versions: true }));
           expect(again.versions[0]).toMatchObject({
@@ -156,7 +156,7 @@ describe("Versions through the tools and the window", { timeout: 30_000 }, () =>
             rev: second.rev,
             base: after.rev,
           });
-          const named = yield* quark.call(Library.wholeFile, { file });
+          const named = yield* quark.call(Library.open, { file });
           expect(named.rev).toBe(restored.rev);
           expect(named.last).toEqual({
             rev: restored.rev,
@@ -175,7 +175,7 @@ describe("Versions through the tools and the window", { timeout: 30_000 }, () =>
             }),
           );
           expect(proposed.proposal).toMatch(/Waiting/);
-          const waiting = yield* quark.call(Library.wholeFile, { file });
+          const waiting = yield* quark.call(Library.open, { file });
           const proposal = waiting.proposals[0];
           if (!proposal) throw new Error("no proposal");
           expect(words(waiting.doc).text).toBe("Hi Mira");
@@ -202,7 +202,7 @@ describe("Versions through the tools and the window", { timeout: 30_000 }, () =>
             base: waiting.rev,
             proposalRev: proposal.rev,
           });
-          const keptOpen = yield* quark.call(Library.wholeFile, { file });
+          const keptOpen = yield* quark.call(Library.open, { file });
           expect(keptOpen.last).toMatchObject({
             rev: kept.rev,
             kind: "keep",
@@ -225,12 +225,12 @@ describe("Versions through the tools and the window", { timeout: 30_000 }, () =>
           expect(yield* noteNow).toHaveProperty("resolved");
 
           // A later change from elsewhere is no Keep.
-          const touched = yield* quark.call(Library.savePatch, {
+          const touched = yield* quark.call(Library.save, {
             file,
             base: keptOpen.rev,
             patch: partsOf(JSON.parse(keptOpen.doc)),
           });
-          const plain = yield* quark.call(Library.wholeFile, { file });
+          const plain = yield* quark.call(Library.open, { file });
           expect(plain.rev === touched.rev ? plain.last : undefined).toBeUndefined();
 
           // A review shared earlier re-pins to the newer kept Version.

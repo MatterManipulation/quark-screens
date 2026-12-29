@@ -79,7 +79,7 @@ const pointer = (target: Element, type: string, x: number, y: number) =>
 test("Comment, a drag over a region and words pin a note from the card", async () => {
   const run = testWindowPort();
   run.set(Library.files, { files: [], assets: "/assets", trash: [] });
-  run.set(Library.fileParts, open, { file: "f1" });
+  run.set(Library.file, open, { file: "f1" });
   run.set(Notes.file, { notes: JSON.stringify([pinned]), review: null }, { file: "f1" });
   run.on(Notes.pin, () => ({ n: 2 }));
 
@@ -148,7 +148,7 @@ test("the card offers no Comment while it shows an agent's waiting change", asyn
   const run = testWindowPort();
   run.set(Library.files, { files: [], assets: "/assets", trash: [] });
   run.set(
-    Library.fileParts,
+    Library.file,
     {
       ...open,
       proposals: [

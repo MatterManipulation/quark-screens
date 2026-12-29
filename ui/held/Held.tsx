@@ -13,7 +13,6 @@ import { registerFonts } from "../art/fonts.js";
 import { Deck, deckOptionOf } from "../deck/Deck.js";
 import { clearDeck } from "../deck/store.js";
 import { useOptionDoc, useParts } from "../editor/use-parts.js";
-import { openFailure } from "../editor/useDesign.js";
 import { Player } from "../play/Player.js";
 import type { views } from "../views.js";
 import {
@@ -48,7 +47,7 @@ export function HeldDesign({
 }: GluonProps<typeof views>) {
   const target = targetOf(id);
   const assets = useLive(Library.files, (state) => state.assets);
-  const read = useRead(Library.fileParts, { file: target.file });
+  const read = useRead(Library.file, { file: target.file });
   const open = read.kind === "ready" ? read.value : read.kind === "loading" ? read.last : undefined;
 
   useEffect(() => {
@@ -56,7 +55,7 @@ export function HeldDesign({
   }, []);
 
   if (read.kind === "failed")
-    return <ListState tone="danger">{openFailure(read.problem)}</ListState>;
+    return <ListState tone="danger">Screens couldn't open this design.</ListState>;
   if (open === null) return <ListState>This design was deleted.</ListState>;
   if (!open) return <ListState tone="loading">Opening…</ListState>;
   return (

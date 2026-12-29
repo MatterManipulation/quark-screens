@@ -64,9 +64,9 @@ const opened = (screens: number) =>
       file: string;
     };
     const doc = design(screens);
-    const { rev } = yield* quark.call(Library.savePatch, { file, base: 1, patch: partsOf(doc) });
+    const { rev } = yield* quark.call(Library.save, { file, base: 1, patch: partsOf(doc) });
     yield* Effect.forkScoped(quark.until(Library.files, () => false));
-    const window = yield* quark.follow(Library.fileParts, { file });
+    const window = yield* quark.follow(Library.file, { file });
     /** The file as the window has it, once it is as `holds` says. */
     const seen = (holds: (open: OpenFile) => boolean) =>
       Effect.map(
@@ -75,7 +75,7 @@ const opened = (screens: number) =>
       );
     yield* seen((open) => open.rev === rev);
     const stored = Effect.map(
-      quark.call(Library.wholeFile, { file }),
+      quark.call(Library.open, { file }),
       (open) => JSON.parse(open.doc) as DesignFile,
     );
     return { quark, file, doc, rev, seen, stored };
@@ -91,7 +91,7 @@ const sentAt = (screens: number) =>
       const { quark, file, doc, rev, seen } = yield* opened(screens);
       const patch = patchOf(doc, edit(doc, set("s2", "title", "Mira's plants")));
       const person = countFrames();
-      yield* quark.call(Library.savePatch, { file, base: rev, patch });
+      yield* quark.call(Library.save, { file, base: rev, patch });
       yield* seen((open) => open.rev === rev + 1);
       const personBytes = JSON.stringify(patch).length + person.bytes();
       expect(person.of("file")).toHaveLength(1);
@@ -135,23 +135,23 @@ test(
         Effect.gen(function* () {
           const { quark, file, doc, rev, stored } = yield* opened(3);
           const mine = edit(doc, set("s1", "title", "Mira's plants"));
-          yield* quark.call(Library.savePatch, { file, base: rev, patch: patchOf(doc, mine) });
+          yield* quark.call(Library.save, { file, base: rev, patch: patchOf(doc, mine) });
           const sent = countFrames();
 
           const late = patchOf(doc, edit(doc, set("s2", "title", "Late")));
           const stale = yield* Effect.flip(
-            quark.call(Library.savePatch, { file, base: rev, patch: late }),
+            quark.call(Library.save, { file, base: rev, patch: late }),
           );
           expect(stale).toMatchObject({ code: "SCREENS_FILE_CHANGED", rev: rev + 1 });
 
           const broken = { ...mine, start: { screen: "nowhere" } } as DesignFile;
           const refused = yield* Effect.flip(
-            quark.call(Library.savePatch, { file, base: rev + 1, patch: patchOf(mine, broken) }),
+            quark.call(Library.save, { file, base: rev + 1, patch: patchOf(mine, broken) }),
           );
           expect(refused).toMatchObject({ code: "SCREENS_EDIT_REJECTED" });
 
           expect(yield* stored).toEqual(mine);
-          expect((yield* quark.call(Library.wholeFile, { file })).rev).toBe(rev + 1);
+          expect((yield* quark.call(Library.open, { file })).rev).toBe(rev + 1);
           expect(sent.bytes()).toBe(0);
         }),
       ),
@@ -175,12 +175,12 @@ test(
           ];
           for (const patch of patches) {
             const refused = yield* Effect.flip(
-              quark.call(Library.savePatch, { file, base: rev, patch }),
+              quark.call(Library.save, { file, base: rev, patch }),
             );
             expect(refused, JSON.stringify(patch)).toMatchObject({ code: "SCREENS_EDIT_REJECTED" });
           }
           expect(yield* stored).toEqual(doc);
-          expect((yield* quark.call(Library.wholeFile, { file })).rev).toBe(rev);
+          expect((yield* quark.call(Library.open, { file })).rev).toBe(rev);
         }),
       ),
     ),
@@ -210,7 +210,7 @@ test(
           let now = doc;
           for (const [index, next] of steps.entries()) {
             const patch = patchOf(now, next);
-            yield* quark.call(Library.savePatch, { file, base: rev + index, patch });
+            yield* quark.call(Library.save, { file, base: rev + index, patch });
             now = next;
             const open = yield* seen((open) => open.rev === rev + index + 1);
             expect(JSON.stringify(readParts(open.doc))).toBe(JSON.stringify(next));
@@ -234,7 +234,7 @@ const waiting = Effect.gen(function* () {
   });
   const mine = edit(file.doc, set("s1", "title", "Mira's plants"), set("s5", "title", "Mine"));
   const patch = patchOf(file.doc, mine);
-  yield* file.quark.call(Library.savePatch, { file: file.file, base: file.rev, patch });
+  yield* file.quark.call(Library.save, { file: file.file, base: file.rev, patch });
   const open = yield* file.seen((now) => now.rev === file.rev + 1);
   const [proposal] = open.proposals;
   const option = proposal?.options[0];
@@ -273,7 +273,7 @@ test(
 
           // Undo of the Keep: the person's save of the design from just before.
           const undo = patchOf(readParts(kept.doc), readParts(open.doc));
-          yield* quark.call(Library.savePatch, { file: named.file, base: rev, patch: undo });
+          yield* quark.call(Library.save, { file: named.file, base: rev, patch: undo });
           expect(yield* stored).toEqual(mine);
         }),
       ),
@@ -290,7 +290,7 @@ test(
           const { quark, open, mine, file, seen } = yield* waiting;
           const sent = countFrames();
           const patch = patchOf(mine, edit(mine, set("s6", "title", "Later")));
-          yield* quark.call(Library.savePatch, { file, base: open.rev, patch });
+          yield* quark.call(Library.save, { file, base: open.rev, patch });
           yield* seen((now) => now.rev === open.rev + 1);
           const [frame] = sent.of("file");
           expect(JSON.stringify(frame)).toContain("Later");

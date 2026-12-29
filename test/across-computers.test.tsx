@@ -317,7 +317,7 @@ test("single computer hides computer headings and keeps top-bar New file", async
 
 test("useDesign isolates the same file ID across computers and never adopts a stale read.last", async () => {
   const run = testWindowPort();
-  run.set(LibraryService.fileParts, fileAt("sample", "Sprout", 2, design("Mac Sprout")), {
+  run.set(LibraryService.file, fileAt("sample", "Sprout", 2, design("Mac Sprout")), {
     file: "sample",
   });
   const seen: { current?: DesignHandle } = {};
@@ -355,7 +355,7 @@ test("useDesign isolates the same file ID across computers and never adopts a st
   // Switch computer to Spark while keeping the exact same file ID ("sample"):
   // first simulate the port updating to Spark's Sprout.
   await act(async () => {
-    run.set(LibraryService.fileParts, fileAt("sample", "Sprout", 5, design("Spark Sprout")), {
+    run.set(LibraryService.file, fileAt("sample", "Sprout", 5, design("Spark Sprout")), {
       file: "sample",
     });
     switchComputer?.("spark/screens");
@@ -370,13 +370,13 @@ test("mounted useDesign retains and rebases a rejected Mac save across Mac → S
   const spark = testWindowPort();
   let macSaveCount = 0;
   let sparkRev = 5;
-  mac.on(LibraryService.savePatch, () => {
+  mac.on(LibraryService.save, () => {
     macSaveCount += 1;
     // First detached save arrives after an agent moved Mac to rev 3 → rejected with FileChanged.
     if (macSaveCount === 1) throw new FileChanged({ rev: 3 });
     return { rev: 4 };
   });
-  spark.on(LibraryService.savePatch, () => ({ rev: ++sparkRev }));
+  spark.on(LibraryService.save, () => ({ rev: ++sparkRev }));
 
   const macDoc = (heading: string, sub: string): DesignFile => ({
     format: 2,
@@ -407,14 +407,10 @@ test("mounted useDesign retains and rebases a rejected Mac save across Mac → S
     tokens: { modes: ["light"], set: {} },
   });
 
-  mac.set(
-    LibraryService.fileParts,
-    fileAt("sample", "Sprout", 2, macDoc("Mac Sprout", "Original")),
-    {
-      file: "sample",
-    },
-  );
-  spark.set(LibraryService.fileParts, fileAt("sample", "Sprout", 5, design("Spark Sprout")), {
+  mac.set(LibraryService.file, fileAt("sample", "Sprout", 2, macDoc("Mac Sprout", "Original")), {
+    file: "sample",
+  });
+  spark.set(LibraryService.file, fileAt("sample", "Sprout", 5, design("Spark Sprout")), {
     file: "sample",
   });
 
@@ -478,7 +474,7 @@ test("mounted useDesign retains and rebases a rejected Mac save across Mac → S
   await act(async () => root.render(sparkWin.element));
   expect(mounts).toBe(1);
   // Detached save fired immediately to Mac and was rejected with FileChanged; Spark is unaffected.
-  expect(mac.callsOf(LibraryService.savePatch)).toHaveLength(1);
+  expect(mac.callsOf(LibraryService.save)).toHaveLength(1);
   expect(seen.current?.doc?.pages[0]?.screens[0]?.root.children?.[0]?.text).toBe("Spark Sprout");
 
   // Edit Spark and confirm Spark saves cleanly without being blocked by Mac's failure.
@@ -489,31 +485,27 @@ test("mounted useDesign retains and rebases a rejected Mac save across Mac → S
     );
   });
   await act(() => new Promise((done) => setTimeout(done, 320)));
-  expect(spark.callsOf(LibraryService.savePatch)).toHaveLength(1);
+  expect(spark.callsOf(LibraryService.save)).toHaveLength(1);
 
   // Meanwhile an agent updated Mac's subtitle (non-conflicting rev 3). Return to Mac!
   await act(async () => {
-    mac.set(
-      LibraryService.fileParts,
-      fileAt("sample", "Sprout", 3, macDoc("Mac Sprout", "Agent Sub")),
-      {
-        file: "sample",
-      },
-    );
+    mac.set(LibraryService.file, fileAt("sample", "Sprout", 3, macDoc("Mac Sprout", "Agent Sub")), {
+      file: "sample",
+    });
     root.render(macWin.element);
   });
   expect(mounts).toBe(1);
   // Returning to Mac rebases the retained edit ("Mac Edited") over rev 3 ("Agent Sub") and saves!
   await act(() => new Promise((done) => setTimeout(done, 320)));
-  expect(mac.callsOf(LibraryService.savePatch)).toHaveLength(2);
+  expect(mac.callsOf(LibraryService.save)).toHaveLength(2);
   const rebased = seen.current?.doc?.pages[0]?.screens[0]?.root.children;
   expect(rebased?.[0]?.text).toBe("Mac Edited");
   expect(rebased?.[1]?.text).toBe("Agent Sub");
 });
 
-test("useDesign clears the open draft when Library.fileParts returns null (deleted)", async () => {
+test("useDesign clears the open draft when Library.file returns null (deleted)", async () => {
   const run = testWindowPort();
-  run.set(LibraryService.fileParts, fileAt("sample", "Sprout", 2, design("Live Sprout")), {
+  run.set(LibraryService.file, fileAt("sample", "Sprout", 2, design("Live Sprout")), {
     file: "sample",
   });
   const seen: { current?: DesignHandle } = {};
@@ -539,7 +531,7 @@ test("useDesign clears the open draft when Library.fileParts returns null (delet
   };
   expect(seen.current?.doc).toBeDefined();
 
-  await act(async () => run.set(LibraryService.fileParts, null, { file: "sample" }));
+  await act(async () => run.set(LibraryService.file, null, { file: "sample" }));
   expect(seen.current?.open).toBeNull();
   expect(seen.current?.doc).toBeUndefined();
   expect(seen.current?.canUndo).toBeUndefined();
@@ -558,12 +550,12 @@ test("mounted EditorPlace switches between two real ports without remounting and
     assets: "/spark/assets",
     trash: [],
   });
-  mac.set(LibraryService.fileParts, fileAt("sample", "Sprout", 2, design("Mac Sprout")), {
+  mac.set(LibraryService.file, fileAt("sample", "Sprout", 2, design("Mac Sprout")), {
     file: "sample",
   });
   mac.set(Notes.file, { notes: "[]", review: null }, { file: "sample" });
   spark.set(Notes.file, { notes: "[]", review: null }, { file: "sample" });
-  // Hold Spark's Library.fileParts("sample") initially (not set yet) to test the loading handoff!
+  // Hold Spark's Library.file("sample") initially (not set yet) to test the loading handoff!
 
   const macPeers = testPeers(
     [
@@ -622,7 +614,7 @@ test("mounted EditorPlace switches between two real ports without remounting and
 
   // Now Spark's "sample" arrives — board switches cleanly to Spark Sprout.
   await act(async () => {
-    spark.set(LibraryService.fileParts, fileAt("sample", "Sprout", 4, design("Spark Sprout")), {
+    spark.set(LibraryService.file, fileAt("sample", "Sprout", 4, design("Spark Sprout")), {
       file: "sample",
     });
   });
@@ -631,22 +623,22 @@ test("mounted EditorPlace switches between two real ports without remounting and
 
   // Authoritative deletion clears the board instead of leaving a ghost or hanging on Opening.
   await act(async () => {
-    spark.set(LibraryService.fileParts, null, { file: "sample" });
+    spark.set(LibraryService.file, null, { file: "sample" });
   });
   expect(container.textContent).toContain("That file isn't here any more.");
-  expect(mac.callsOf(LibraryService.savePatch)).toEqual([]);
-  expect(spark.callsOf(LibraryService.savePatch)).toEqual([]);
+  expect(mac.callsOf(LibraryService.save)).toEqual([]);
+  expect(spark.callsOf(LibraryService.save)).toEqual([]);
 });
 
 test("closing and reopening Screens recovers a conflicted draft via the page-level retained store", async () => {
   const spark = testWindowPort();
   let calls = 0;
-  spark.on(LibraryService.savePatch, () => {
+  spark.on(LibraryService.save, () => {
     calls += 1;
     if (calls === 1) throw new FileChanged({ rev: 6 });
     return { rev: 7 };
   });
-  spark.set(LibraryService.fileParts, fileAt("reopen", "Spark App", 5, design("Original")), {
+  spark.set(LibraryService.file, fileAt("reopen", "Spark App", 5, design("Original")), {
     file: "reopen",
   });
   const peers = testPeers([{ name: "Spark", port: spark, icon: "server", here: true }], { views });
@@ -680,10 +672,10 @@ test("closing and reopening Screens recovers a conflicted draft via the page-lev
   });
   await act(async () => r1.unmount());
   c1.remove();
-  expect(spark.callsOf(LibraryService.savePatch)).toHaveLength(1);
+  expect(spark.callsOf(LibraryService.save)).toHaveLength(1);
 
   // Meanwhile another editor wrote a conflicting rev 6 on the same layer.
-  spark.set(LibraryService.fileParts, fileAt("reopen", "Spark App", 6, design("Agent Edit")), {
+  spark.set(LibraryService.file, fileAt("reopen", "Spark App", 6, design("Agent Edit")), {
     file: "reopen",
   });
 
@@ -711,7 +703,7 @@ test("closing and reopening Screens recovers a conflicted draft via the page-lev
   // Resolving with "mine" saves the recovered draft cleanly onto rev 6 -> rev 7.
   await act(async () => seen.current?.resolve("mine"));
   await act(() => new Promise((done) => setTimeout(done, 320)));
-  expect(spark.callsOf(LibraryService.savePatch)).toHaveLength(2);
+  expect(spark.callsOf(LibraryService.save)).toHaveLength(2);
   expect(seen.current?.save.kind).toBe("saved");
   expect(seen.current?.rev).toBe(7);
 });

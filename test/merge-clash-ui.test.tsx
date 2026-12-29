@@ -192,8 +192,8 @@ describe("agent clash text in outline and feedback", () => {
             const quark = yield* runQuark({ folder });
             const made = answer(yield* quark.agent.call(Design.create, { title: "Plants" }));
             const file = made.file as string;
-            const opened = yield* quark.call(Library.wholeFile, { file });
-            yield* quark.call(Library.savePatch, {
+            const opened = yield* quark.call(Library.open, { file });
+            yield* quark.call(Library.save, {
               file,
               base: opened.rev,
               patch: partsOf(base),
@@ -207,11 +207,11 @@ describe("agent clash text in outline and feedback", () => {
             });
 
             // Person edits Title on the SAME screen (different layer!).
-            const rev2 = yield* quark.call(Library.wholeFile, { file });
+            const rev2 = yield* quark.call(Library.open, { file });
             const personDoc = edit(JSON.parse(rev2.doc) as DesignFile, [
               { op: "set", screen: "home", layers: ["title"], fields: { text: "Mira's plants" } },
             ]);
-            const rev3 = yield* quark.call(Library.savePatch, {
+            const rev3 = yield* quark.call(Library.save, {
               file,
               base: rev2.rev,
               patch: partsOf(personDoc),
@@ -266,7 +266,7 @@ describe("agent clash text in outline and feedback", () => {
             );
 
             // Keep with Yours on Title · Text keeps Button ("Try again") and preserves Mira's Title!
-            const waiting = yield* quark.call(Library.wholeFile, { file });
+            const waiting = yield* quark.call(Library.open, { file });
             const prop = waiting.proposals[0];
             if (!prop) throw new Error("no proposal");
             const seen = {
@@ -287,7 +287,7 @@ describe("agent clash text in outline and feedback", () => {
               replace: true,
               mine: ["layer:home/title.text"],
             });
-            const after = yield* quark.call(Library.wholeFile, { file });
+            const after = yield* quark.call(Library.open, { file });
             expect(after.rev).toBe(kept.rev);
             const afterDoc = JSON.parse(after.doc) as DesignFile;
             const home = screenById(afterDoc, "home");
@@ -295,12 +295,12 @@ describe("agent clash text in outline and feedback", () => {
             expect(home && findNode(home.root, "cta")?.text).toBe("Try again");
 
             // Undo of that Keep restores the exact pre-Keep document!
-            yield* quark.call(Library.savePatch, {
+            yield* quark.call(Library.save, {
               file,
               base: after.rev,
               patch: partsOf(personDoc),
             });
-            const undone = yield* quark.call(Library.wholeFile, { file });
+            const undone = yield* quark.call(Library.open, { file });
             expect(JSON.parse(undone.doc)).toEqual(personDoc);
           }),
         ),

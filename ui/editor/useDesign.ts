@@ -153,10 +153,7 @@ class SaveQueue {
       if (!this.detached) this.hooks.onChanged();
       return;
     }
-    const message =
-      problem.code === "UNKNOWN_METHOD"
-        ? "Not saved. Update Screens on both computers to save this file."
-        : (problem.message ?? "Screens couldn't save that.");
+    const message = problem.message ?? "Screens couldn't save that.";
     this.lastError = message;
     if (!this.detached) this.hooks.onState({ kind: "failed", message });
   }
@@ -180,16 +177,7 @@ class SaveQueue {
   }
 }
 
-/** Why a file didn't open. Another version of Screens there refuses the read: Matter answers
- * UNKNOWN_METHOD, or INVALID_INPUT for a state it doesn't have. */
-export const openFailure = ({ code }: { readonly code?: string }) =>
-  code === "UNKNOWN_METHOD" || code === "INVALID_INPUT"
-    ? "Update Screens on both computers to open this file."
-    : "Screens couldn't open this design.";
-
 export type Design = {
-  /** Why the file didn't open, in words. */
-  readonly failed: string | undefined;
   readonly open: OpenFile | null | undefined;
   readonly doc: DesignFile | undefined;
   readonly rev: number;
@@ -248,7 +236,7 @@ export function incomingStep(open: Pick<OpenFile, "rev" | "last">): {
 
 export function useDesign(file: string | undefined, computer?: string): Design {
   const key = file ? `${computer ?? ""}\0${file}` : undefined;
-  const read = useRead(Library.fileParts, file ? { file } : undefined);
+  const read = useRead(Library.file, file ? { file } : undefined);
   const [lastOpen, setLastOpen] = useState<{
     readonly key: string;
     readonly value: OpenFile | null;
@@ -267,7 +255,7 @@ export function useDesign(file: string | undefined, computer?: string): Design {
         : undefined;
   const incoming = useParts(readyValue?.doc);
 
-  const call = useLastingCall(Library.savePatch) as unknown as SaveCall;
+  const call = useLastingCall(Library.save) as unknown as SaveCall;
   // Undo of a Keep reopens the notes it resolved; Redo resolves them again.
   const keptCall = useCall(Notes.kept);
   const keptNotes = useRef<{ readonly key: string | undefined; readonly run: typeof keptCall.run }>(
@@ -532,9 +520,13 @@ export function useDesign(file: string | undefined, computer?: string): Design {
   const reload = useCallback(() => {
     if (!open || !file || !key) return;
     const doc = readParts(open.doc);
-    // A new queue: one kept from before an update saves as that version did.
-    queue.current?.detach(false);
-    queue.current = makeQueue(key, file, doc, open.rev);
+    const active = queue.current;
+    if (active && active.key === key) {
+      active.adopt(doc, open.rev, true);
+    } else {
+      active?.detach(false);
+      queue.current = makeQueue(key, file, doc, open.rev);
+    }
     retainedQueues().delete(key);
     setDraft({ key, file, doc, rev: open.rev });
     setSave({ kind: "saved" });
@@ -542,10 +534,8 @@ export function useDesign(file: string | undefined, computer?: string): Design {
 
   const matches = Boolean(draft && key && draft.key === key);
   const doc = matches ? draft?.doc : undefined;
-  const failed = read.kind === "failed" ? openFailure(read.problem) : undefined;
   return useMemo(
     () => ({
-      failed,
       open,
       doc,
       rev: matches && draft ? draft.rev : 1,
@@ -559,21 +549,6 @@ export function useDesign(file: string | undefined, computer?: string): Design {
       reload,
       resolve,
     }),
-    [
-      failed,
-      open,
-      doc,
-      matches,
-      draft,
-      save,
-      apply,
-      commitDoc,
-      undo,
-      redo,
-      past,
-      future,
-      reload,
-      resolve,
-    ],
+    [open, doc, matches, draft, save, apply, commitDoc, undo, redo, past, future, reload, resolve],
   );
 }

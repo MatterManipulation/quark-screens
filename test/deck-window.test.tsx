@@ -187,10 +187,10 @@ async function mount(run: ReturnType<typeof testWindowPort>) {
 test("Almost with no words marks and focuses the comment box and sends nothing; comments travel with whichever verdict is pressed", async () => {
   const run = testWindowPort();
   run.set(Library.files, { files: [], assets: "/assets", trash: [] });
-  run.set(Library.fileParts, waiting, { file: "f1" });
+  run.set(Library.file, waiting, { file: "f1" });
   run.on(Library.answer, () => {
     run.set(
-      Library.fileParts,
+      Library.file,
       {
         ...waiting,
         rev: 5,
@@ -271,14 +271,10 @@ test("clashes ask in place and retry with replace; failed telling keeps Done and
   };
   const run = testWindowPort();
   run.set(Library.files, { files: [], assets: "/assets", trash: [] });
-  run.set(Library.fileParts, oneCardWaiting, { file: "f1" });
+  run.set(Library.file, oneCardWaiting, { file: "f1" });
   run.on(Library.answer, (input) => {
     if (!input.replace) throw new ProposalClashes({ names: ["Home"] });
-    run.set(
-      Library.fileParts,
-      { ...oneCardWaiting, rev: 5, doc: after, proposals: [] },
-      { file: "f1" },
-    );
+    run.set(Library.file, { ...oneCardWaiting, rev: 5, doc: after, proposals: [] }, { file: "f1" });
     return { rev: 5, told: "failed" as const, why: "The agent session has ended." };
   });
 
@@ -324,15 +320,11 @@ test("arrow keys act only in the focused chat deck when two Screens cards sit in
   };
   const run = testWindowPort();
   run.set(Library.files, { files: [], assets: "/assets", trash: [] });
-  run.set(Library.fileParts, oneCardF1, { file: "f1" });
-  run.set(Library.fileParts, oneCardF2, { file: "f2" });
+  run.set(Library.file, oneCardF1, { file: "f1" });
+  run.set(Library.file, oneCardF2, { file: "f2" });
   run.on(Library.answer, (input) => {
     const file = input.file === "f1" ? oneCardF1 : oneCardF2;
-    run.set(
-      Library.fileParts,
-      { ...file, rev: 5, doc: after, proposals: [] },
-      { file: input.file },
-    );
+    run.set(Library.file, { ...file, rev: 5, doc: after, proposals: [] }, { file: input.file });
     return { rev: 5, told: "sent" as const };
   });
 
@@ -398,9 +390,9 @@ test("arrow keys act only in the focused chat deck when two Screens cards sit in
 test("a verdict and comment given in the chat card carry over when opening card 2 big", async () => {
   const run = testWindowPort();
   run.set(Library.files, { files: [], assets: "/assets", trash: [] });
-  run.set(Library.fileParts, waiting, { file: "f1" });
+  run.set(Library.file, waiting, { file: "f1" });
   run.on(Library.answer, () => {
-    run.set(Library.fileParts, { ...waiting, rev: 5, doc: after, proposals: [] }, { file: "f1" });
+    run.set(Library.file, { ...waiting, rev: 5, doc: after, proposals: [] }, { file: "f1" });
     return { rev: 5, told: "sent" as const };
   });
 
@@ -550,7 +542,7 @@ test("wide deck keeps the head on one line with an expandable sentence and parts
 
   const run = testWindowPort();
   run.set(Library.files, { files: [], assets: "/assets", trash: [] });
-  run.set(Library.fileParts, fileWithParts, { file: "f1" });
+  run.set(Library.file, fileWithParts, { file: "f1" });
 
   const wideHost = document.createElement("div");
   const previewHost = document.createElement("div");

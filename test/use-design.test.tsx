@@ -53,7 +53,7 @@ const textOf = (doc: DesignFile | undefined, id: string) =>
 
 /** The last save: its base, and the design it makes of `over`, the file at that base. */
 const lastSave = (run: ReturnType<typeof testWindowPort>, over: DesignFile) => {
-  const saved = run.callsOf(Library.savePatch).at(-1);
+  const saved = run.callsOf(Library.save).at(-1);
   return { base: saved?.base, doc: saved && withPatch(over, saved.patch) };
 };
 
@@ -97,15 +97,15 @@ async function mount(run: ReturnType<typeof testWindowPort>) {
 }
 
 const arrive = (run: ReturnType<typeof testWindowPort>, file: OpenFile) =>
-  act(async () => run.set(Library.fileParts, file, { file: "f1" }));
+  act(async () => run.set(Library.file, file, { file: "f1" }));
 /** Longer than the save delay. */
 const settle = () => act(() => new Promise((done) => setTimeout(done, 400)));
 
 function start() {
   const run = testWindowPort();
   let rev = 5;
-  run.set(Library.fileParts, fileAt(4, design("Matter", "Desk")), { file: "f1" });
-  run.on(Library.savePatch, () => ({ rev: ++rev }));
+  run.set(Library.file, fileAt(4, design("Matter", "Desk")), { file: "f1" });
+  run.on(Library.save, () => ({ rev: ++rev }));
   return run;
 }
 
@@ -131,7 +131,7 @@ test("a clash with another window stops saving and asks which to keep", async ()
   await arrive(run, fileAt(5, design("Tomas", "Desk")));
   await settle();
 
-  expect(run.callsOf(Library.savePatch)).toEqual([]);
+  expect(run.callsOf(Library.save)).toEqual([]);
   expect(editor.now().save).toEqual({ kind: "clash", names: ["Pair · Text"] });
   expect(textOf(editor.now().doc, "pair")).toBe("Mira");
 
@@ -179,7 +179,7 @@ test("taking theirs alone saves nothing", async () => {
   await act(async () => editor.now().resolve("theirs"));
   await settle();
   expect(textOf(editor.now().doc, "pair")).toBe("Tomas");
-  expect(run.callsOf(Library.savePatch)).toEqual([]);
+  expect(run.callsOf(Library.save)).toEqual([]);
   expect(editor.now().save.kind).toBe("saved");
 });
 
@@ -210,12 +210,12 @@ test("an edit saves the screen it changed alone, however many the file has", asy
     ...design("Matter", "Desk"),
     pages: [{ id: "p1", name: "Flows", screens: [...(page?.screens ?? []), ...more] }],
   };
-  run.set(Library.fileParts, fileAt(4, large), { file: "f1" });
-  run.on(Library.savePatch, () => ({ rev: 5 }));
+  run.set(Library.file, fileAt(4, large), { file: "f1" });
+  run.on(Library.save, () => ({ rev: 5 }));
   const editor = await mount(run);
   await act(async () => void editor.now().apply(typed("Mira"), "Text"));
   await settle();
-  const saved = run.callsOf(Library.savePatch).at(-1);
+  const saved = run.callsOf(Library.save).at(-1);
   expect(Object.keys(saved?.patch ?? {})).toEqual(["screen:pair"]);
   expect(textOf(lastSave(run, large).doc, "pair")).toBe("Mira");
 });
@@ -233,7 +233,7 @@ test("a change from elsewhere leaves the screens it didn't touch as they were re
 
 test("opening another file during a clash leaves no question behind", async () => {
   const run = start();
-  run.set(Library.fileParts, { ...fileAt(2, design("Desk", "Desk")), id: "f2" }, { file: "f2" });
+  run.set(Library.file, { ...fileAt(2, design("Desk", "Desk")), id: "f2" }, { file: "f2" });
   const editor = await mount(run);
   await act(async () => void editor.now().apply(typed("Mira"), "Text"));
   await arrive(run, fileAt(5, design("Tomas", "Desk")));

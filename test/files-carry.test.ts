@@ -107,8 +107,8 @@ describe("a design file moves whole and can't be lost", () => {
             expect(opened.title).toBe("Studio desk 2");
             expect(existsSync(join(safety, "2026-01-01T00-00-00Z-timer"))).toBe(false);
             expect(opened.id).not.toBe(file);
-            const original = yield* quark.call(Library.wholeFile, { file });
-            const copy = yield* quark.call(Library.wholeFile, { file: opened.id });
+            const original = yield* quark.call(Library.open, { file });
+            const copy = yield* quark.call(Library.open, { file: opened.id });
             expect(copy.doc).toBe(original.doc);
             expect(copy.rev).toBe(original.rev);
             const versionsOf = (id: string) =>
@@ -141,9 +141,7 @@ describe("a design file moves whole and can't be lost", () => {
             const listed = answer(yield* quark.agent.call(Design.list, {}));
             expect(JSON.stringify(listed)).not.toContain(opened.id);
             yield* quark.call(Library.restoreFile, { file: opened.id });
-            expect((yield* quark.call(Library.wholeFile, { file: opened.id })).doc).toBe(
-              original.doc,
-            );
+            expect((yield* quark.call(Library.open, { file: opened.id })).doc).toBe(original.doc);
 
             // Delete for good takes a safety copy first, which brings it back as a new file.
             yield* quark.call(Library.remove, { file: opened.id });
@@ -157,9 +155,7 @@ describe("a design file moves whole and can't be lost", () => {
               copy: before?.name ?? "",
               file: opened.id,
             });
-            expect((yield* quark.call(Library.wholeFile, { file: back.id })).doc).toBe(
-              original.doc,
-            );
+            expect((yield* quark.call(Library.open, { file: back.id })).doc).toBe(original.doc);
 
             // The agent: a whole file out to a path, and a copy of it in as a new file.
             const out = join(outside, "for Tomas.screens");
@@ -186,7 +182,7 @@ describe("a design file moves whole and can't be lost", () => {
             expect(quark.asked.length).toBe(asked + 1);
             expect(JSON.stringify(quark.asked.at(-1))).toMatch(/Open a copy of damaged\.screens\?/);
             expect(JSON.stringify(refused2)).toMatch(/A picture in it is damaged/);
-            expect((yield* quark.call(Library.wholeFile, { file: created.file })).doc).toBe(
+            expect((yield* quark.call(Library.open, { file: created.file })).doc).toBe(
               original.doc,
             );
           }),

@@ -24,7 +24,7 @@ type Problem = { readonly message?: string };
 export function useKept({ id: file, rev, doc }: OpenFile) {
   const [kept, setKept] = useState<Kept>();
   const [problem, setProblem] = useState<string>();
-  const save = useCall(Library.savePatch);
+  const save = useCall(Library.save);
 
   useEffect(() => {
     if (!kept) return;

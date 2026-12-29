@@ -175,7 +175,7 @@ export function Deck({
 }: Props) {
   const scheme = useMatterVariables()["color-scheme"];
   const answerCall = useCall(Library.answer);
-  const saveCall = useCall(Library.savePatch);
+  const saveCall = useCall(Library.save);
 
   const liveProposal = open.proposals[0];
   const liveDeck = deckOptionOf(liveProposal);

@@ -142,7 +142,7 @@ export const makeCore = Effect.gen(function* () {
     };
   };
   const files = yield* State.memory(Library.files, summaries());
-  const held = new Map<string, Set<QuarkState<typeof Library.fileParts>>>();
+  const held = new Map<string, Set<QuarkState<typeof Library.file>>>();
 
   const aboutOf = (entry: Entry): Omit<OpenFile, "doc"> => ({
     id: entry.row.id,

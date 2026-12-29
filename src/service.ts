@@ -290,17 +290,15 @@ export const Library = defineService("library", {
     assets: Schema.String,
     trash: Schema.Array(DeletedSummary),
   }),
-  /** A member whose shape changes takes a new name, so another version of Screens on another
-   * computer is refused it and says so. */
-  fileParts: { input: { file: id }, state: Schema.NullOr(OpenFile) },
+  file: { input: { file: id }, state: Schema.NullOr(OpenFile) },
   /** A file once, its design whole as JSON text. */
-  wholeFile: {
+  open: {
     input: { file: id },
     output: Schema.Struct({ ...OpenFile.fields, doc: Schema.String }),
     errors: [FileGone],
   },
   /** `patch` holds the parts that differ from the design at `base`. */
-  savePatch: {
+  save: {
     input: { file: id, base: rev, patch: Parts, note: optional(note) },
     output: Schema.Struct({ rev }),
     errors: [FileGone, FileChanged, EditRejected, StoreFailed],
@@ -448,7 +446,7 @@ export const Library = defineService("library", {
       /** The library Version it would pin. */
       rev,
       note: optional(Schema.String),
-      /** Both sides whole, as JSON text. */
+      /** Both sides as JSON text, as OpenFile.doc. */
       currentDoc: Schema.String,
       updatedDoc: Schema.String,
       /** Screens the update changes, by ID. */

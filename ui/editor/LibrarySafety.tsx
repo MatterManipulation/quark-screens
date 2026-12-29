@@ -74,7 +74,7 @@ export function LibrarySafety({
   const now = useNow();
   const list = copies.kind === "ready" ? copies.value.copies : [];
   return (
-    <ModalBackdrop onClose={onClose}>
+    <ModalBackdrop onClose={onClose} dismissible={!bring.busy}>
       <ModalPanel
         aria-labelledby="screens-safety-title"
         width="medium"

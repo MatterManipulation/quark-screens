@@ -1,0 +1,138 @@
+// A file is checked again after every edit; the parts that passed and didn't change are not.
+import { describe, expect, test } from "vitest";
+import { applyOps } from "../src/model/edit.js";
+import { mergeDocs } from "../src/model/merge.js";
+import type { DesignFile } from "../src/model/types.js";
+import { checkFile } from "../src/model/validate.js";
+
+const words = (id: string, fields = {}) => ({ id, type: "text", text: "Hi", ...fields });
+const screen = (id: string, children: readonly object[]) => ({
+  id,
+  name: id,
+  x: 0,
+  y: 0,
+  w: 390,
+  h: 844,
+  root: { id: "root", type: "frame", children: [{ id: "i", type: "icon", icon: id }, ...children] },
+});
+const design = (...screens: readonly object[]) =>
+  ({
+    format: 2,
+    tokens: { modes: ["light"], set: { ink: { type: "color", value: "#111111" } } },
+    breakpoints: { desk: 1280 },
+    assets: { pic: { name: "a.png", type: "image/png", w: 1, h: 1, bytes: 1 } },
+    motions: { orb: { name: "Orb", code: "export default () => ({})" } },
+    components: {
+      card: { name: "Card", root: { id: "c", type: "frame", children: [words("in")] } },
+    },
+    libraries: {
+      kit: {
+        file: "f",
+        title: "Kit",
+        rev: 1,
+        components: { button: { name: "Button", root: { id: "b", type: "frame", children: [] } } },
+      },
+    },
+    pages: [{ id: "p", name: "P", screens }],
+  }) as unknown as DesignFile;
+const uses = {
+  tokens: words("t", { color: "{ink}" }),
+  breakpoints: words("t", { at: { desk: { size: 20 } } }),
+  assets: { id: "p", type: "image", src: "pic", w: 9, h: 9 },
+  motions: { id: "m", type: "canvas", motion: "orb", w: 9, h: 9 },
+  components: { id: "x", type: "instance", of: "card" },
+  libraries: { id: "x", type: "instance", of: "kit.button" },
+};
+const [good, bad] = [words("t", { size: 12 }), words("t", { size: "big" })];
+
+const problems = (file: unknown, icon?: (name: string) => boolean) => {
+  const checked = checkFile(file, { icon });
+  return checked.ok ? [] : checked.problems;
+};
+/** The icons a check asks about: one a screen, named as it is, so what was checked shows. */
+const asked = (file: unknown, icons: string[], icon: (name: string) => boolean) => {
+  icons.splice(0);
+  expect(problems(file, icon)).toEqual([]);
+  return [...icons];
+};
+const listening = () => {
+  const icons: string[] = [];
+  return { icons, icon: (name: string) => icons.push(name) > 0 };
+};
+
+describe("a screen that passed", () => {
+  test.each(Object.entries(uses))("is refused once the %s it uses are gone", (part, layer) => {
+    const file = design(screen("a", [layer]));
+    expect(problems(file)).toEqual([]);
+    const without = { ...file, [part]: part === "tokens" ? { modes: ["light"], set: {} } : {} };
+    expect(problems(without)).not.toEqual([]);
+    expect(problems(without)).toEqual(problems(structuredClone(without)));
+  });
+
+  test("is refused by a reader that doesn't know its icon", () => {
+    const file = design(screen("a", []));
+    expect(problems(file)).toEqual([]);
+    expect(problems(file, () => false).map(({ at }) => at)).toEqual(["screens/a/root/i"]);
+  });
+
+  test("still can't share its ID", () => {
+    const file = design(screen("a", [good]));
+    expect(problems(file)).toEqual([]);
+    const twice = [...file.pages, { ...file.pages[0], id: "q" }];
+    expect(problems({ ...file, pages: twice }).map(({ at }) => at)).toEqual(["screens/a"]);
+  });
+});
+
+test("an instance is held to a component that passed before it", () => {
+  const file = design(screen("a", [uses.components]));
+  expect(problems(file)).toEqual([]);
+  const wrong = screen("b", [{ ...uses.components, props: { Label: "Go" } }]);
+  const pages = [{ id: "p", name: "P", screens: [wrong] }];
+  expect(problems({ ...file, pages }).map(({ at }) => at)).toEqual(["screens/b/root/x"]);
+});
+
+test("a broken screen or component is refused each time, in the file's order", () => {
+  const file = design(screen("a", [bad]), screen("b", [good]), screen("c", [bad]));
+  const broken = { ...file, components: { card: { name: "", root: { id: "c", type: "frame" } } } };
+  for (const _ of [1, 2])
+    expect(problems(broken).map(({ at }) => at)).toEqual([
+      "components/card",
+      "screens/a/root/t",
+      "screens/c/root/t",
+    ]);
+});
+
+test("a problem left out of a full list is told once the others are fixed", () => {
+  const last = screen("last", [bad]);
+  const others = Array.from({ length: 8 }, (_, n) => screen(`s${n}`, [bad]));
+  const file = design(...others, last);
+  expect(problems(file).map(({ at }) => at)).not.toContain("screens/last/root/t");
+  const fixed = { ...file, pages: [{ id: "p", name: "P", screens: [last] }] };
+  expect(problems(fixed).map(({ at }) => at)).toEqual(["screens/last/root/t"]);
+});
+
+describe("only what changed is checked again", () => {
+  const file = design(screen("a", [good]), screen("b", [good]), screen("c", [good]));
+  const edit = (of: DesignFile, id: string, icon: (name: string) => boolean) => {
+    const op = { op: "set", screen: id, layers: ["t"], fields: { text: id } } as const;
+    const result = applyOps(of, [op], { icon });
+    if (!result.ok) throw new Error(result.problems[0]?.message);
+    return result.file;
+  };
+
+  test("after an edit", () => {
+    const { icons, icon } = listening();
+    expect(asked(file, icons, icon)).toEqual(["a", "b", "c"]);
+    icons.splice(0);
+    edit(file, "b", icon);
+    expect(icons).toEqual(["b"]);
+  });
+
+  test("after two edits made side by side are merged", () => {
+    const { icons, icon } = listening();
+    const [ours, theirs] = [edit(file, "a", icon), edit(file, "b", icon)];
+    const merged = mergeDocs(file, ours, theirs);
+    expect(merged.clashes).toEqual([]);
+    expect(asked(merged.doc, icons, icon)).toEqual(["a"]);
+  });
+});

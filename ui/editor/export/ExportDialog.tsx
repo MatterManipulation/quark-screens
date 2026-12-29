@@ -17,7 +17,7 @@ import { stillPlan } from "../../../src/export/still.js";
 import { screenById } from "../../../src/model/edit.js";
 import { assetUrlIn } from "../../../src/model/files.js";
 import { type FileSummary, Library } from "../../../src/service.js";
-import { parseDoc } from "../useDesign.js";
+import { openFailure, parseDoc } from "../useDesign.js";
 import { useVersionDoc } from "../versions/useVersionDoc.js";
 import { versionChoices } from "../versions/words.js";
 import { PacketPane } from "./PacketPane.js";
@@ -36,7 +36,7 @@ export function ExportDialog({
   client: QuarkClient;
   onClose: () => void;
 }) {
-  const opened = useRead(Library.open, { file: file.id });
+  const opened = useRead(Library.wholeFile, { file: file.id });
   const { assets } = useLive(Library.files);
   const now = useMemo(
     () =>
@@ -162,7 +162,7 @@ export function ExportDialog({
               tone={opened.kind === "failed" || picked.kind === "gone" ? "danger" : "loading"}
             >
               {opened.kind === "failed"
-                ? "This file couldn't be opened."
+                ? openFailure(opened.problem)
                 : picked.kind === "gone"
                   ? "That Version isn't kept any more."
                   : "Opening…"}

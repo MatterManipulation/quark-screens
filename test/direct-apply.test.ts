@@ -127,7 +127,7 @@ describe("direct apply by default; proposals on option, boundary or conflict", (
             });
 
             // The person edits and saves the file (setting touched = true).
-            const opened = yield* quark.call(Library.open, { file });
+            const opened = yield* quark.call(Library.wholeFile, { file });
             const doc1 = JSON.parse(opened.doc) as DesignFile;
             const personDoc1: DesignFile = {
               ...doc1,
@@ -144,7 +144,7 @@ describe("direct apply by default; proposals on option, boundary or conflict", (
                 })),
               })),
             };
-            const afterPerson1 = yield* quark.call(Library.save, {
+            const afterPerson1 = yield* quark.call(Library.savePatch, {
               file,
               base: opened.rev,
               patch: partsOf(personDoc1),
@@ -161,7 +161,7 @@ describe("direct apply by default; proposals on option, boundary or conflict", (
             );
             expect(direct.proposal).toBeUndefined();
             expect(direct.rev).toBe(afterPerson1.rev + 1);
-            const afterDirect = yield* quark.call(Library.open, { file });
+            const afterDirect = yield* quark.call(Library.wholeFile, { file });
             expect(afterDirect.proposals).toEqual([]);
             expect(afterDirect.last?.kind).toBe("agent");
             expect(incomingStep(afterDirect).label).toMatch(/'s edit$/);
@@ -205,7 +205,7 @@ describe("direct apply by default; proposals on option, boundary or conflict", (
                 })),
               })),
             };
-            const afterPerson2 = yield* quark.call(Library.save, {
+            const afterPerson2 = yield* quark.call(Library.savePatch, {
               file,
               base: baseBeforePerson2,
               patch: partsOf(personDoc2),
@@ -220,7 +220,7 @@ describe("direct apply by default; proposals on option, boundary or conflict", (
             );
             expect(merged.proposal).toBeUndefined();
             expect(merged.rev).toBe(afterPerson2.rev + 1);
-            const afterMerge = yield* quark.call(Library.open, { file });
+            const afterMerge = yield* quark.call(Library.wholeFile, { file });
             expect(afterMerge.proposals).toEqual([]);
             expect(textOf(afterMerge.doc, "title")).toBe("Tomas's studio");
             expect(textOf(afterMerge.doc, "cta")).toBe("Next");
@@ -243,7 +243,7 @@ describe("direct apply by default; proposals on option, boundary or conflict", (
                 })),
               })),
             };
-            yield* quark.call(Library.save, {
+            yield* quark.call(Library.savePatch, {
               file,
               base: baseBeforeConflict,
               patch: partsOf(personDoc3),
@@ -264,7 +264,7 @@ describe("direct apply by default; proposals on option, boundary or conflict", (
               }),
             );
             expect(conflicted.proposal).toMatch(/Conflicts/);
-            const withProposal = yield* quark.call(Library.open, { file });
+            const withProposal = yield* quark.call(Library.wholeFile, { file });
             expect(withProposal.proposals).toHaveLength(1);
             expect(textOf(withProposal.doc, "title")).toBe("Person title");
             const clashOut = answer(yield* quark.agent.call(Design.outline, { file }));

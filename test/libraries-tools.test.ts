@@ -61,14 +61,14 @@ describe("libraries through the window and the agent's tools", () => {
             expect(before?.latestSavedRev).toBeUndefined();
 
             // The window links it: its head becomes a saved Version, and the link pins it.
-            const opened = yield* quark.call(Library.open, { file: app });
+            const opened = yield* quark.call(Library.wholeFile, { file: app });
             const linked = yield* quark.call(Library.linkLibrary, {
               file: app,
               base: opened.rev,
               id: "studio",
               from: kit,
             });
-            const kitRev = (yield* quark.call(Library.open, { file: kit })).rev;
+            const kitRev = (yield* quark.call(Library.wholeFile, { file: kit })).rev;
             expect(linked.version).toBe(kitRev);
             yield* quark.until(Library.files, (state) =>
               state.files.some((item) => item.id === kit && item.latestSavedRev === kitRev),
@@ -133,7 +133,7 @@ describe("libraries through the window and the agent's tools", () => {
             });
             const updated = JSON.parse(preview.updatedDoc) as DesignFile;
             expect(updated.libraries?.studio?.components?.button?.root.fill).toBe("#ff3366");
-            const now = yield* quark.call(Library.open, { file: app });
+            const now = yield* quark.call(Library.wholeFile, { file: app });
             const pulled = yield* quark.call(Library.pullLibraryUpdate, {
               file: app,
               base: now.rev,
@@ -158,7 +158,7 @@ describe("libraries through the window and the agent's tools", () => {
               id: "studio",
             });
             const done = JSON.parse(
-              (yield* quark.call(Library.open, { file: app })).doc,
+              (yield* quark.call(Library.wholeFile, { file: app })).doc,
             ) as DesignFile;
             expect(unlinked.rev).toBe(copied.rev + 1);
             expect(done.libraries).toBeUndefined();
@@ -185,7 +185,7 @@ describe("libraries through the window and the agent's tools", () => {
 
             // Work after the newest saved Version is never linked unasked, nor saved for it.
             yield* quark.agent.call(Design.edit, { file: kit, ops: [buttonOp("#00aa55")] });
-            const wip = (yield* quark.call(Library.open, { file: kit })).rev;
+            const wip = (yield* quark.call(Library.wholeFile, { file: kit })).rev;
             const third = answer(yield* quark.agent.call(Design.create, { title: "Ana's app" }))
               .file as string;
             const atSaved = answer(

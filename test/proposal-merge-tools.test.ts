@@ -60,8 +60,8 @@ describe("proposal merge and option checks through the tools", () => {
             const made = (yield* quark.call(Design.create, { title: "Studio desk" })) as {
               file: string;
             };
-            const opened = yield* quark.call(Library.open, { file: made.file });
-            yield* quark.call(Library.save, {
+            const opened = yield* quark.call(Library.wholeFile, { file: made.file });
+            yield* quark.call(Library.savePatch, {
               file: made.file,
               base: opened.rev,
               patch: partsOf(desk(JSON.parse(opened.doc) as DesignFile, "#1e66f5")),
@@ -104,9 +104,9 @@ describe("proposal merge and option checks through the tools", () => {
             const made = (yield* quark.call(Design.create, { title: "Studio desk" })) as {
               file: string;
             };
-            const opened = yield* quark.call(Library.open, { file: made.file });
+            const opened = yield* quark.call(Library.wholeFile, { file: made.file });
             const start = desk(JSON.parse(opened.doc) as DesignFile, "#1e66f5");
-            const saved = yield* quark.call(Library.save, {
+            const saved = yield* quark.call(Library.savePatch, {
               file: made.file,
               base: opened.rev,
               patch: partsOf(start),
@@ -118,7 +118,7 @@ describe("proposal merge and option checks through the tools", () => {
             });
 
             // Nothing changed since the agent began: the proposal is what Keep makes.
-            const waiting = yield* quark.call(Library.open, { file: made.file });
+            const waiting = yield* quark.call(Library.wholeFile, { file: made.file });
             const first = waiting.proposals[0]?.options[0];
             if (!first) throw new Error("no waiting change");
             const offered = withPatch(JSON.parse(waiting.doc) as DesignFile, first.patch);
@@ -126,12 +126,12 @@ describe("proposal merge and option checks through the tools", () => {
             expect(JSON.stringify(offered.pages)).toContain("Mira's desk");
 
             // Mira changes the shared brand colour while the proposal waits.
-            yield* quark.call(Library.save, {
+            yield* quark.call(Library.savePatch, {
               file: made.file,
               base: saved.rev,
               patch: partsOf(desk(start, "#d20f39")),
             });
-            const later = yield* quark.call(Library.open, { file: made.file });
+            const later = yield* quark.call(Library.wholeFile, { file: made.file });
             const option = later.proposals[0]?.options[0];
             if (!option) throw new Error("no waiting change");
             const merged = withPatch(JSON.parse(later.doc) as DesignFile, option.patch);

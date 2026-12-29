@@ -839,7 +839,7 @@ describe("the gallery opens the Workbench beside the Inspector", () => {
       trash: [],
     });
     run.set(
-      Library.file,
+      Library.fileParts,
       {
         id: "ds",
         title: "Matter Design System",
@@ -851,7 +851,7 @@ describe("the gallery opens the Workbench beside the Inspector", () => {
       { file: "ds" },
     );
     run.set(Notes.file, { notes: "[]", review: null }, { file: "ds" });
-    run.on(Library.save, (input) => {
+    run.on(Library.savePatch, (input) => {
       saves.push(input);
       return { rev: 2 };
     });

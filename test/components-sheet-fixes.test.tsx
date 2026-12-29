@@ -249,9 +249,9 @@ describe("P1: Board shortcuts & breakpoint guard on Components Sheet", () => {
       assets: "/assets",
       trash: [],
     });
-    run.set(Library.file, openFile("app", "App", 2, doc), { file: "app" });
+    run.set(Library.fileParts, openFile("app", "App", 2, doc), { file: "app" });
     run.set(Notes.file, { notes: "[]", review: null }, { file: "app" });
-    run.on(Library.save, (input) => {
+    run.on(Library.savePatch, (input) => {
       saves.push(input);
       return { rev: 3 };
     });
@@ -351,8 +351,8 @@ describe("P1: File-switch and stale-revision races on Library Preview, Pull, and
       },
     ];
     run.set(Library.files, { files, assets: "/assets", trash: [] });
-    run.set(Library.file, openFile("file-a", "File A", 4, docA), { file: "file-a" });
-    run.set(Library.file, openFile("file-b", "File B", 1, docB), { file: "file-b" });
+    run.set(Library.fileParts, openFile("file-a", "File A", 4, docA), { file: "file-a" });
+    run.set(Library.fileParts, openFile("file-b", "File B", 1, docB), { file: "file-b" });
     run.set(Notes.file, { notes: "[]", review: null }, { file: "file-a" });
     run.set(Notes.file, { notes: "[]", review: null }, { file: "file-b" });
 
@@ -502,9 +502,9 @@ describe("P1: File-switch and stale-revision races on Library Preview, Pull, and
       assets: "/assets",
       trash: [],
     });
-    run.set(Library.file, openFile("file-a", "File A", 4, doc), { file: "file-a" });
+    run.set(Library.fileParts, openFile("file-a", "File A", 4, doc), { file: "file-a" });
     run.set(Notes.file, { notes: "[]", review: null }, { file: "file-a" });
-    // RPC resolves with rev: 5 BEFORE Library.file subscription delivers rev: 5!
+    // RPC resolves with rev: 5 BEFORE Library.fileParts subscription delivers rev: 5!
     run.on(Library.detachComponent, () => ({ rev: 5, component: "button" }));
 
     const client = testClient();
@@ -534,7 +534,7 @@ describe("P1: File-switch and stale-revision races on Library Preview, Pull, and
       components: { ...doc.components, button: kitBtn },
     };
     await act(async () => {
-      run.set(Library.file, openFile("file-a", "File A", 5, updatedDoc), { file: "file-a" });
+      run.set(Library.fileParts, openFile("file-a", "File A", 5, updatedDoc), { file: "file-a" });
     });
     await settle();
 

@@ -83,8 +83,8 @@ describe("a Keep that takes nothing", () => {
               ],
             });
             // The agent stages a proposal (via boundary), then the person edits the same layer.
-            const touched = yield* quark.call(Library.open, { file });
-            const saved = yield* quark.call(Library.save, {
+            const touched = yield* quark.call(Library.wholeFile, { file });
+            const saved = yield* quark.call(Library.savePatch, {
               file,
               base: touched.rev,
               patch: partsOf(JSON.parse(touched.doc)),
@@ -111,7 +111,7 @@ describe("a Keep that takes nothing", () => {
               reply: { note: note.n, text: "My proposal greets Mira.", fix: true },
             });
             // Meanwhile the person writes the same words their own way.
-            const now = yield* quark.call(Library.open, { file });
+            const now = yield* quark.call(Library.wholeFile, { file });
             const doc = JSON.parse(now.doc) as DesignFile;
             const mine = {
               ...doc,
@@ -126,12 +126,12 @@ describe("a Keep that takes nothing", () => {
                 })),
               })),
             };
-            const edited = yield* quark.call(Library.save, {
+            const edited = yield* quark.call(Library.savePatch, {
               file,
               base: now.rev,
               patch: partsOf(mine as DesignFile),
             });
-            const waiting = yield* quark.call(Library.open, { file });
+            const waiting = yield* quark.call(Library.wholeFile, { file });
             const proposal = waiting.proposals[0];
             if (!proposal) throw new Error("no proposal");
             const seen = {
@@ -148,7 +148,7 @@ describe("a Keep that takes nothing", () => {
             // "Yours" on the only clash: nothing of the proposal is taken.
             const kept = yield* quark.call(Library.keep, { ...seen, replace: true, mine: parts });
             expect(kept.rev).toBe(edited.rev);
-            const after = yield* quark.call(Library.open, { file });
+            const after = yield* quark.call(Library.wholeFile, { file });
             expect(after.proposals).toEqual([]);
             const read = answer(yield* quark.agent.call(Feedback.feedback, { file, note: note.n }));
             expect(read).not.toHaveProperty("resolved");
@@ -224,7 +224,7 @@ describe("a change offered with a story", () => {
             expect(told.story).toContain("component:badge");
             expect(told.story).not.toContain("screen:help");
 
-            const waiting = yield* quark.call(Library.open, { file });
+            const waiting = yield* quark.call(Library.wholeFile, { file });
             const proposal = waiting.proposals[0];
             const cards = proposal?.options[0]?.cards ?? [];
             expect(cards.map((card) => [card.id, card.title])).toEqual([
@@ -245,7 +245,7 @@ describe("a change offered with a story", () => {
               ],
             });
             // Kept went into the file; sent back still waits; dropped is gone from both.
-            const after = yield* quark.call(Library.open, { file });
+            const after = yield* quark.call(Library.wholeFile, { file });
             const doc = JSON.parse(after.doc) as DesignFile;
             expect(JSON.stringify(doc.pages)).toContain("Hi Mira");
             expect(doc.pages.flatMap((page) => page.screens).map((s) => s.id)).not.toContain(
@@ -304,7 +304,7 @@ describe("a change offered with a story", () => {
                 },
               ],
             });
-            const waiting = yield* quark.call(Library.open, { file });
+            const waiting = yield* quark.call(Library.wholeFile, { file });
             const proposal = waiting.proposals[0];
             if (!proposal) throw new Error("no proposal");
             const done = yield* quark.call(Library.answer, {
@@ -318,7 +318,7 @@ describe("a change offered with a story", () => {
             expect(done.why).toBeTruthy();
             // Nothing waits any more.
             expect(done).not.toHaveProperty("waiting");
-            const after = yield* quark.call(Library.open, { file });
+            const after = yield* quark.call(Library.wholeFile, { file });
             expect(after.rev).toBe(done.rev);
             expect(after.doc).toContain("Hi Mira");
             expect(after.proposals).toEqual([]);
@@ -349,7 +349,7 @@ describe("a change offered with a story", () => {
               }),
             );
             expect(again.changed).toEqual([]);
-            const after = yield* quark.call(Library.open, { file });
+            const after = yield* quark.call(Library.wholeFile, { file });
             expect(after.proposals).toEqual([]);
           }),
         ),

@@ -41,21 +41,21 @@ export function libraryFiles(core: Core) {
     }
   };
   return {
-    file: Effect.fn(function* ({ file }: LibraryIn<"file">) {
+    fileParts: Effect.fn(function* ({ file }: LibraryIn<"fileParts">) {
       const entry = library.get(file);
-      const state = yield* State.memory(Library.file, entry ? openOf(entry) : null);
+      const state = yield* State.memory(Library.fileParts, entry ? openOf(entry) : null);
       const set = held.get(file) ?? new Set();
       set.add(state);
       held.set(file, set);
       yield* Effect.addFinalizer(() => Effect.sync(() => set.delete(state)));
       return { state };
     }),
-    open: Effect.fn(function* ({ file }: LibraryIn<"open">) {
+    wholeFile: Effect.fn(function* ({ file }: LibraryIn<"wholeFile">) {
       const entry = library.get(file);
       if (!entry) return yield* new FileGone();
       return { ...aboutOf(entry), doc: encode(entry.doc) };
     }),
-    save: Effect.fn(function* ({ file, base, patch, note }: LibraryIn<"save">) {
+    savePatch: Effect.fn(function* ({ file, base, patch, note }: LibraryIn<"savePatch">) {
       const entry = library.get(file);
       if (!entry) return yield* new FileGone();
       if (entry.row.rev !== base) return yield* new FileChanged({ rev: entry.row.rev });

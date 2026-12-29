@@ -77,8 +77,8 @@ describe("partial Keep through the quark", () => {
             const made = (yield* quark.call(Design.create, { title: "Studio desk" })) as {
               file: string;
             };
-            const opened = yield* quark.call(Library.open, { file: made.file });
-            yield* quark.call(Library.save, {
+            const opened = yield* quark.call(Library.wholeFile, { file: made.file });
+            yield* quark.call(Library.savePatch, {
               file: made.file,
               base: opened.rev,
               patch: partsOf(desk(JSON.parse(opened.doc) as DesignFile)),
@@ -108,7 +108,7 @@ describe("partial Keep through the quark", () => {
             });
 
             // Meanwhile Mira changes Home's headline and, separately, the accent.
-            const before = yield* quark.call(Library.open, { file: made.file });
+            const before = yield* quark.call(Library.wholeFile, { file: made.file });
             const hers = JSON.parse(before.doc) as DesignFile;
             const edited: DesignFile = {
               ...hers,
@@ -134,13 +134,13 @@ describe("partial Keep through the quark", () => {
                 ),
               })),
             };
-            yield* quark.call(Library.save, {
+            yield* quark.call(Library.savePatch, {
               file: made.file,
               base: before.rev,
               patch: partsOf(edited),
             });
 
-            const waiting = yield* quark.call(Library.open, { file: made.file });
+            const waiting = yield* quark.call(Library.wholeFile, { file: made.file });
             const proposal = waiting.proposals[0];
             if (!proposal) throw new Error("no proposal");
             const parts = proposal.options[0]?.parts ?? [];
@@ -172,7 +172,7 @@ describe("partial Keep through the quark", () => {
               parts: ["screen:failed"],
               mine: ["token:color.accent"],
             });
-            const after = yield* quark.call(Library.open, { file: made.file });
+            const after = yield* quark.call(Library.wholeFile, { file: made.file });
             expect(after.rev).toBe(done.rev);
             expect(words(after.doc, "failed", "retry")).toBe("Try again");
             expect(words(after.doc, "home", "headline")).toBe("Hello Mira");
@@ -193,7 +193,7 @@ describe("partial Keep through the quark", () => {
             expect(stale).toMatchObject({ code: "SCREENS_FILE_CHANGED" });
 
             yield* quark.call(Library.discard, { file: made.file, proposal: proposal.id });
-            const clean = yield* quark.call(Library.open, { file: made.file });
+            const clean = yield* quark.call(Library.wholeFile, { file: made.file });
             expect(clean.proposals).toEqual([]);
             expect(tokenIn(clean.doc, "color.paper")?.value).toBe("#ffffff");
           }),

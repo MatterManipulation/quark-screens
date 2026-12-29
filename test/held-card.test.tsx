@@ -106,12 +106,12 @@ async function mount(run: ReturnType<typeof testWindowPort>) {
 test("Keep in the card keeps the reviewed revision; Undo saves the design from before", async () => {
   const run = testWindowPort();
   run.set(Library.files, { files: [], assets: "/assets", trash: [] });
-  run.set(Library.file, waiting, { file: "f1" });
+  run.set(Library.fileParts, waiting, { file: "f1" });
   run.on(Library.keep, () => {
-    run.set(Library.file, { ...waiting, rev: 5, doc: after, proposals: [] }, { file: "f1" });
+    run.set(Library.fileParts, { ...waiting, rev: 5, doc: after, proposals: [] }, { file: "f1" });
     return { rev: 5 };
   });
-  run.on(Library.save, () => ({ rev: 6 }));
+  run.on(Library.savePatch, () => ({ rev: 6 }));
   const card = await mount(run);
 
   expect(card.container.textContent).toContain("Tomas changed Pair");
@@ -122,7 +122,7 @@ test("Keep in the card keeps the reviewed revision; Undo saves the design from b
   expect(card.container.textContent).toContain("Kept Tomas's change");
 
   await card.press("Undo");
-  const [undo] = run.callsOf(Library.save);
+  const [undo] = run.callsOf(Library.savePatch);
   expect(undo?.base).toBe(5);
   expect(withPatch(readParts(after), undo?.patch ?? {})).toEqual(design("Matter"));
 });
@@ -130,9 +130,9 @@ test("Keep in the card keeps the reviewed revision; Undo saves the design from b
 test("Undo goes once the file moved past the revision Keep made", async () => {
   const run = testWindowPort();
   run.set(Library.files, { files: [], assets: "/assets", trash: [] });
-  run.set(Library.file, waiting, { file: "f1" });
+  run.set(Library.fileParts, waiting, { file: "f1" });
   run.on(Library.keep, () => {
-    run.set(Library.file, { ...waiting, rev: 5, doc: after, proposals: [] }, { file: "f1" });
+    run.set(Library.fileParts, { ...waiting, rev: 5, doc: after, proposals: [] }, { file: "f1" });
     return { rev: 5 };
   });
   const card = await mount(run);
@@ -140,7 +140,7 @@ test("Undo goes once the file moved past the revision Keep made", async () => {
   expect(card.container.textContent).toContain("Kept");
 
   await act(async () =>
-    run.set(Library.file, { ...waiting, rev: 6, doc: after, proposals: [] }, { file: "f1" }),
+    run.set(Library.fileParts, { ...waiting, rev: 6, doc: after, proposals: [] }, { file: "f1" }),
   );
   expect(card.container.textContent).not.toContain("Kept");
 });
@@ -148,7 +148,7 @@ test("Undo goes once the file moved past the revision Keep made", async () => {
 test("Compare shows one side at a time, now first", async () => {
   const run = testWindowPort();
   run.set(Library.files, { files: [], assets: "/assets", trash: [] });
-  run.set(Library.file, waiting, { file: "f1" });
+  run.set(Library.fileParts, waiting, { file: "f1" });
   const card = await mount(run);
   expect(card.container.textContent).toContain("Pair Studio desk");
 
@@ -161,7 +161,7 @@ test("Compare shows one side at a time, now first", async () => {
 
 const clashing = (run: ReturnType<typeof testWindowPort>) => {
   run.set(Library.files, { files: [], assets: "/assets", trash: [] });
-  run.set(Library.file, waiting, { file: "f1" });
+  run.set(Library.fileParts, waiting, { file: "f1" });
   run.on(Library.keep, (input) => {
     if (!input.replace) throw new ProposalClashes({ names: ["Pair"] });
     return { rev: 5 };
@@ -197,7 +197,7 @@ test("Keep over your changes closes when the agent changes its proposal meanwhil
   if (!first) throw new Error("no proposal");
   await act(async () =>
     run.set(
-      Library.file,
+      Library.fileParts,
       {
         ...waiting,
         proposals: [
@@ -217,7 +217,7 @@ test("Keep over your changes closes when the file changes meanwhile", async () =
   clashing(run);
   const card = await mount(run);
   await card.press("Keep");
-  await act(async () => run.set(Library.file, { ...waiting, rev: 5 }, { file: "f1" }));
+  await act(async () => run.set(Library.fileParts, { ...waiting, rev: 5 }, { file: "f1" }));
   expect(card.container.textContent).not.toContain("Keep Tomas's version");
   expect(card.container.textContent).toContain("Tomas changed Pair");
 });
@@ -244,9 +244,9 @@ test("the card shows the agent's options, one tap each, and Keep keeps the picke
       },
     ],
   };
-  run.set(Library.file, offered, { file: "f1" });
+  run.set(Library.fileParts, offered, { file: "f1" });
   run.on(Library.keep, () => {
-    run.set(Library.file, { ...offered, rev: 5, doc: bold, proposals: [] }, { file: "f1" });
+    run.set(Library.fileParts, { ...offered, rev: 5, doc: bold, proposals: [] }, { file: "f1" });
     return { rev: 5 };
   });
   const card = await mount(run);
@@ -275,7 +275,7 @@ test("Compare in the card shows what Keep would make over your later changes", a
   const patch = partsOf(design("Pair Studio desk, with Mira's colours"));
   const option = { ...first.options[0], patch } as (typeof first.options)[number];
   run.set(
-    Library.file,
+    Library.fileParts,
     { ...waiting, proposals: [{ ...first, options: [option] }] },
     { file: "f1" },
   );

@@ -1147,6 +1147,8 @@ export function EditorPlace({ params, client }: PlaceProps<typeof views, "main">
               onDetachComponent={(id) => void detachComponent(id)}
               onApply={apply}
             />
+          ) : !doc && design.failed ? (
+            <ListState tone="danger">{design.failed}</ListState>
           ) : !doc || !page ? (
             <ListState
               tone={

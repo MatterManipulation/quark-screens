@@ -179,13 +179,13 @@ describe("read spec and Ready through the quark", () => {
             const made = (yield* quark.call(Design.create, { title: "Studio desk" })) as {
               file: string;
             };
-            const opened = yield* quark.call(Library.open, { file: made.file });
-            yield* quark.call(Library.save, {
+            const opened = yield* quark.call(Library.wholeFile, { file: made.file });
+            yield* quark.call(Library.savePatch, {
               file: made.file,
               base: opened.rev,
               patch: partsOf(file),
             });
-            const saved = yield* quark.call(Library.open, { file: made.file });
+            const saved = yield* quark.call(Library.wholeFile, { file: made.file });
             const ready: DesignFile = {
               ...file,
               pages: file.pages.map((page) => ({
@@ -193,7 +193,7 @@ describe("read spec and Ready through the quark", () => {
                 screens: page.screens.map((screen) => ({ ...screen, ready: true as const })),
               })),
             };
-            yield* quark.call(Library.save, {
+            yield* quark.call(Library.savePatch, {
               file: made.file,
               base: saved.rev,
               patch: partsOf(ready),

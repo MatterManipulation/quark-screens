@@ -2,7 +2,14 @@
 // and screens, links and start, then its checks, data and journeys. Each part's own checks
 // live in check-context, field-check, node-check, token-check and screen-check.
 import { briefProblem } from "./brief.js";
-import { type Context, maxProblems, type Problem, record, report } from "./check-context.js";
+import {
+  type Context,
+  maxProblems,
+  type Problem,
+  record,
+  report,
+  statesOf,
+} from "./check-context.js";
 import { checksProblems } from "./check-shape.js";
 import { checkComponents } from "./component-check.js";
 import { dataProblems } from "./data-check.js";
@@ -145,7 +152,7 @@ export function checkFile(
       report(context, "start", "start: name a screen of this file.");
     else if (
       start.state !== undefined &&
-      !screens.get(start.screen)?.states?.some((state) => state.id === start.state)
+      !statesOf(screens.get(start.screen)).some((state) => state.id === start.state)
     )
       report(context, "start", `start.state: ${String(start.state)} isn't a state of that screen.`);
   }

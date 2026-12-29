@@ -118,7 +118,8 @@ const chainText = (chain: readonly string[]) => chain.map((name) => `{${name}}`)
 /** Resolve a token in every mode the way drawing does; report a cycle, a gap or a type change. */
 export function aliasProblem(tokens: Tokens, name: string): string | undefined {
   const token = tokens.set[name];
-  if (!token) return;
+  // One of no known type was refused by its own check.
+  if (!token || !Object.hasOwn(aliasable, String(token.type))) return;
   for (const mode of tokens.modes) {
     const found = resolveToken(tokens, name, mode);
     if (!found.ok) {

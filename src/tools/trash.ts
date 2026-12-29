@@ -122,7 +122,7 @@ export function libraryTrash(core: Core, carry: Carry) {
     // Reading and checking an archive or a copy needs no lane; only writing the new file does.
     importFile: Effect.fn(function* ({ path }: LibraryIn<"importFile">) {
       const read = yield* carry.readArchive(path);
-      const made = yield* lane.withPermit(carry.bringIn(read.bundle, read.bundle.title));
+      const made = yield* carry.bringIn(read.bundle, read.bundle.title);
       return { id: made.id, title: made.title };
     }),
 
@@ -153,7 +153,7 @@ export function libraryTrash(core: Core, carry: Carry) {
       // would come back without them.
       if (!(yield* kept(() => copyFolder(dataDir, copy)))) return yield* new CopyGone();
       if (!collected.ok) return yield* new ImportRefused({ reason: collected.reason });
-      const made = yield* lane.withPermit(carry.bringIn(collected.bundle, source.title));
+      const made = yield* carry.bringIn(collected.bundle, source.title);
       return { id: made.id, title: made.title };
     }),
   };

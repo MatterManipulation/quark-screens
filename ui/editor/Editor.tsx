@@ -8,7 +8,7 @@ import {
   useWindowName,
 } from "@matter/sdk/window";
 import { ListState, SidebarLayout, useCompact, useFinger, useWindowKeys } from "@matter/ui";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { screenById } from "../../src/model/edit.js";
 import { assetPath, assetUrlIn } from "../../src/model/files.js";
 import {
@@ -392,7 +392,7 @@ export function EditorPlace({ params, client }: PlaceProps<typeof views, "main">
     setInspecting(false);
     if (comments.on) comments.toggle();
     // Versions shows a past board in the file's place; Compare's would leave it blank.
-    setComparing(false);
+    setAsked(undefined);
     setLibraryUpdate(undefined);
     versions.openFor(file.id);
     setVersionsAsk((n) => n + 1);
@@ -595,11 +595,19 @@ export function EditorPlace({ params, client }: PlaceProps<typeof views, "main">
   );
 
   const proposal = design.open?.proposals[0];
-  const [comparingNow, setComparing] = useState(Boolean(params.review));
+  // The offer whose review the person asked for: any other waits in its bar.
+  const [asked, setAsked] = useState<{ readonly offer: string; readonly card?: string }>();
   const [holdingDeck, setHoldingDeck] = useState(false);
-  useEffect(() => {
-    if (params.review) setComparing(true);
-  }, [params.review, params.card]);
+  // A chat card asks in the window's place. That ask is used up once its file is here, so the
+  // same card can ask again and a reload asks nothing.
+  const asking = Boolean(params.review) && (!target.file || target.file === fileId);
+  useLayoutEffect(() => {
+    if (!asking || design.open === undefined) return;
+    const { review: _review, card, ...place } = params;
+    setAsked(proposal && { offer: proposal.id, ...(card && { card }) });
+    navigate("main", place);
+  }, [asking, design.open, proposal, params, navigate]);
+  const comparingNow = asking || (asked !== undefined && asked.offer === proposal?.id);
   const comparing = showsCompare(comparingNow, proposal !== undefined, onVersion);
   const deckOpen = Boolean((deckOptionOf(proposal) && comparing) || holdingDeck);
   const reviewingDeck = comparing || holdingDeck;
@@ -767,7 +775,6 @@ export function EditorPlace({ params, client }: PlaceProps<typeof views, "main">
     setStates(target.screen && target.state ? { [target.screen]: target.state } : {});
     setEditing(undefined);
     setFinding(false);
-    setComparing(false);
     setHoldingDeck(false);
     setStage("board");
     setSelectedComponent(undefined);
@@ -841,7 +848,7 @@ export function EditorPlace({ params, client }: PlaceProps<typeof views, "main">
         setStage("components");
         setSelectedComponent(undefined);
         setLibraryUpdate(undefined);
-        setComparing(false);
+        setAsked(undefined);
         setFinding(false);
         setLayers(new Set());
         setEditing(undefined);
@@ -1057,10 +1064,10 @@ export function EditorPlace({ params, client }: PlaceProps<typeof views, "main">
               saved={design.save.kind === "saved"}
               assetUrlOf={assetUrlOf}
               comparing={comparing}
-              onCompare={setComparing}
+              onCompare={(on) => setAsked(on && proposal ? { offer: proposal.id } : undefined)}
               picked={option?.name}
               onPick={setPicked}
-              initialCard={params.card}
+              initialCard={asking ? params.card : asked?.card}
               holdingDeck={holdingDeck}
               onHoldChange={setHoldingDeck}
               onGoTo={(id) => {

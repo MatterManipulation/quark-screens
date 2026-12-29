@@ -424,6 +424,11 @@
 .screens-board[data-easing] .screens-world {
   transition: transform var(--matter-motion-move) var(--matter-ease-move);
 }
+/* On a phone a finger scrolls a screen, or a frame in it, up and down; across, it is the
+   board's swipe to the next screen. A frame that scrolls sideways still does. */
+.screens-board[data-single] .screens-art [style*="overflow-y"] {
+  touch-action: pan-y;
+}
 .screens-frame {
   position: absolute;
 }

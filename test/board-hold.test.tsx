@@ -2,6 +2,7 @@
 // The board keeps what it fitted: a picked screen stays in view when the window snaps to
 // half width, until the person pans or zooms. On a phone, a drag that starts on the comment
 // layer is that layer's: it never swipes to the next screen.
+import { readFileSync } from "node:fs";
 import { act, createRef } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
@@ -240,6 +241,41 @@ describe("a phone's swipe and the comment layer", () => {
     const layer = host?.querySelector(".screens-pins") as Element;
     gesture(layer, 300, 120);
     expect(onSwipe).not.toHaveBeenCalled();
+  });
+
+  test("on a phone, a finger's way across a screen is the swipe's, save where a frame scrolls sideways", () => {
+    const sheet = document.createElement("style");
+    sheet.textContent = readFileSync("ui/editor/editor.css", "utf8");
+    document.head.append(sheet);
+    const rules = [...(sheet.sheet?.cssRules ?? [])].filter(
+      (rule): rule is CSSStyleRule =>
+        "style" in rule &&
+        (rule as CSSStyleRule).style.getPropertyValue("touch-action") === "pan-y",
+    );
+    const upAndDown = () =>
+      [...(host?.querySelectorAll(".screens-art [data-layer]") ?? [])]
+        .filter((layer) => rules.some((rule) => layer.matches(rule.selectorText)))
+        .map((layer) => layer.getAttribute("data-layer"));
+    const list: Screen = {
+      ...screen("list", 0),
+      root: {
+        id: "root",
+        type: "frame",
+        children: [
+          { id: "rows", type: "frame", scroll: true, children: [{ id: "one", type: "frame" }] },
+          { id: "chips", type: "frame", dir: "row", scroll: true, children: [] },
+        ],
+      },
+    };
+    const shown = { ...page, screens: [list] };
+    const on = { doc: { ...file, pages: [shown] }, page: shown, screen: "list" };
+    draw({ ...on, single: { onSwipe: () => {} } });
+    expect(upAndDown()).toEqual(["root", "rows"]);
+    act(() => root?.unmount());
+    host?.remove();
+    draw(on);
+    expect(upAndDown()).toEqual([]);
+    sheet.remove();
   });
 
   test("off Comment, the same drag across the screen still swipes", () => {

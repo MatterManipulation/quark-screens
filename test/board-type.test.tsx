@@ -25,7 +25,10 @@ beforeAll(() => {
     value: () => ({ matches: true, addEventListener() {}, removeEventListener() {} }),
     configurable: true,
   });
-  Object.assign(document, { elementsFromPoint: () => [] });
+  // Nothing is laid out here: a dragged layer is always over the screen's own frame.
+  Object.assign(document, {
+    elementsFromPoint: () => [...document.querySelectorAll('[data-layer="root"]')],
+  });
   Object.assign(Element.prototype, {
     setPointerCapture(this: Element) {
       holder = this;
@@ -120,9 +123,9 @@ const at = (layer: string) => {
   if (!found) throw new Error(`No layer ${layer}`);
   return found;
 };
-const send = (target: Element, type: string, x = 0) =>
+const send = (target: Element, type: string, x = 0, buttons = type === "pointerup" ? 0 : 1) =>
   act(() => {
-    const init = { bubbles: true, cancelable: true, button: 0, clientX: x, clientY: 0 };
+    const init = { bubbles: true, cancelable: true, button: 0, buttons, clientX: x, clientY: 0 };
     target.dispatchEvent(
       Object.assign(new MouseEvent(type, init), { isPrimary: true, pointerId: 1 }),
     );
@@ -194,6 +197,56 @@ test("a drop that redraws the layer, so no click follows, leaves the next click 
   send(at("line"), "pointerup", 40);
   click("title");
   expect(board.picked()).toEqual(["title"]);
+});
+
+/** An agent takes a pressed layer away: a browser lets go of a pointer its element held. */
+function takeAway(layer: string) {
+  const gone = at(layer);
+  gone.remove();
+  if (holder === gone) holder = undefined;
+}
+const board = () => host.querySelector(".screens-board") as Element;
+const dragLine = () => host.querySelector(".screens-drop-line");
+
+test("a drag whose pressed words an agent takes away still ends where it is let go", () => {
+  const drawn = draw({}, ["card"]);
+  send(at("line"), "pointerdown");
+  send(at("line"), "pointermove", 40);
+  takeAway("line");
+  // Let go outside the board: only what holds the pointer hears of it.
+  send(holder ?? document.body, "pointerup", 900);
+  drawn.onApply.mockClear();
+  send(at("title"), "pointermove", 80, 0);
+  expect(dragLine()).toBeNull();
+  click("title");
+  expect(drawn.onApply).not.toHaveBeenCalled();
+  expect(drawn.picked()).toEqual(["title"]);
+});
+
+test("a press whose words go before it becomes a drag is over once let go", () => {
+  const drawn = draw({}, ["card"]);
+  send(at("line"), "pointerdown");
+  takeAway("line");
+  send(holder ?? document.body, "pointerup", 900);
+  send(at("title"), "pointermove", 80, 0);
+  expect(holder).toBeUndefined();
+  expect(dragLine()).toBeNull();
+  click("title");
+  expect(drawn.onApply).not.toHaveBeenCalled();
+  expect(drawn.picked()).toEqual(["title"]);
+});
+
+test("a press let go unheard is no part of the next touch", () => {
+  const drawn = draw({}, ["card"]);
+  send(at("line"), "pointerdown");
+  takeAway("line");
+  send(holder ?? document.body, "pointerup", 900);
+  // A finger never hovers: its next event is a press, here a pan on the bare board.
+  send(board(), "pointerdown", 500);
+  send(holder ?? board(), "pointermove", 560);
+  expect(dragLine()).toBeNull();
+  send(holder ?? board(), "pointerup", 560);
+  expect(drawn.onApply).not.toHaveBeenCalled();
 });
 
 test("Inspect picks the words and types nothing; a saved Version does neither", () => {

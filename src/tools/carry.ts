@@ -179,7 +179,7 @@ export function makeCarry(core: Core) {
           rev,
           touched: bundle.touched,
           doc: encode(bundle.doc),
-          versions: bundle.versions.map((version) => ({ ...version, doc: encode(version.doc) })),
+          versions: bundle.versions,
           notes: bundle.notes,
           assets,
         }),

@@ -543,7 +543,7 @@ describe("archives", () => {
         note: "Linked",
         kind: "person" as const,
         saved: true,
-        doc: JSON.stringify(doc),
+        doc: Buffer.from(JSON.stringify(doc)),
       },
     ],
     notes: [],

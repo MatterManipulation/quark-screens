@@ -154,7 +154,7 @@ function versionOf(value: unknown, rev: number): BundleVersion | undefined {
     note: value.note,
     kind,
     ...(value.saved === true && { saved: true as const }),
-    doc: value.doc,
+    doc: Buffer.from(JSON.stringify(value.doc)),
   };
 }
 
@@ -174,7 +174,7 @@ function versionsOf(
     if (!bytes || sha256(bytes) !== item.sha256) return `Version ${item.rev} in it is damaged.`;
     const version = versionOf(parse(bytes), item.rev);
     if (!version) return `Version ${item.rev} in it doesn't read.`;
-    const design = checkFile(version.doc, { icon: isIcon });
+    const design = checkFile(JSON.parse(version.doc.toString()), { icon: isIcon });
     if (!design.ok) return `Version ${item.rev} in it doesn't read.`;
     if (missingPicture(design.value, assets))
       return `A picture Version ${item.rev} uses is missing.`;

@@ -87,11 +87,11 @@ function refuseCounts(op: Op): void {
   }
 }
 
-export function allScreens(file: DesignFile): readonly Screen[] {
+export function allScreens(file: Pick<DesignFile, "pages">): readonly Screen[] {
   return file.pages.flatMap((page) => page.screens);
 }
 
-export function screenById(file: DesignFile, id: string): Screen | undefined {
+export function screenById(file: Pick<DesignFile, "pages">, id: string): Screen | undefined {
   for (const page of file.pages)
     for (const screen of page.screens) if (screen.id === id) return screen;
 }

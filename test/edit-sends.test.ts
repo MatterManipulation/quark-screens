@@ -6,8 +6,9 @@ import * as Effect from "effect/Effect";
 import { expect, test } from "vitest";
 import { allScreens, applyOps, type Op } from "../src/model/edit.js";
 import { type Parts, partsOf, patchOf, readParts } from "../src/model/parts.js";
+import { stillOf } from "../src/model/still.js";
 import type { DesignFile } from "../src/model/types.js";
-import { Design, Library, type OpenFile } from "../src/service.js";
+import { Design, Library, type OpenFile, type StillFile } from "../src/service.js";
 import { countFrames } from "./sent-frames.js";
 
 const folder = join(import.meta.dirname, "..");
@@ -172,6 +173,8 @@ test(
             { keys: "null" },
             { pages: '[{"id":"p1","name":"Flows"}]' },
             { pages: '[{"id":"p1","name":"Flows","screens":["nowhere"]}]' },
+            // What a card at rest holds: only one screen's part of the design.
+            stillOf(doc, "s1").drawn,
           ];
           for (const patch of patches) {
             const refused = yield* Effect.flip(
@@ -333,6 +336,44 @@ test(
           expect(done.rev).toBe(answered.rev);
           expect(second.of("file")).toHaveLength(1);
           expect(words(yield* stored, "s2")).toEqual(["Title 2", "Continue"]);
+        }),
+      ),
+    ),
+  LONG,
+);
+
+test(
+  "a card at rest is sent its own screen's changes and no other's, then that the file is gone",
+  () =>
+    run(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const { quark, file, doc, rev, seen } = yield* opened(4);
+          const card = yield* quark.follow(Library.still, { file, screen: "s2" });
+          const title = (still: StillFile) => words(readParts(still.drawn), "s2")?.[0];
+          const first = yield* card.until((still) => still !== null);
+          expect(Object.keys(first?.drawn ?? {})).toContain("screen:s2");
+          expect(Object.keys(first?.drawn ?? {})).not.toContain("screen:s1");
+
+          const other = countFrames();
+          const mine = edit(doc, set("s1", "title", "Mira's plants"));
+          yield* quark.call(Library.save, { file, base: rev, patch: patchOf(doc, mine) });
+          yield* seen((open) => open.rev === rev + 1);
+          expect(other.of("still")).toHaveLength(0);
+
+          const own = countFrames();
+          yield* quark.agent.call(Design.edit, { file, ops: [set("s2", "title", "Ferns")] });
+          yield* card.until((still) => still !== null && title(still) === "Ferns");
+          expect(own.of("still")).toHaveLength(1);
+          expect(JSON.stringify(own.of("still"))).not.toContain("tokens");
+
+          // Its screen gone, it shows the first; the file gone, nothing.
+          yield* quark.agent.call(Design.edit, { file, ops: [{ op: "remove_screen", id: "s2" }] });
+          yield* card.until((still) => still !== null && "screen:s1" in still.drawn);
+          yield* quark.call(Library.remove, { file });
+          yield* card.until((still) => still === null);
+          yield* quark.call(Library.restoreFile, { file });
+          yield* card.until((still) => still !== null);
         }),
       ),
     ),

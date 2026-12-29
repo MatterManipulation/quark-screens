@@ -14,9 +14,10 @@ import { shownTree, templateOf } from "../../src/model/data.js";
 import { applyOps, type Op, screenById } from "../../src/model/edit.js";
 import { effectiveTokens } from "../../src/model/library-view.js";
 import { findNode, stateTree } from "../../src/model/states.js";
+import { drawnFrom } from "../../src/model/still.js";
 import { makeResolver } from "../../src/model/tokens.js";
 import type { DesignFile, Node, Page, Screen } from "../../src/model/types.js";
-import { Art, drawnFrom } from "../art/Art.js";
+import { Art } from "../art/Art.js";
 import { Arrows, useArrowPaths } from "./Arrows.js";
 import { type Drop, dropAt } from "./board-drop.js";
 import {

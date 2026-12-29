@@ -1,7 +1,8 @@
 // A still of one screen, scaled down to the room it is given and never cropped.
 // The compare view and the chat card draw screens this way.
 import { useLayoutEffect, useRef, useState } from "react";
-import type { DesignFile, Screen } from "../../src/model/types.js";
+import type { Drawn } from "../../src/model/still.js";
+import type { Screen } from "../../src/model/types.js";
 import { Art } from "./Art.js";
 
 /** A height to fit by when the screen grows with its content. */
@@ -16,7 +17,7 @@ export function Fitted({
   maxScale = 1,
   liveMotion = false,
 }: {
-  readonly file: DesignFile;
+  readonly file: Drawn;
   readonly screen: Screen;
   readonly state?: string;
   readonly mode: string;

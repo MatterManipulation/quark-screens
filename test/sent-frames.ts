@@ -5,7 +5,7 @@ import { afterEach } from "vitest";
 
 type Frame = { readonly seq: number; readonly value?: unknown; readonly ops?: unknown };
 type Event = { readonly type?: string; readonly watch: string; readonly frame: Frame };
-type Sent = { readonly state: "file" | "files" | "other"; readonly frame: Frame };
+type Sent = { readonly state: "file" | "files" | "still" | "other"; readonly frame: Frame };
 
 const heard: Event[] = [];
 const emit = ChildProcess.prototype.emit;
@@ -20,6 +20,7 @@ afterEach(() => void heard.splice(0));
 const stateOf = (watch: string): Sent["state"] => {
   const first = heard.find((event) => event.watch === watch && event.frame.seq === 0)?.frame.value;
   if (typeof first !== "object" || first === null) return "other";
+  if ("drawn" in first) return "still";
   return "proposals" in first ? "file" : "trash" in first ? "files" : "other";
 };
 

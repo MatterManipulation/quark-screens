@@ -18,6 +18,7 @@ import { effectiveMotions, effectiveTokens } from "../../src/model/library-view.
 import { starterPaint } from "../../src/model/paint.js";
 import { runCss } from "../../src/model/run-style.js";
 import { runsOf } from "../../src/model/runs.js";
+import { type Drawn, drawnFrom } from "../../src/model/still.js";
 import {
   type Axis,
   type Css,
@@ -29,7 +30,7 @@ import {
   screenCss,
 } from "../../src/model/style.js";
 import { makeResolver, type Resolver } from "../../src/model/tokens.js";
-import type { DesignFile, Motions, Node, Screen } from "../../src/model/types.js";
+import type { Motions, Node, Screen } from "../../src/model/types.js";
 import { underChain } from "../../src/model/under.js";
 import { insetsOf, isPhone, keyboardHeight, keyboardIn, shownAt } from "../../src/model/widths.js";
 import { registerDocFonts, registerFonts } from "./fonts.js";
@@ -54,7 +55,7 @@ export type Play = {
 };
 
 export type ArtProps = {
-  readonly file: DesignFile;
+  readonly file: Drawn;
   readonly screen: Screen;
   readonly state?: string;
   readonly mode: string;
@@ -933,17 +934,6 @@ const underCss: CSSProperties = {
   isolation: "isolate",
   pointerEvents: "none",
 };
-
-/** What every screen draws from beside its own layers; the pages only reach it through `under`. */
-export const drawnFrom = [
-  "tokens",
-  "components",
-  "motions",
-  "libraries",
-  "breakpoints",
-  "data",
-  "assets",
-] as const satisfies readonly (keyof DesignFile)[];
 
 const drawsUnder = (screen: Screen) =>
   screen.under !== undefined || (screen.states ?? []).some((state) => state.under !== undefined);

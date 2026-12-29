@@ -54,11 +54,21 @@
   padding: 0;
 }
 /* Stop sits on the stage's corner, as the editor's one act does, clear of the player's bar. */
-.screens-card-stop {
+.screens-card-stop,
+.screens-card-next {
   position: absolute;
   top: 8px;
   right: 8px;
   z-index: 1;
+}
+/* Readable over the picture still up, whatever it draws there. */
+.screens-card-next {
+  right: auto;
+  left: 8px;
+  padding: 2px 8px;
+  border-radius: var(--matter-radius-small);
+  background: var(--matter-solid-sunken);
+  white-space: nowrap;
 }
 .screens-card[data-place="pane"] .screens-card-stage {
   flex: 1;

@@ -8,8 +8,17 @@ import { Library, type SafetyCopy } from "../../src/service.js";
 import { Glyph } from "./glyph.js";
 import { deletedWords, reasonWords, whenWords } from "./library-words.js";
 
-function CopyFiles({ copy, onBack }: { copy: SafetyCopy; onBack: (id: string) => void }) {
-  const bring = useCall(Library.restoreCopy);
+const useBring = () => useCall(Library.restoreCopy);
+
+function CopyFiles({
+  copy,
+  bring,
+  onBack,
+}: {
+  copy: SafetyCopy;
+  bring: ReturnType<typeof useBring>;
+  onBack: (id: string) => void;
+}) {
   const [bringing, setBringing] = useState<string>();
   const now = useNow();
   return (
@@ -42,6 +51,11 @@ function CopyFiles({ copy, onBack }: { copy: SafetyCopy; onBack: (id: string) =>
           ))}
         </ul>
       )}
+      {bring.busy && (
+        <p className="screens-row-meta">
+          A file with many Versions takes a few minutes. Closing this stops it.
+        </p>
+      )}
       <ProblemNotice problem={bring.problem} />
     </div>
   );
@@ -56,6 +70,7 @@ export function LibrarySafety({
 }) {
   const copies = useRead(Library.safetyCopies);
   const [open, setOpen] = useState<string>();
+  const bring = useBring();
   const now = useNow();
   const list = copies.kind === "ready" ? copies.value.copies : [];
   return (
@@ -95,6 +110,7 @@ export function LibrarySafety({
                       type="button"
                       className="screens-safety-pick"
                       aria-expanded={shown}
+                      disabled={bring.busy}
                       onClick={() => setOpen(shown ? undefined : copy.name)}
                     >
                       <Glyph
@@ -105,7 +121,7 @@ export function LibrarySafety({
                       <span className="screens-safety-when">{whenWords(copy.at, now)}</span>
                       <span className="screens-safety-why">{reasonWords(copy)}</span>
                     </button>
-                    {shown && <CopyFiles copy={copy} onBack={onBack} />}
+                    {shown && <CopyFiles copy={copy} bring={bring} onBack={onBack} />}
                   </li>
                 );
               })}

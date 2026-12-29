@@ -140,7 +140,7 @@ export function libraryFiles(core: Core) {
 
 /** The agent's files: list them and create one, blank or as a copy of a `.screens` file. */
 export function designFiles(core: Core, carry: Carry) {
-  const { lane, summaries, attach, library, agentView } = core;
+  const { summaries, attach, library, agentView } = core;
   const createBlank = makeCreateBlank(core);
 
   /** Open a copy of a `.screens` file the agent named, once the person has seen what comes in. */
@@ -160,8 +160,7 @@ export function designFiles(core: Core, carry: Carry) {
         });
       const read = yield* carry.readArchive(at.path);
       const counts = read.manifest.counts;
-      // Only the writing waits for the store's lane, never the person's answer.
-      const made = yield* lane.withPermit(carry.bringIn(read.bundle, title));
+      const made = yield* carry.bringIn(read.bundle, title);
       const start = startScreen(read.bundle.doc);
       if (authorOf((yield* Call).agent)) yield* attach(made.id, start);
       return json({

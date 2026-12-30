@@ -144,6 +144,15 @@ describe("Deleted in the store", () => {
   });
 });
 
+test("a Version marked as saved is a change the next safety copy must hold", () => {
+  const store = openStore(fresh());
+  store.create({ id: "f1", title: "Tomas", doc, by: null, touched: false, note: "Made" });
+  const before = store.fingerprint();
+  store.markSaved("f1", 1);
+  expect(store.fingerprint()).not.toBe(before);
+  store.close();
+});
+
 describe("an import lands whole or not at all", () => {
   test("a failed import leaves no rows and none of the picture files it wrote", () => {
     const dir = fresh();

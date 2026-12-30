@@ -23,7 +23,7 @@ import { SAFETY_DAYS } from "./keep.js";
 export const SAFETY_FOLDER = "safety";
 const DB = "screens-v2.sqlite";
 const META = "copy.json";
-const DAY = 24 * 60 * 60 * 1000;
+export const DAY = 24 * 60 * 60 * 1000;
 const EVERY_ONE_FOR = 2 * DAY;
 
 /** Why a copy was taken. */

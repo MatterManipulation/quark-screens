@@ -7,7 +7,7 @@ import { collectSteps } from "../archive/collect.js";
 import { sourceInCopy } from "../archive/copy-source.js";
 import { TRASH_DAYS } from "../archive/keep.js";
 import { packCopies } from "../archive/pack-copies.js";
-import { copyFolder, listCopies } from "../archive/safety.js";
+import { copyFolder, listCopies, pruneCopies } from "../archive/safety.js";
 import { inTurns } from "../archive/steps.js";
 import { allScreens } from "../model/edit.js";
 import { optionNames, type Proposal, proposalOf } from "../proposals.js";
@@ -159,13 +159,10 @@ export function libraryTrash(core: Core, carry: Carry) {
   };
 }
 
-/** Packs what is still text and gives the disk back. Before the first of it the store is copied
- * whole, as an older Screens opens it; without room for that copy nothing is changed. Cut short,
- * each Version stays readable as it is and the next check goes on; the rest of this one still
- * runs. */
-const packVersions = (core: Core, carry: Carry) =>
+/** Packs what is still text and gives the disk back. Cut short, each Version stays readable as it
+ * is and the next check goes on; the rest of this one still runs. */
+const packVersions = (core: Core) =>
   Effect.gen(function* () {
-    if (yield* kept(core.db.waiting)) yield* carry.safetyCopy("update");
     yield* inTurns(core.db.packOld(), kept);
     yield* core.lane.withPermit(kept(core.db.shrink));
   }).pipe(
@@ -175,13 +172,24 @@ const packVersions = (core: Core, carry: Carry) =>
   );
 
 /** The timer's work: old copies packed (the room that gives back may be what the next copy
- * needs), old Versions packed, then files deleted over TRASH_DAYS ago go for good after a copy
- * that holds them (in the store's lane), then a safety copy if anything changed since the last
- * (outside it: SQLite's backup runs beside writes), then what copies this check made packed. */
+ * needs), the store copied whole, as an older Screens opens it, before its last step (without
+ * room for that copy the check ends there, nothing changed), old Versions packed, then files
+ * deleted over TRASH_DAYS ago go for good after a copy that holds them (in the store's lane),
+ * then a safety copy if anything changed since the last (outside it: SQLite's backup runs beside
+ * writes), then what copies this check made packed. */
 export const safetyCheck = (core: Core, carry: Carry) =>
   Effect.gen(function* () {
+    yield* kept(() => pruneCopies(core.dataDir, Date.now()));
     yield* packCopies(core.dataDir);
-    yield* packVersions(core, carry);
+    if (yield* kept(core.db.waiting))
+      yield* carry.safetyCopy("update").pipe(
+        // Another Screens took the step meanwhile, behind a copy of its own: that one is there.
+        Effect.catchIf(
+          () => !core.db.waiting(),
+          () => Effect.void,
+        ),
+      );
+    yield* packVersions(core);
     yield* core.lane.withPermit(
       Effect.gen(function* () {
         const now = Date.now();

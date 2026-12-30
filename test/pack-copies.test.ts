@@ -8,6 +8,7 @@ import {
   readFileSync,
   rmSync,
   statSync,
+  watch,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -19,6 +20,7 @@ import { afterEach, expect, test } from "vitest";
 import { sourceInCopy } from "../src/archive/copy-source.js";
 import { packCopies } from "../src/archive/pack-copies.js";
 import { copyFolder, listCopies, takeCopy } from "../src/archive/safety.js";
+import { atOnce } from "../src/archive/steps.js";
 import { assetId } from "../src/assets.js";
 import sample from "../src/sample.json" with { type: "json" };
 import { openStore, type Store } from "../src/store.js";
@@ -390,6 +392,77 @@ test("a check stopped between its copy and the packing uses that copy the next t
   store.close();
 });
 
+/** Copy `name` made `days` ago. */
+const madeAgo = (dir: string, name: string, days: number) => {
+  const file = join(dir, "safety", name, "copy.json");
+  const info = JSON.parse(readFileSync(file, "utf8"));
+  writeFileSync(file, JSON.stringify({ ...info, at: Date.now() - days * DAY }));
+};
+
+test.each([
+  ["a day old", 1.1, false],
+  ["past its days", 14.1, false],
+  ["already in the newer form", 0, true],
+])("an update copy %s isn't the one to go back with: another is made", async (_, days, newer) => {
+  const dir = await older(0);
+  const store = openStore(dir);
+  const before = contents(join(dir, DB));
+  const old = await takeCopy(dir, "update", store.backup, { fingerprint: store.fingerprint() });
+  madeAgo(dir, old.name, days);
+  if (newer) {
+    const copy = openStore(join(dir, "safety", old.name));
+    atOnce(copy.packOld());
+    copy.close();
+  }
+  const core = await coreOn(dir, store);
+  await run(safetyCheck(core, makeCarry(core)));
+  const [back] = listCopies(dir);
+  expect(back?.reason).toBe("update");
+  expect(back?.name).not.toBe(old.name);
+  expect(versionAt(copyDbs(dir)[0] ?? "")).toBe(STORE_VERSION - 1);
+  expect(contents(copyDbs(dir)[0] ?? "")).toEqual(before);
+  expect(textLeft(join(dir, DB))).toBe(0);
+  store.close();
+});
+
+test("two Screens at once: a copy finished after the other changed the store is thrown away", async () => {
+  const dir = await older(0);
+  const store = openStore(dir);
+  const other = openStore(dir);
+  const backup = async (target: string) => {
+    // The other Screens makes its copy, changes the store and packs it while this one copies.
+    const core = await coreOn(dir, other);
+    await run(safetyCheck(core, makeCarry(core)));
+    return store.backup(target);
+  };
+  const core = await coreOn(dir, { ...store, backup });
+  await run(safetyCheck(core, makeCarry(core)));
+  const updates = listCopies(dir).filter(({ reason }) => reason === "update");
+  expect(updates).toHaveLength(1);
+  expect(versionAt(join(dir, "safety", updates[0]?.name ?? "", DB))).toBe(STORE_VERSION - 1);
+  expect(readdirSync(join(dir, "safety")).filter((name) => name.startsWith("."))).toEqual([]);
+  expect(textLeft(join(dir, DB))).toBe(0);
+  other.close();
+  store.close();
+});
+
+test("a copy past its days goes without being packed first", async () => {
+  const dir = await older(2);
+  const [, last = ""] = listCopies(dir).map((copy) => copy.name);
+  madeAgo(dir, last, 15);
+  const folder = join(dir, "safety", last);
+  const packed: string[] = [];
+  const watcher = watch(folder, (_, name) => packed.push(String(name)));
+  const store = openStore(dir);
+  const core = await coreOn(dir, store);
+  await run(safetyCheck(core, makeCarry(core)));
+  await new Promise(setImmediate);
+  watcher.close();
+  expect(packed.filter((name) => name.startsWith(".packing"))).toEqual([]);
+  expect(copyFolder(dir, last)).toBeUndefined();
+  store.close();
+});
+
 test("without room for the copy that comes first the store stays as it was, and old copies make room", async () => {
   const dir = await older(1);
   const store = openStore(dir);
@@ -404,16 +477,17 @@ test("without room for the copy that comes first the store stays as it was, and 
       : store.backup(target);
   };
   const core = await coreOn(dir, { ...store, backup });
-  await run(safetyCheck(core, makeCarry(core)));
-  // The older copy was packed before the first full one was tried.
-  expect(leftThen[0]).toBe(0);
+  await expect(run(safetyCheck(core, makeCarry(core)))).rejects.toThrow();
+  // The older copy was packed before the full one was tried, and it was tried only once.
+  expect(leftThen).toEqual([0]);
   expect(versionAt(join(dir, DB))).toBe(STORE_VERSION - 1);
-  expect(textLeft(join(dir, DB))).toBe(COUNT);
-  expect(store.row("old")).toBeUndefined();
+  expect(textLeft(join(dir, DB))).toBe(COUNT + 1);
+  expect(store.row("old")).toBeDefined();
   expect(store.allVersions("f1").map((version) => version.doc.toString())).toEqual(expected);
   await run(safetyCheck(core, makeCarry(core)));
-  expect(listCopies(dir)[0]?.reason).toBe("update");
+  expect(listCopies(dir).map(({ reason }) => reason)).toContain("update");
   expect(textLeft(join(dir, DB))).toBe(0);
+  expect(store.row("old")).toBeUndefined();
   expect(store.allVersions("f1").map((version) => version.doc.toString())).toEqual(expected);
   store.close();
 });

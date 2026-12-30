@@ -112,6 +112,9 @@ export function versionOf(file: string): number | "new" {
   }
 }
 
+/** Whether the database is still as an older Screens opens it, the store's last step untaken. */
+export const beforeLastStep = (file: string) => versionOf(file) === STORE_VERSION - 1;
+
 /** Brings an open database from version `at` to STORE_VERSION, a transaction a step. */
 export function upgrade(db: Database.Database, at: number) {
   for (const [index, step] of STEPS.entries())

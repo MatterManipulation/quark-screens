@@ -153,7 +153,8 @@ export function openStore(dataDir: string) {
         || '|' || (SELECT count(*) || ':' || ifnull(sum(length(note)), 0) FROM notes)
         || '|' || (SELECT count(*) || ':' || ifnull(max(at), 0) || ':' || ifnull(sum(rev), 0) FROM proposals)
         || '|' || (SELECT count(*) FROM assets)
-        || '|' || (SELECT count(*) || ':' || ifnull(max(at), 0) FROM reviews) AS print`,
+        || '|' || (SELECT count(*) || ':' || ifnull(max(at), 0) FROM reviews)
+        || '|' || (SELECT ifnull(sum(saved), 0) FROM versions) AS print`,
     ),
     doc: db.prepare("SELECT doc FROM files WHERE id = ?"),
     insertFile: db.prepare(

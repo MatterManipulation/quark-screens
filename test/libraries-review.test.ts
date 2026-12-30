@@ -317,4 +317,30 @@ describe("changes, renames and state changes see linked libraries", () => {
       of: "badge",
     });
   });
+
+  test("a linked component only a variant of the file's own draws counts as used", () => {
+    const row: Component = {
+      name: "Row",
+      root: { id: "root", type: "frame", children: [{ id: "words", type: "text", text: "Mira" }] },
+      props: {
+        state: {
+          kind: "variant",
+          options: ["rest", "unread"],
+          default: "rest",
+          deltas: { unread: { add: [{ id: "dot", type: "instance", of: "studio.badge" }] } },
+        },
+      },
+    };
+    const current = valid({ ...link(appFile(), studioKit()), components: { row } });
+    const { badge: _gone, ...others } = studioKit().components ?? {};
+    const next = link(appFile(), { ...studioKit(), components: others }, 5);
+    expect(
+      libraryUpdateDiff(current, { ...current, libraries: next.libraries }, "studio").broken,
+    ).toMatchObject([{ kind: "component", id: "studio.badge" }]);
+
+    expect(unlinkLibrary(current, "studio", "none")).toMatchObject({ ok: false });
+    const unlinked = unlinkLibrary(current, "studio", "used");
+    if (!unlinked.ok) throw new Error(unlinked.problem);
+    expect(Object.keys(valid(unlinked.doc).components ?? {})).toEqual(["row", "badge"]);
+  });
 });

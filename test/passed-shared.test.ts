@@ -63,6 +63,7 @@ const layers: Readonly<Record<string, object>> = {
   pictures: { id: "x", type: "image", src: { light: "pic", dark: "dim" }, w: 9, h: 9 },
   motion: canvas("orb", { speed: 5 }),
   kitMotion: canvas("kit.spin", { speed: 5 }),
+  overMotion: uses("x", "moving", { over: { c: { motion: "alt" } } }),
   nested: uses("x", "top", { over: { "mid/in/deep": { text: "Yo", color: "{ink}" } } }),
   prop: uses("x", "top", { props: { Label: "Now" } }),
   variant: uses("x", "sized", { props: { Size: "l" }, over: { "in/last": { text: "Yo" } } }),
@@ -88,7 +89,7 @@ const base = {
   },
   breakpoints: { desk: 1280 },
   assets: { pic: picture, dim: picture, hasOwnProperty: picture },
-  motions: { orb: motion(9) },
+  motions: { orb: motion(9), alt: motion(9) },
   data: { plants: { many: [{ name: "Fern" }] } },
   components: {
     leaf: component(frame("l", [text("deep")])),
@@ -193,6 +194,7 @@ const breaks: Readonly<Record<string, readonly [string, unknown, readonly string
   "a picture goes": ["assets/dim", undefined, ["screens/pictures", "screens/ref"]],
   "a picture becomes a font": ["assets/hasOwnProperty", font, ["screens/protoPicture"]],
   "a motion goes": ["motions", {}, ["components/moving", "screens/motion"]],
+  "a motion only an override names goes": ["motions/alt", undefined, ["screens/overMotion"]],
   "a motion's range narrows": ["motions/orb", motion(2), ["components/moving"]],
   "a motion's setting changes kind": ["motions/orb", motion(9, "toggle"), ["components/moving"]],
   "a component two components down loses a layer": [

@@ -106,3 +106,13 @@ test("what a patch leaves the same stays the very same object, inside a part too
   expect(patched.components?.other?.root).toBe(card.root);
   expect(patched.components?.other).not.toBe(card);
 });
+
+test("what only changed its order is sent and comes out as sent", () => {
+  const [a, b] = [1, 2].map((value) => ({ type: "dimension", value }) as const);
+  const ordered = (set: object) =>
+    design(base.pages, { tokens: { modes: ["light"], set } as DesignFile["tokens"] });
+  const [from, next] = [ordered({ a, b }), ordered({ b, a })];
+  const patched = withPatch(from, patchOf(from, next));
+  expect(Object.keys(patched.tokens.set)).toEqual(["b", "a"]);
+  expect(patched.tokens.set.a).toBe(from.tokens.set.a);
+});

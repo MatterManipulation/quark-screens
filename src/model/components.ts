@@ -253,11 +253,13 @@ export function usedComponents(value: unknown, into = new Set<string>()): Set<st
   if (Array.isArray(value)) for (const item of value) usedComponents(item, into);
   else if (typeof value === "object" && value !== null) {
     const record = value as Record<string, unknown>;
-    if (record.type === "instance" && typeof record.of === "string") into.add(record.of);
+    // A layer has an ID: values called `type` and `of` (a canvas's `params`) are no instance.
+    const instance = record.type === "instance" && typeof record.id === "string";
+    if (instance && typeof record.of === "string") into.add(record.of);
     const set = record.set as { readonly of?: unknown } | null | undefined;
     if (typeof set === "object" && set !== null && typeof set.of === "string") into.add(set.of);
     for (const [key, item] of Object.entries(record))
-      if (key !== "over" && key !== "props") usedComponents(item, into);
+      if (!(instance && (key === "over" || key === "props"))) usedComponents(item, into);
   }
   return into;
 }

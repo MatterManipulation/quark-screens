@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { kitAnswer, readScreen } from "../src/answers.js";
 import { componentsOutline, readComponent } from "../src/answers-components.js";
-import { drawnTree, expandChecked, expandTree } from "../src/model/components.js";
+import { drawnTree, expandChecked, expandTree, usedComponents } from "../src/model/components.js";
 import { applyOps, type Op, screenById } from "../src/model/edit.js";
 import { mergeDocs } from "../src/model/merge.js";
 import { linksAt } from "../src/model/routes.js";
@@ -473,6 +473,36 @@ describe("validation", () => {
     expect(problems).toContain(
       "components/broken/props/body: layer: t is a text; a slot is a frame.",
     );
+  });
+
+  test.each([
+    ["state", "over"],
+    ["props", "on"],
+  ])("names a cycle through a variant called %s, option %s", (name, option) => {
+    const a: Component = {
+      name: "A",
+      root: { id: "root", type: "frame" },
+      props: {
+        [name]: {
+          kind: "variant",
+          options: ["rest", option],
+          default: "rest",
+          deltas: { [option]: { add: [{ id: "a", type: "instance", of: "a" }] } },
+        },
+      },
+    };
+    expect(refused(design({ id: "root", type: "frame" }, { a }))).toContain(
+      "components/a: a → a uses itself; a component can't hold itself.",
+    );
+  });
+
+  test("values shaped like an instance use no component", () => {
+    const params = { type: "instance", of: "a" };
+    const words: Node = { id: "w", type: "instance", of: "words", props: params };
+    const canvas: Node = { id: "c", type: "canvas", motion: "glow", params };
+    const root: Node = { id: "root", type: "frame", children: [words, canvas] };
+    const deltas = { on: { edit: [{ id: "w", delta: { set: { props: params } } }] } };
+    expect([...usedComponents([root, { state: { kind: "variant", deltas } }])]).toEqual(["words"]);
   });
 
   test("names a cycle between components", () => {

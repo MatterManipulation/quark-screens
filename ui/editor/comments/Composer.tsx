@@ -1,10 +1,10 @@
 // The words of a new note or a reply: one field, Enter to send (Shift+Enter for a new line).
-import { Button, TextAreaField } from "@matter/ui";
-import { type FormEvent, type KeyboardEvent, useState } from "react";
+import { Button, TextAreaField, useInHand } from "@matter/ui";
+import { type FormEvent, type KeyboardEvent, useEffect, useId, useState } from "react";
 import { sendDraft, useDraft, useSending, writeDraft } from "../../drafts.js";
 
 type Props = {
-  /** Where its words are kept until they are sent or cancelled (`../../drafts.ts`). */
+  /** Where the hand keeps its words until they are sent or cancelled (`../../drafts.ts`). */
   readonly draft: string;
   readonly label: string;
   readonly placeholder: string;
@@ -17,7 +17,19 @@ type Props = {
   readonly onCancel?: () => void;
 };
 
-export function Composer({ draft, label, placeholder, send, autoFocus, onSend, onCancel }: Props) {
+export function Composer({
+  label,
+  placeholder,
+  send,
+  autoFocus,
+  onSend,
+  onCancel,
+  ...props
+}: Props) {
+  // At the desk its words are the field's own, and go with it.
+  const own = useId();
+  const draft = useInHand() ? props.draft : own;
+  useEffect(() => () => writeDraft(own, undefined), [own]);
   const words = useDraft(draft) ?? "";
   const sending = useSending(draft);
   const [problem, setProblem] = useState<string>();

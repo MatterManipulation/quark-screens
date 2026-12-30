@@ -55,8 +55,8 @@ afterEach(() => {
   clearDeck("f1");
 });
 
-async function draw(run: ReturnType<typeof testWindowPort>, element: ReactNode) {
-  const frame = testFrame({ hand: true });
+async function draw(run: ReturnType<typeof testWindowPort>, element: ReactNode, hand = true) {
+  const frame = testFrame({ hand });
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -79,12 +79,13 @@ const dialog = () => {
   if (!found) throw new Error("No sheet is open");
   return found;
 };
-const field = () => dialog().querySelector("textarea") as HTMLTextAreaElement;
-const type = (words: string) =>
+const field = (within: ParentNode = dialog()) =>
+  within.querySelector("textarea") as HTMLTextAreaElement;
+const type = (words: string, within?: ParentNode) =>
   act(async () => {
     const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set;
-    set?.call(field(), words);
-    field().dispatchEvent(new Event("input", { bubbles: true }));
+    set?.call(field(within), words);
+    field(within).dispatchEvent(new Event("input", { bubbles: true }));
   });
 
 const screen = (id: string, name: string): Screen => ({
@@ -211,6 +212,7 @@ function Commented() {
         {comments.pins(shown, undefined)}
       </div>
       {comments.composer}
+      {comments.panel}
     </>
   );
 }
@@ -267,6 +269,49 @@ test("a note on its way isn't sent again after Back, and its words go once it is
   expect(run.callsOf(Notes.pin)).toHaveLength(1);
   // The sheet opened since stays, ready for another note.
   expect(field().value).toBe("");
+});
+
+/** A drag over a region of the design, from (`x`, `y`). */
+const dragOver = (x: number, y: number) =>
+  act(async () => {
+    const pins = document.querySelector(".screens-pins") as Element;
+    const at = (kind: string, clientX: number, clientY: number) =>
+      pins.dispatchEvent(
+        new MouseEvent(kind, { bubbles: true, cancelable: true, button: 0, clientX, clientY }),
+      );
+    at("pointerdown", x, y);
+    at("pointerup", x + 120, y + 120);
+  });
+
+test("at the desk each region or layer pointed at begins with no words", async () => {
+  const run = testWindowPort();
+  run.set(Notes.file, { notes: "[]", review: null }, { file: "f1" });
+  let arrive = () => {};
+  run.on(Notes.pin, async () => {
+    await new Promise<void>((resolve) => {
+      arrive = resolve;
+    });
+    return { n: 1 };
+  });
+  await draw(run, <Commented />, false);
+  await press("Comment");
+  await dragOver(10, 10);
+  await type("Too quiet", document);
+  await dragOver(200, 300);
+  expect(field(document).value).toBe("");
+  await tapLayer("words");
+  await type("Too loud", document);
+  await dragOver(10, 10);
+  await tapLayer("words");
+  expect(field(document).value).toBe("");
+  // One on its way holds up no other.
+  await type("Too loud", document);
+  await press("Pin note");
+  await dragOver(200, 300);
+  await type("Too wide", document);
+  expect(named("Pin note")?.disabled).toBe(false);
+  await act(async () => arrive());
+  expect(field(document).value).toBe("Too wide");
 });
 
 test("in a shared review a pin opens its note, and Back from a note's place is the notes", async () => {

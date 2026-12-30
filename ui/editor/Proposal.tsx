@@ -46,6 +46,8 @@ type Props = {
   /** True while the deck is submitting or showing Done after the proposal left `open`. */
   readonly holdingDeck?: boolean;
   readonly onHoldChange?: (holding: boolean) => void;
+  /** In the hand, Try it or Comment was opened over it and has the page's bar. */
+  readonly barTaken?: boolean;
 };
 
 const none: readonly PartWire[] = [];
@@ -64,6 +66,7 @@ export function ProposalBar({
   initialCard,
   holdingDeck = false,
   onHoldChange,
+  barTaken = false,
 }: Props) {
   const proposal = open.proposals[0];
   const option = pickedOption(proposal, picked);
@@ -207,6 +210,7 @@ export function ProposalBar({
             </>
           )}
           {inHand &&
+            !barTaken &&
             (deck ? (
               <WindowDock
                 label="Waiting change"

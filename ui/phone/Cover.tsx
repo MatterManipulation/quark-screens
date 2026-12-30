@@ -1,10 +1,18 @@
 // A design in the hand's list: its first screen as a cover, its name under it, and what there
 // is to say of it. A tap opens it; holding it opens its menu, as its own page's "…" does.
 import { type QuarkClient, useRead } from "@matter/sdk/window";
-import { ActionMenu, type MenuGroups, relativeTime, useActionMenu, useNow } from "@matter/ui";
+import {
+  ActionMenu,
+  type MenuGroups,
+  relativeTime,
+  useActionMenu,
+  useNow,
+  useSidebar,
+} from "@matter/ui";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { assetUrlIn } from "../../src/model/files.js";
 import type { DesignFile } from "../../src/model/types.js";
+import { screensBeneath } from "../../src/model/under.js";
 import { type FileSummary, Library } from "../../src/service.js";
 import { Art } from "../art/Art.js";
 import { screensInOrder } from "../editor/narrow.js";
@@ -25,7 +33,8 @@ export function Cover({
   readonly active: boolean;
   /** The computer's folder of the designs' pictures. */
   readonly assets: string;
-  readonly client: Pick<QuarkClient, "fileUrl">;
+  /** Gives the pictures' addresses; none for another computer's design, drawn without them. */
+  readonly client: Pick<QuarkClient, "fileUrl"> | undefined;
   readonly groups: MenuGroups | undefined;
   readonly onOpen: () => void;
   readonly onMenu: (open: boolean) => void;
@@ -45,7 +54,7 @@ export function Cover({
         aria-current={active ? "true" : undefined}
         onClick={onOpen}
       >
-        <Picture file={file.id} assets={assets} client={client} />
+        <Picture file={file} assets={assets} client={client} />
         <span className="screens-cover-title">{file.title}</span>
         <span className="screens-cover-said" data-waiting={file.proposal}>
           {file.proposal ? "A change waits" : said}
@@ -64,34 +73,47 @@ export function Cover({
   );
 }
 
-/** The file's first screen from its top, drawn once the cover comes near the page's sight. */
+/** What a file's first screen is drawn from: the file with that and those beneath it alone. */
+function coverOf(text: string): DesignFile {
+  const doc = JSON.parse(text) as DesignFile;
+  const first = screensInOrder(doc)[0];
+  const screens = first ? [first, ...screensBeneath(doc, first)] : [];
+  return { ...doc, pages: [{ id: "cover", name: "", screens }] };
+}
+
+/** The file's first screen from its top: read while the cover is near the page's sight and the
+ * list shows, until it is drawn; let go once it is far, and read again only once changed. */
 function Picture({
   file,
   assets,
   client,
 }: {
-  readonly file: string;
+  readonly file: FileSummary;
   readonly assets: string;
-  readonly client: Pick<QuarkClient, "fileUrl">;
+  readonly client: Pick<QuarkClient, "fileUrl"> | undefined;
 }) {
   const box = useRef<HTMLSpanElement>(null);
   const near = useNear(box);
   const room = usePhoneRoom(box);
-  const read = useRead(Library.file, near ? { file } : undefined);
-  const now = read.kind === "ready" ? read.value?.doc : undefined;
-  // Read again as it comes back near, it is what it was until that answers.
-  const [last, setLast] = useState(now);
-  if (now !== undefined && now !== last) setLast(now);
-  const text = now ?? last;
-  const doc = useMemo(() => (text ? (JSON.parse(text) as DesignFile) : undefined), [text]);
+  const hidden = useSidebar().collapsed;
+  const [cover, setCover] = useState<{ readonly rev: number; readonly doc: DesignFile }>();
+  const read = useRead(
+    Library.file,
+    near && !hidden && cover?.rev !== file.rev ? { file: file.id } : undefined,
+  );
+  const now = read.kind === "ready" ? read.value : undefined;
+  if (now && now.rev !== cover?.rev) setCover({ rev: now.rev, doc: coverOf(now.doc) });
+  else if (!near && cover) setCover(undefined);
+  const doc = cover?.doc;
   const pictures = useMemo(
-    () => doc && assetUrlIn(doc, assets, (path) => client.fileUrl(path)),
+    () =>
+      doc && (client ? assetUrlIn(doc, assets, (path) => client.fileUrl(path)) : () => undefined),
     [doc, assets, client],
   );
   const screen = doc && screensInOrder(doc)[0];
   return (
     <span ref={box} className="screens-cover-picture" aria-hidden="true">
-      {near && doc && screen && pictures && room && (
+      {doc && screen && pictures && room && (
         <Scaled w={screen.w} h={screen.h} scale={acrossScale(screen.w, room.w)}>
           <Art
             file={doc}

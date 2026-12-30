@@ -1225,6 +1225,7 @@ export function EditorPlace({ params, client }: PlaceProps<typeof views, "main">
                   onPick={setPicked}
                   initialCard={params.card}
                   holdingDeck={holdingDeck}
+                  barTaken={Boolean(playing) || (comments.on && !reviewingDeck)}
                   onHoldChange={setHoldingDeck}
                   onGoTo={(id) => {
                     setStage("board");
@@ -1383,17 +1384,17 @@ export function EditorPlace({ params, client }: PlaceProps<typeof views, "main">
             )}
             {comments.composer}
             {inHand && <ActNote note={acts.note} />}
-            {inHand && !playing && !(showingComponents && !benchId) && (
+            {inHand && !playing && !reviewingDeck && !(showingComponents && !benchId) && (
               <PhoneActs
                 tryIt={tryIt}
                 waiting={Boolean(proposal)}
-                still={!doc || onVersion || showingComponents || reviewingDeck || reviewingUpdate}
+                still={!doc || onVersion || showingComponents || reviewingUpdate}
                 commenting={comments.on}
                 covered={endShown}
                 onComment={toggleComments}
                 undo={design.canUndo && !onVersion ? undoIt : undefined}
                 more={
-                  !summary || reviewingDeck
+                  !summary
                     ? []
                     : [
                         ...(aloneIn ? screenGroups(aloneIn).slice(0, 1) : []),

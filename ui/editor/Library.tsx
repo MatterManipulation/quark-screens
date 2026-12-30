@@ -425,7 +425,7 @@ function ComputerLibrary({
             file={file}
             active={own && file.id === current}
             assets={assets}
-            client={client}
+            client={own ? client : undefined}
             groups={away ? undefined : fileGroups(file, own, (act) => void handleAct(file, act))}
             onOpen={() => openFile(file.id)}
             onMenu={(open) => onMenu(file.id, open)}
@@ -670,14 +670,18 @@ export function Library(props: Props) {
     props.onFile(id);
   };
 
-  // A computer with nothing in it isn't listed in the hand, while another has files; it is
-  // while a file is made there, as its part holds the dialog and the call.
+  // A computer with nothing in it, Deleted included, isn't listed in the hand, while another
+  // has files; it is while a file is made there, as its part holds the dialog and the call.
   const inHand = useInHand();
-  const filled = props.everywhere.filter(
-    (each) =>
-      each.on === creatingOn || each.read.state !== "ready" || each.read.value.files.length > 0,
-  );
-  const listed = inHand && filled.length ? filled : props.everywhere;
+  const filled = (each: (typeof props.everywhere)[number]) =>
+    each.on === creatingOn || each.read.state !== "ready" || each.read.value.files.length > 0;
+  const listed =
+    inHand && props.everywhere.some(filled)
+      ? props.everywhere.filter(
+          (each) =>
+            filled(each) || (each.read.state === "ready" && each.read.value.trash.length > 0),
+        )
+      : props.everywhere;
   const search = (
     <SearchField
       label="Search files"

@@ -11,6 +11,8 @@ import { join } from "node:path";
 import { transformSync } from "esbuild";
 import { describe, expect, it } from "vitest";
 import { buildPacket, packetBytes } from "../src/export/packet.js";
+import { exportTree } from "../src/export/screen-css.js";
+import { specJson } from "../src/export/spec.js";
 import {
   freePath,
   packetRefusal,
@@ -18,6 +20,7 @@ import {
   writePacket,
   writeStill,
 } from "../src/export/write.js";
+import type { Node } from "../src/model/types.js";
 import { sprout, studio } from "./export-fixture.js";
 
 const font = (name: string) => {
@@ -26,7 +29,7 @@ const font = (name: string) => {
 };
 const text = (packet: Awaited<ReturnType<typeof buildPacket>>, path: string) => {
   const file = packet.files.find((item) => item.path === path);
-  return typeof file?.data === "string" ? file.data : "";
+  return typeof file?.data === "string" ? file.data : Buffer.from(file?.data ?? "").toString();
 };
 
 describe("code packet", () => {
@@ -95,6 +98,28 @@ describe("code packet", () => {
       "Nothing due",
       "No connection",
     ]);
+  });
+
+  it("prints a deep design's spec without filling it with spaces, a screen's odd name kept", () => {
+    let node: Node = { id: "deep", type: "text", text: "Fern" };
+    for (let depth = 0; depth < 20; depth++)
+      node = {
+        id: `f${depth}`,
+        type: "frame",
+        children: [node, { id: `t${depth}`, type: "text" }],
+      };
+    const [page] = sprout().pages;
+    const [first] = page?.screens ?? [];
+    if (!page || !first) throw new Error("no screen");
+    // Words that look like a stand-in for a tree are still the screen's name.
+    const name = "\u0000tree 0";
+    const screen = { ...first, name, root: { ...first.root, children: [node] } };
+    const doc = { ...sprout(), pages: [{ ...page, screens: [screen] }] };
+    const spec = specJson(doc, { title: "Deep", version: 1, steps: [] }).toString();
+    const read = JSON.parse(spec);
+    expect(read.screens[0].name).toBe(name);
+    expect(read.screens[0].states[0].tree).toEqual(exportTree(doc, screen, "default"));
+    expect(spec.length).toBeLessThan(1.5 * JSON.stringify(read).length);
   });
 
   it("names screens apart and says what it couldn't carry", async () => {

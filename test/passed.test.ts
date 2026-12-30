@@ -2,6 +2,7 @@
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { mergeDocs } from "../src/model/merge.js";
 import { partsOf, patchOf, readParts, withPatch } from "../src/model/parts.js";
+import { remembering } from "../src/model/passed.js";
 import type { DesignFile } from "../src/model/types.js";
 import { checkFile } from "../src/model/validate.js";
 
@@ -214,6 +215,17 @@ test("a check skipped wrongly throws in tests, whatever hid the problem", () => 
   // Nothing a check reads may change its mind: here one does, unseen.
   known.clear();
   expect(() => checkFile(file, { icon })).toThrow("Skipped as passed (screen), yet screens/a");
+});
+
+test("a part's check that comes to read a colour's value throws in tests", () => {
+  const ink = { type: "color", modes: { light: "#111111" } } as const;
+  const context = { problems: [], componentsOk: true, tokens: { modes: ["light"], set: { ink } } };
+  const once = remembering(context);
+  once({}, "screen", ({ tokens }) => expect(tokens?.set.ink?.type).toBe("color"));
+  for (const field of ["value", "modes"] as const)
+    expect(() => once({}, "screen", ({ tokens }) => tokens?.set.ink?.[field])).toThrow(
+      "read a colour's value",
+    );
 });
 
 /** Random edits, the same on every run: each copies what it touches, as an edit does. */

@@ -32,6 +32,21 @@ const lookUp = (named: Named, name: string) => (Object.hasOwn(named, name) ? nam
 const isColor = (value: unknown) => record(value) && value.type === "color";
 /** No check of a part reads a colour's value, only that it is one: recolouring breaks nothing. */
 const same = (a: unknown, b: unknown) => a === b || (isColor(a) && isColor(b));
+const unread = {
+  get() {
+    throw new Error("A part's check read a colour's value, which `same` doesn't compare");
+  },
+};
+/** `set` for tests, where reading a colour's value throws: a change of it would be missed. */
+const valueless = (set: Named): Named =>
+  Object.fromEntries(
+    Object.entries(set).map(([name, token]) => [
+      name,
+      isColor(token)
+        ? Object.defineProperties({ type: "color" }, { value: unread, modes: unread })
+        : token,
+    ]),
+  );
 
 /** `named`, noting what is looked up in it; `list` when it is gone through instead. */
 function watched(named: Named, found: Map<string, unknown>, list: () => void): Named {
@@ -73,6 +88,8 @@ export function remembering(context: Context, also: readonly unknown[] = []): On
   const { assets = {}, components = {}, motions = {}, siblings = {}, ...rest } = named;
   const _none: Record<string, never> = rest;
   const shared: readonly Named[] = [tokens?.set ?? {}, assets, components, motions, siblings];
+  const [set = {}, ...others] = shared;
+  const handed = locks ? [valueless(set), ...others] : shared;
   const whole = [icon, JSON.stringify([tokens?.modes, breakpoints && [...breakpoints]]), ...also];
   const holds = (pass: Pass) =>
     pass.whole.length === whole.length &&
@@ -88,7 +105,7 @@ export function remembering(context: Context, also: readonly unknown[] = []): On
     if (known && holds(known)) return skip(context, as, check);
     let listed = false;
     const found = shared.map(() => new Map<string, unknown>());
-    const own = shared.map((item, index) =>
+    const own = handed.map((item, index) =>
       watched(item, found[index] as Map<string, unknown>, () => {
         listed = true;
       }),

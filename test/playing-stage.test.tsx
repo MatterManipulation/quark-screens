@@ -7,6 +7,7 @@ import { testClient, testWindowPort } from "@matter/testing";
 import { act, Suspense } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeAll, expect, test } from "vitest";
+import { partsOf } from "../src/model/parts.js";
 import { blankFile } from "../src/model/starters.js";
 import { Library, Notes } from "../src/service.js";
 import { EditorPlace } from "../ui/editor/Editor.js";
@@ -36,7 +37,7 @@ async function open(params: { at: string; play?: boolean }) {
   const run = testWindowPort();
   run.set(Library.files, { files: [], assets: "/assets", trash: [] });
   run.set(Notes.file, { notes: "[]", review: null }, { file: "app" });
-  const doc = JSON.stringify(blankFile("neutral"));
+  const doc = partsOf(blankFile("neutral"));
   run.set(
     Library.file,
     { id: "app", title: "App", rev: 1, doc, touched: true, proposals: [] },

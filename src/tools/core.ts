@@ -171,7 +171,9 @@ export const makeCore = Effect.gen(function* () {
     const stop = Effect.addFinalizer(() =>
       Effect.sync(() => {
         updates.delete(update);
-        if (!updates.size) versionRead.delete(file);
+        if (updates.size) return;
+        followed.delete(file);
+        versionRead.delete(file);
       }),
     );
     return Effect.as(stop, { state });

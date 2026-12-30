@@ -14,18 +14,20 @@ export type VersionDoc =
 type Held = { readonly rev: number; readonly doc: Parts };
 /** The file as it stands, and as the backend last sent it. */
 export type Now = { readonly rev: number; readonly doc: DesignFile; readonly saved?: Held };
-/** A read, and the design it is asked over: only what differs from that one comes. */
-type Asked = { readonly file: string; readonly rev: number; readonly over?: Held };
+/** A read, and the design it is asked over: only what differs from that one comes. `of` is the
+ * computer and the file it is of: each has its own Version 4. */
+type Asked = { readonly of: string; readonly rev: number; readonly over?: Held };
 
 /** `now` is the file as it stands: that Version is not read again. */
 export function useVersionDoc(file: string, rev: number | undefined, now?: Now): VersionDoc {
-  useComputer();
+  const of = `${useComputer()?.on ?? ""}\0${file}`;
   const wanted = file && rev !== now?.rev ? rev : undefined;
-  const [asked, setAsked] = useState<Asked>();
+  const [held, setAsked] = useState<Asked>();
+  const asked = held?.of === of ? held : undefined;
   const over = asked?.over;
   const read = useRead(
     Library.version,
-    asked && { file: asked.file, rev: asked.rev, ...(over && { over: over.rev }) },
+    asked && { file, rev: asked.rev, ...(over && { over: over.rev }) },
   );
   const answer = read.kind === "ready" ? read.value : undefined;
   const got = useMemo(() => {
@@ -37,13 +39,12 @@ export function useVersionDoc(file: string, rev: number | undefined, now?: Now):
     return { parts: whole, doc: readParts(whole, over?.doc) };
   }, [answer, over]);
 
-  const sameFile = asked?.file === file;
-  const right = asked ? sameFile && asked.rev === wanted : wanted === undefined;
+  const right = held === asked && asked?.rev === wanted;
   // One read at a time: of the Versions stepped over while it runs, only the last is read next.
-  const waits = sameFile && wanted !== undefined && read.kind === "loading";
+  const waits = wanted !== undefined && read.kind === "loading";
   if (!right && !waits) {
-    const base = !sameFile ? now?.saved : got ? { rev: asked.rev, doc: got.parts } : over;
-    setAsked(wanted === undefined ? undefined : { file, rev: wanted, ...(base && { over: base }) });
+    const base = !asked ? now?.saved : got ? { rev: asked.rev, doc: got.parts } : over;
+    setAsked(wanted === undefined ? undefined : { of, rev: wanted, ...(base && { over: base }) });
   }
 
   const ready = useMemo<Ready | undefined>(
@@ -53,13 +54,13 @@ export function useVersionDoc(file: string, rev: number | undefined, now?: Now):
         : undefined,
     [right, got, wanted],
   );
-  const last = useRef<Ready>(undefined);
+  const last = useRef<{ readonly of: string; readonly ready: Ready }>(undefined);
   useEffect(() => {
-    if (ready || wanted === undefined) last.current = ready;
-  }, [ready, wanted]);
+    if (ready || wanted === undefined) last.current = ready && { of, ready };
+  }, [ready, wanted, of]);
   if (now && rev === now.rev) return { kind: "ready", rev: now.rev, doc: now.doc };
   if (ready) return ready;
   if (wanted === undefined) return { kind: "loading" };
   if (right && read.kind === "failed") return { kind: "gone" };
-  return { kind: "loading", ...(last.current && { last: last.current }) };
+  return { kind: "loading", ...(last.current?.of === of && { last: last.current.ready }) };
 }

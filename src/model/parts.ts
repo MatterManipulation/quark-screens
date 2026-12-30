@@ -33,6 +33,10 @@ function split(doc: Drawn): Values {
   };
 }
 
+/** What `values` has under a name a patch gave, never what every object has. */
+const ownOf = (values: Values, name: string) =>
+  Object.hasOwn(values, name) ? values[name] : undefined;
+
 /** The design `values` make. Its components are `held`'s very object when none changed: what
  * was drawn or counted for them is kept by that object. */
 function join(values: Values, held?: DesignFile): DesignFile {
@@ -46,7 +50,7 @@ function join(values: Values, held?: DesignFile): DesignFile {
     like(held?.components, Object.fromEntries(ids.map((id) => [id, values[componentPart(id)]])));
   const whole: Values = { ...values, pages, components };
   const keys = values.keys as readonly string[];
-  return Object.fromEntries(keys.map((key) => [key, whole[key]])) as DesignFile;
+  return Object.fromEntries(keys.map((key) => [key, ownOf(whole, key)])) as DesignFile;
 }
 
 const each = <A, B>(from: Readonly<Record<string, A>>, to: (value: A, part: string) => B) =>
@@ -69,8 +73,8 @@ export function patchOf(base: DesignFile, next: DesignFile): Parts {
 /** `base` with a patch's parts in place of its own. */
 export function withPatch(base: DesignFile, patch: Parts): DesignFile {
   const held = split(base);
-  const own = each(patch, (text, part) => like(held[part], JSON.parse(text)));
-  return join({ ...held, ...own }, base);
+  const sent = each(patch, (text, part) => like(ownOf(held, part), JSON.parse(text)));
+  return join({ ...held, ...sent }, base);
 }
 
 /** What each parts object read as, kept while something holds that object. */

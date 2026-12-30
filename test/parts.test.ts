@@ -5,6 +5,7 @@ import { drawnTree } from "../src/model/components.js";
 import { effectiveComponents } from "../src/model/library-view.js";
 import { partsOf, patchOf, readParts, withPatch } from "../src/model/parts.js";
 import type { DesignFile, Node, Page, Screen } from "../src/model/types.js";
+import { checkFile } from "../src/model/validate.js";
 
 const screen = (id: string, text = id): Screen => ({
   id,
@@ -201,4 +202,39 @@ test("what arrives in parts draws again only what uses what changed", () => {
   expect(again({ ...changed, libraries: { ...using.libraries, kit: updated } })).toEqual([
     "linked",
   ]);
+});
+
+test("a patch whose part isn't what it should be is refused, not saved as something else", () => {
+  /** Whether a save would take `patch`: it is put together, then checked (src/tools/files.ts). */
+  const taken = (patch: Record<string, string>) => {
+    try {
+      return checkFile(withPatch(drawn, patch)).ok;
+    } catch {
+      return false;
+    }
+  };
+  const keys = (...more: string[]) => JSON.stringify([...Object.keys(drawn), ...more]);
+  expect(taken({ "component:card": JSON.stringify(part("New")) })).toBe(true);
+  expect(taken({ keys: keys("libraries"), libraries: "{}" })).toBe(true);
+  for (const text of ["123", "0", "true", "false", "null", '"kit"', '""', "[]", "[1]"]) {
+    expect([text, taken({ keys: keys("libraries"), libraries: text })]).toEqual([text, false]);
+    expect([text, taken({ keys: keys("libraries"), libraries: `{"kit":${text}}` })]).toEqual([
+      text,
+      false,
+    ]);
+    if (text !== "[]") expect([text, taken({ components: text })]).toEqual([text, false]);
+    expect([text, taken({ "component:card": text })]).toEqual([text, false]);
+  }
+});
+
+test("a patch reaches only what the design has, never what every object has", () => {
+  const named = (key: string) =>
+    withPatch(base, { keys: JSON.stringify([...Object.keys(base), key]) });
+  for (const key of ["constructor", "toString", "__proto__"])
+    expect(Object.entries(named(key)).find(([name]) => name === key)?.[1]).toBeUndefined();
+  const patched = withPatch(base, {
+    keys: JSON.stringify([...Object.keys(base), "__proto__"]),
+    ["__proto__"]: "{}",
+  });
+  expect(Object.entries(patched).at(-1)?.[1]).not.toBe(Object.prototype);
 });

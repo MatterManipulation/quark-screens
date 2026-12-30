@@ -88,9 +88,10 @@ export function screenArea(screen: Screen): Area {
   return { x: screen.x, y: screen.y - captionGap, w: screen.w, h: h + captionGap };
 }
 
-/** Whether any of a page's screens shows in the view (`w` × `h` px of board). */
+/** Whether any of a page's screens, extra widths too, shows in the view (`w` × `h` px of board). */
 export const anyInView = (screens: readonly Screen[], { x, y, zoom }: View, w: number, h: number) =>
-  screens.map(screenArea).some((area) => {
+  screens.some((screen) => {
+    const area = pageArea([screen]);
     const [left, top] = [x + area.x * zoom, y + area.y * zoom];
     return left < w && top < h && left + area.w * zoom > 0 && top + area.h * zoom > 0;
   });

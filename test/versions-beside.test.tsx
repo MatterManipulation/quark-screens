@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // Versions beside the work: the list as the panel and the keys walk it, the line over the
 // board, and the panel and bar together: pick, arrows, Escape, Back to now and Restore.
-import { testFailure, testWindowPort } from "@matter/testing";
+import { testFailure, testPeers, testWindowPort } from "@matter/testing";
 import { useWindowKeys } from "@matter/ui";
 import { act, Suspense } from "react";
 import { createRoot } from "react-dom/client";
@@ -11,10 +11,12 @@ import type { DesignFile } from "../src/model/types.js";
 import type { VersionFacts } from "../src/model/versions.js";
 import { Library, type VersionWire } from "../src/service.js";
 import { stepVersion, versionRows } from "../ui/editor/versions/steps.js";
+import { useVersionDoc, type VersionDoc } from "../ui/editor/versions/useVersionDoc.js";
 import { useVersionView } from "../ui/editor/versions/useVersionView.js";
 import { VersionBar } from "../ui/editor/versions/VersionBar.js";
 import { VersionsPanel } from "../ui/editor/versions/VersionsPanel.js";
 import { versionOnBoard } from "../ui/editor/versions/words.js";
+import { views } from "../ui/views.js";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 Object.assign(globalThis, {
@@ -296,6 +298,20 @@ describe("the panel and the bar", () => {
     expect(shows(view)).toEqual([4, "Version 4"]);
   });
 
+  test("a read that fails while steps wait lets the last of them be read", async () => {
+    const { run, view } = await mount();
+    const release = run.hold(Library.version);
+    run.on(Library.version, ({ rev }) => {
+      if (rev === 6) throw testFailure({ code: "QUARK_TIMEOUT", message: "No answer." });
+      return { parts: partsOf(at(rev)) };
+    });
+    for (const rev of [6, 4, 1]) await act(async () => view().choose(rev));
+    await act(async () => release());
+    await settle();
+    expect(shows(view)).toEqual([1, "Version 1"]);
+    expect(run.callsOf(Library.version).map(({ rev }) => rev)).toEqual([6, 1]);
+  });
+
   test("one that came as the plain design shows, and the next is asked over it", async () => {
     const { run, view } = await mount();
     run.on(Library.version, ({ rev, over }) =>
@@ -307,5 +323,102 @@ describe("the panel and the bar", () => {
       expect(shows(view)).toEqual([rev, `Version ${rev}`]);
     }
     expect(run.callsOf(Library.version).at(-1)).toEqual({ file: "f1", rev: 4, over: 6 });
+  });
+});
+
+/** A design of `owner`'s at `rev`: every revision of it has one screen the same. */
+const ownedBy = (owner: string, rev: number): DesignFile => {
+  const [home] = doc(`${owner} ${rev}`).pages[0]?.screens ?? [];
+  const [still] = doc(owner).pages[0]?.screens ?? [];
+  if (!home || !still) throw new Error("no screens");
+  return {
+    ...doc(""),
+    pages: [{ id: "p1", name: "Flows", screens: [home, { ...still, id: "still" }] }],
+  };
+};
+const wordsOf = (design: DesignFile) =>
+  design.pages[0]?.screens.map((screen) => screen.root.children?.[0]?.text);
+
+describe("a Version is only ever its own computer's and its own file's", () => {
+  let cleanup: (() => Promise<void>) | undefined;
+  afterEach(async () => {
+    await cleanup?.();
+    cleanup = undefined;
+  });
+
+  /** A computer whose files are its own, by its name and the file's. */
+  function computer(name: string) {
+    const port = testWindowPort();
+    port.on(Library.version, ({ file, rev, over }) => {
+      const at = (of: number) => ownedBy(`${name} ${file}`, of);
+      return over === undefined
+        ? { parts: partsOf(at(rev)) }
+        : { parts: patchOf(at(over), at(rev)), over };
+    });
+    return { name, port };
+  }
+  const [mac, spark] = [computer("Mac"), computer("Spark")];
+  const peersOf = (own: typeof mac, other: typeof mac) =>
+    testPeers(
+      [
+        { name: own.name, port: own.port, icon: "laptop", here: true },
+        { name: other.name, port: other.port, icon: "server", here: false },
+      ],
+      { views },
+    );
+
+  /** One hook, drawn on a computer for a file and a Version, and every answer it drew. */
+  async function probe() {
+    const drawn: VersionDoc[] = [];
+    function Probe({ name, file, rev }: { name: string; file: string; rev: number }) {
+      const doc = ownedBy(`${name} ${file}`, 7);
+      drawn.push(useVersionDoc(file, rev, { rev: 7, doc, saved: { rev: 7, doc: partsOf(doc) } }));
+      return null;
+    }
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    cleanup = async () => {
+      await act(async () => root.unmount());
+      container.remove();
+    };
+    const windows = [mac, spark].map((own, n, all) => peersOf(own, all[1 - n] ?? own));
+    const show = async (own: typeof mac, file: string, rev: number) => {
+      drawn.length = 0;
+      const win = windows[own === mac ? 0 : 1]?.window(
+        <Suspense>
+          <Probe name={own.name} file={file} rev={rev} />
+        </Suspense>,
+        { at: { view: "main", params: {} } },
+      );
+      await act(async () => root.render(win?.element));
+      await settle();
+      return drawn.flatMap((each) => {
+        const shown =
+          each.kind === "loading" ? each.last : each.kind === "ready" ? each : undefined;
+        return shown ? [wordsOf(shown.doc)] : [];
+      });
+    };
+    return show;
+  }
+  const only = (all: readonly unknown[], ...words: readonly string[]) => {
+    expect(all.length).toBeGreaterThan(0);
+    for (const each of all) expect(each).toEqual(words);
+  };
+
+  test("another computer's file of the same ID and revision is read as its own", async () => {
+    const show = await probe();
+    only(await show(mac, "sample", 6), "Mac sample 6", "Mac sample");
+    await show(mac, "sample", 4);
+    only(await show(spark, "sample", 4), "Spark sample 4", "Spark sample");
+    // Never over a Version the other computer gave.
+    expect(spark.port.callsOf(Library.version)).toEqual([{ file: "sample", rev: 4, over: 7 }]);
+  });
+
+  test("straight to another file's Version, the first file's is never shown for it", async () => {
+    const show = await probe();
+    only(await show(mac, "one", 6), "Mac one 6", "Mac one");
+    only(await show(mac, "two", 6), "Mac two 6", "Mac two");
+    only(await show(mac, "two", 4).then((all) => all.slice(-1)), "Mac two 4", "Mac two");
   });
 });

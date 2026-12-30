@@ -31,7 +31,7 @@ export function libraryVersions(core: Core) {
     const text = db.version(row.id, rev);
     const doc = text && decodeDoc(text, versionRead.get(row.id)?.doc ?? now);
     if (!doc) return undefined;
-    if (followed.get(row.id)?.size) versionRead.set(row.id, { rev, doc });
+    if (followed.has(row.id)) versionRead.set(row.id, { rev, doc });
     return doc;
   };
   return {

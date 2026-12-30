@@ -398,15 +398,17 @@ export const Board = forwardRef<BoardHandle, Props>(function Board(props, ref) {
 
   // While the person hasn't moved the view, keep it fitted as screens are added, replaced or resized.
   useLayoutEffect(() => {
-    if (!hold.current && lost.current()) hold.current = { kind: "page" };
+    if (single) return;
+    const nothingSeen = !hold.current && lost.current();
+    if (nothingSeen) hold.current = { kind: "page" };
     const held = hold.current;
-    if (single || !held) return;
+    if (!held) return;
     if (held.kind === "screen" && !page.screens.some((item) => item.id === held.id))
       hold.current = { kind: "page" };
     const target = refitArea(hold.current, page.screens);
     if (!target) return;
     const key = `${target.area.x},${target.area.y},${target.area.w},${target.area.h}`;
-    if (key === fittedArea.current) return;
+    if (key === fittedArea.current && !nothingSeen) return;
     fitTo(target.area, false, target.most);
   }, [single, page.screens, fitTo]);
 

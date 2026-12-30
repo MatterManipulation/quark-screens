@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { runQuark } from "@matter/testing";
 import * as Effect from "effect/Effect";
 import { describe, expect, test } from "vitest";
+import { partsOf } from "../src/model/parts.js";
 import { splitRestore } from "../src/model/restore.js";
 import type { DesignFile } from "../src/model/types.js";
 import { newerKept, versionWords } from "../src/model/versions.js";
@@ -227,7 +228,7 @@ describe("Versions through the tools and the window", { timeout: 30_000 }, () =>
           const touched = yield* quark.call(Library.save, {
             file,
             base: keptOpen.rev,
-            doc: JSON.parse(keptOpen.doc),
+            patch: partsOf(JSON.parse(keptOpen.doc)),
           });
           const plain = yield* quark.call(Library.open, { file });
           expect(plain.rev === touched.rev ? plain.last : undefined).toBeUndefined();

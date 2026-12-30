@@ -3,10 +3,12 @@
 import { type LastingCall, useCall, useLastingCall, useRead } from "@matter/sdk/window";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { applyOps, type Op } from "../../src/model/edit.js";
+import { type Parts, patchOf, readParts } from "../../src/model/parts.js";
 import type { DesignFile } from "../../src/model/types.js";
 import { Library, Notes, type OpenFile } from "../../src/service.js";
 import { keepLabel } from "./ActNote.js";
 import { choose, pushStep, rebase, type Snapshot, sameDesign, stepsOver } from "./rebase.js";
+import { useParts } from "./use-parts.js";
 
 export type SaveState =
   | { readonly kind: "saved" }
@@ -23,7 +25,7 @@ type Draft = {
 };
 
 type SaveCall = LastingCall<
-  { readonly file: string; readonly base: number; readonly doc: never },
+  { readonly file: string; readonly base: number; readonly patch: Parts },
   { readonly rev: number },
   unknown
 >;
@@ -33,6 +35,12 @@ type QueueHooks = {
   readonly onChanged: () => void;
   readonly onState: (state: SaveState) => void;
   readonly onSettledEmpty: (key: string) => void;
+};
+const unheard: QueueHooks = {
+  onSaved() {},
+  onChanged() {},
+  onState() {},
+  onSettledEmpty() {},
 };
 
 /** One `(computer, file)` save queue, bound to its originating `useLastingCall`.
@@ -53,6 +61,8 @@ class SaveQueue {
     | undefined;
   lastError: string | undefined;
   detached = false;
+  /** Designs sent from this base and not known to be stored: one may have been. */
+  private sent: readonly DesignFile[] | undefined;
   private timer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(options: {
@@ -76,13 +86,27 @@ class SaveQueue {
     return this.dirty || this.sending || this.clash !== undefined || this.lastError !== undefined;
   }
 
-  reattach(hooks: QueueHooks): SaveState {
-    this.hooks = hooks;
-    this.detached = false;
+  /** Goes on with the work of a queue kept on the page. That one may be an earlier version's,
+   * whose saves this server refuses, so it sends nothing more: what it was still sending counts
+   * as unsaved here, and its late answer reaches no one. */
+  takeOver(kept: SaveQueue): SaveState {
+    this.latest = kept.latest;
+    this.dirty = kept.dirty || kept.sending;
+    this.clash = kept.clash;
+    this.lastError = kept.lastError;
+    this.sent = [...(kept.sent ?? []), kept.latest];
+    kept.hooks = unheard;
+    kept.detach(false);
     if (this.clash) return { kind: "clash", names: this.clash.names };
     if (this.lastError) return { kind: "failed", message: this.lastError };
-    if (this.sending || this.dirty) return { kind: "saving" };
-    return { kind: "saved" };
+    if (!this.dirty) return { kind: "saved" };
+    this.schedule(this.latest);
+    return { kind: "saving" };
+  }
+
+  /** Whether `doc` is a save of this page's that was stored without its answer coming. */
+  landed(doc: DesignFile): boolean {
+    return this.sent?.some((sent) => sameDesign(sent, doc)) ?? false;
   }
 
   schedule(doc: DesignFile) {
@@ -111,6 +135,7 @@ class SaveQueue {
   adopt(doc: DesignFile, rev: number, clearDirty: boolean) {
     this.baseDoc = doc;
     this.baseRev = rev;
+    this.sent = undefined;
     this.clash = undefined;
     this.lastError = undefined;
     if (clearDirty) {
@@ -131,11 +156,13 @@ class SaveQueue {
     if (!this.detached) this.hooks.onState({ kind: "saving" });
     const doc = this.latest;
     const base = this.baseRev;
-    const answer = await this.call({ file: this.file, base, doc: doc as never });
+    this.sent = [...(this.sent ?? []), doc];
+    const answer = await this.call({ file: this.file, base, patch: patchOf(this.baseDoc, doc) });
     this.sending = false;
     if (answer.outcome === "answered" && answer.ok) {
       this.baseDoc = doc;
       this.baseRev = answer.value.rev;
+      this.sent = undefined;
       if (!this.detached) this.hooks.onSaved(doc, answer.value.rev, this.dirty);
       if (this.dirty && !this.clash) {
         void this.flush();
@@ -207,7 +234,7 @@ function retainedQueues(): Map<string, SaveQueue> {
   }
   return map;
 }
-/** The window reads each revision's JSON once. */
+/** A design that came whole as JSON text, read once. */
 export function parseDoc(text: string): DesignFile {
   let doc = parsed.get(text);
   if (!doc) {
@@ -219,7 +246,10 @@ export function parseDoc(text: string): DesignFile {
 }
 
 /** What Undo calls a change saved elsewhere: a Keep, restore or agent edit by name, else from elsewhere. */
-export function incomingStep(open: OpenFile): { readonly label: string; readonly kept?: string } {
+export function incomingStep(open: Pick<OpenFile, "rev" | "last">): {
+  readonly label: string;
+  readonly kept?: string;
+} {
   const last = open.last?.rev === open.rev ? open.last : undefined;
   if (last?.kind === "keep")
     return { label: keepLabel(last.by), ...(last.proposal && { kept: last.proposal }) };
@@ -248,6 +278,7 @@ export function useDesign(file: string | undefined, computer?: string): Design {
       : lastOpen && lastOpen.key === key
         ? lastOpen.value
         : undefined;
+  const incoming = useParts(readyValue?.doc);
 
   const call = useLastingCall(Library.save) as unknown as SaveCall;
   // Undo of a Keep reopens the notes it resolved; Redo resolves them again.
@@ -315,8 +346,24 @@ export function useDesign(file: string | undefined, computer?: string): Design {
     [call, hooksFor],
   );
 
+  /** The unsettled queue kept for `forKey`, if any, gone on with in one of this version's. */
+  const pickUp = useCallback(
+    (forKey: string) => {
+      const map = retainedQueues();
+      const kept = map.get(forKey);
+      if (!kept) return undefined;
+      map.delete(forKey);
+      const next = makeQueue(forKey, kept.file, kept.baseDoc, kept.baseRev);
+      queue.current = next;
+      setSave(next.takeOver(kept));
+      setDraft({ key: forKey, file: next.file, doc: next.latest, rev: next.baseRev });
+      return next;
+    },
+    [makeQueue, setDraft],
+  );
+
   // On file/computer switch: detach and flush the previous queue, keeping it in `retainedQueues()`
-  // until settled; reattach any retained unsettled queue for the new `(computer, file)`.
+  // until settled; pick up any retained unsettled queue for the new `(computer, file)`.
   useEffect(() => {
     const map = retainedQueues();
     const prev = queue.current;
@@ -327,20 +374,8 @@ export function useDesign(file: string | undefined, computer?: string): Design {
     }
     setPast([]);
     setFuture([]);
-    if (key) {
-      const kept = map.get(key);
-      if (kept) {
-        map.delete(key);
-        queue.current = kept;
-        setSave(kept.reattach(hooksFor(key)));
-        setDraft({ key, file: kept.file, doc: kept.latest, rev: kept.baseRev });
-      } else {
-        setSave({ kind: "saved" });
-      }
-    } else {
-      setSave({ kind: "saved" });
-    }
-  }, [key, hooksFor, setDraft]);
+    if (!key || !pickUp(key)) setSave({ kind: "saved" });
+  }, [key, pickUp]);
 
   // On window unmount: detach and flush the active queue, retaining it if still unsettled so
   // reopening Screens can recover a conflicted or failed draft.
@@ -374,22 +409,15 @@ export function useDesign(file: string | undefined, computer?: string): Design {
       setSave({ kind: "saved" });
       return;
     }
-    if (!readyValue || readyValue.id !== file) return;
-    const incoming = parseDoc(readyValue.doc);
+    if (!readyValue || !incoming || readyValue.id !== file) return;
     let active = queue.current;
     if (!active || active.key !== key) {
       if (active) {
         if (active.detach(true)) map.set(active.key, active);
         else map.delete(active.key);
       }
-      const kept = map.get(key);
-      if (kept) {
-        map.delete(key);
-        active = kept;
-        queue.current = kept;
-        setSave(kept.reattach(hooksFor(key)));
-        setDraft({ key, file, doc: kept.latest, rev: kept.baseRev });
-      } else {
+      active = pickUp(key);
+      if (!active) {
         queue.current = makeQueue(key, file, incoming, readyValue.rev);
         setSave({ kind: "saved" });
         setDraft({ key, file, doc: incoming, rev: readyValue.rev });
@@ -401,6 +429,16 @@ export function useDesign(file: string | undefined, computer?: string): Design {
     // A save in flight is judged when it settles: its own echo carries its answer's revision.
     const floor = active.clash ? active.clash.rev : active.baseRev;
     if (active.sending || readyValue.rev <= floor) return;
+    if (active.landed(incoming)) {
+      // The draft goes on from it: no change from elsewhere, so no clash and no Undo step.
+      const doc = active.latest;
+      const settledNow = sameDesign(doc, incoming);
+      active.adopt(incoming, readyValue.rev, settledNow);
+      setDraft({ key, file, doc, rev: readyValue.rev });
+      if (settledNow) setSave({ kind: "saved" });
+      else active.schedule(doc);
+      return;
+    }
     if (active.dirty || active.clash) {
       // The draft stays built on `base` until it lands on the newer file.
       const rebased = rebase(active.baseDoc, active.latest, incoming);
@@ -429,7 +467,7 @@ export function useDesign(file: string | undefined, computer?: string): Design {
       setFuture([]);
     }
     setDraft({ key, file, doc: incoming, rev: readyValue.rev });
-  }, [hasReady, readyValue, file, key, hooksFor, makeQueue, settled, setDraft]);
+  }, [hasReady, readyValue, incoming, file, key, makeQueue, pickUp, settled, setDraft]);
 
   const resolve = useCallback(
     (way: "mine" | "theirs") => {
@@ -514,14 +552,9 @@ export function useDesign(file: string | undefined, computer?: string): Design {
 
   const reload = useCallback(() => {
     if (!open || !file || !key) return;
-    const doc = parseDoc(open.doc);
-    const active = queue.current;
-    if (active && active.key === key) {
-      active.adopt(doc, open.rev, true);
-    } else {
-      active?.detach(false);
-      queue.current = makeQueue(key, file, doc, open.rev);
-    }
+    const doc = readParts(open.doc);
+    queue.current?.detach(false);
+    queue.current = makeQueue(key, file, doc, open.rev);
     retainedQueues().delete(key);
     setDraft({ key, file, doc, rev: open.rev });
     setSave({ kind: "saved" });

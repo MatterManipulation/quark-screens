@@ -6,8 +6,8 @@ const idOf = (value: unknown) => (isFields(value) ? value.id : undefined);
 /**
  * `now` with every part that reads the same in `held` (each value, and its keys in the same
  * order) as that very object, so what was checked or drawn there needn't be again (passed.ts).
- * Neither is changed. It goes only as deep as `held` does, so a `held` that passed its checks
- * bounds it, whatever `now` is.
+ * Neither is changed. Each part of `held` is met at most once, so a `held` that passed its
+ * checks bounds both how deep this goes and how much it compares, whatever `now` is.
  */
 export function like<T>(held: unknown, now: T): T {
   if (Array.isArray(now)) return Array.isArray(held) ? (likeList(held, now) as T) : now;
@@ -16,19 +16,23 @@ export function like<T>(held: unknown, now: T): T {
 
 function likeList(held: readonly unknown[], now: readonly unknown[]): readonly unknown[] {
   let byId: Map<unknown, unknown> | undefined;
-  // Screens and layers are met by ID: one put in front moves the rest.
+  // Screens and layers are met by ID: one put in front moves the rest. Those without, by place.
   const meet = (item: unknown, index: number) => {
     const id = idOf(item);
-    if (id === undefined || idOf(held[index]) === id) return held[index];
-    byId ??= new Map(held.map((each) => [idOf(each), each]));
-    return byId.get(id);
+    const inPlace = idOf(held[index]) === id;
+    if (id === undefined || (inPlace && !byId)) return inPlace ? held[index] : undefined;
+    // Those before were met in their place; one met here goes, so a second of its ID is new.
+    byId ??= new Map(held.slice(index).map((each) => [idOf(each), each]));
+    const met = byId.get(id);
+    byId.delete(id);
+    return met;
   };
   let same = now.length === held.length;
   let next: unknown[] | undefined;
   for (let index = 0; index < now.length; index++) {
     const item = now[index];
     const kept = like(meet(item, index), item);
-    if (kept !== held[index]) same = false;
+    if (!Object.is(kept, held[index])) same = false;
     if (kept === item) continue;
     next ??= [...now];
     next[index] = kept;
@@ -45,7 +49,7 @@ function likeFields(held: Fields, now: Fields): Fields {
     const key = keys[index] as string;
     const had = Object.hasOwn(held, key) ? held[key] : undefined;
     const kept = like(had, now[key]);
-    if (key !== before[index] || kept !== had) same = false;
+    if (key !== before[index] || !Object.is(kept, had)) same = false;
     if (kept === now[key]) continue;
     next ??= { ...now };
     next[key] = kept;

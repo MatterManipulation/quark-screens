@@ -2,7 +2,7 @@
 // differs, and check only that. A wrong Version is refused as when each was checked by itself:
 // wherever it is, however alike its neighbours are, and when only its shared parts are wrong.
 import { strToU8, unzipSync, zipSync } from "fflate";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { collectBundle } from "../src/archive/collect.js";
 import { sha256 } from "../src/archive/format.js";
 import { packBundle } from "../src/archive/pack.js";
@@ -10,6 +10,11 @@ import { unpackArchive } from "../src/archive/unpack.js";
 import { like } from "../src/model/like.js";
 import type { DesignFile, Node } from "../src/model/types.js";
 import { checkFile } from "../src/model/validate.js";
+
+vi.mock("../src/model/validate.js", async (original) => {
+  const real = await original<typeof import("../src/model/validate.js")>();
+  return { ...real, checkFile: vi.fn(real.checkFile) };
+});
 
 const box = (id: string, ...children: Node[]): Node => ({ id, type: "frame", children });
 const chip = (layer = "words") => ({
@@ -121,17 +126,44 @@ test("each Version comes back as it was, not as its neighbour", () => {
   expect(read.ok && read.bundle.versions.map(({ doc }) => `${doc}`)).toEqual(texts);
 });
 
-test("what reads the same is the very same object, found by its ID in a list", () => {
-  const held = {
-    list: [
-      { id: "a", v: 1 },
-      { id: "b", v: [1] },
-    ],
-  };
-  const now = { list: [{ id: "new" }, { id: "b", v: [1] }, { id: "a", v: 2 }] };
-  const read = like(held, now);
+test.each([
+  ["opened", opened],
+  ["gathered", gathered],
+])("a Version %s is checked as the very object of the one before it", (_how, read) => {
+  // Both read the same, and not as the design does: only the first is there to be met.
+  const other = good.replace("Yes", "No");
+  read([other, other]);
+  const [first, second] = vi.mocked(checkFile).mock.calls.slice(-2);
+  expect(JSON.stringify(first?.[0])).toBe(other);
+  expect(second?.[0] === first?.[0]).toBe(true);
+});
+
+test("what reads the same is the very same object, met by its ID wherever it went", () => {
+  const [a, b, c] = ["a", "b", "c"].map((id) => ({ id, of: [id] }));
+  const now = structuredClone([{ id: "new" }, a, { ...c, of: [] }, b]);
+  const read = like([a, b, c], now);
   expect(read).toEqual(now);
-  expect(read.list[1]).toBe(held.list[1]);
-  expect(now.list[1]).not.toBe(held.list[1]);
-  expect(like(held, structuredClone(held))).toBe(held);
+  expect([read[1] === a, read[2] === c, read[3] === b]).toEqual([true, false, true]);
+  expect(now[1]).not.toBe(a);
+  expect([like({ x: 0 }, { x: -0 }), like([0], [-0])]).toEqual([{ x: -0 }, [-0]]);
+});
+
+test("a Version of one ID many times over is compared once, not each time", () => {
+  let met = 0;
+  const held = [
+    {
+      id: "a",
+      get of() {
+        met++;
+        return ["a"];
+      },
+    },
+  ];
+  const copies = Array.from({ length: 100 }, () => ({ id: "a", of: ["b"] }));
+  // The first in its place, and not.
+  for (const now of [copies, [{ id: "new", of: [] }, ...copies]]) {
+    met = 0;
+    expect(like(held, now)).toEqual(now);
+    expect(met).toBe(1);
+  }
 });

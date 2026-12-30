@@ -11,7 +11,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import Database from "better-sqlite3";
 import * as Effect from "effect/Effect";
 import * as Semaphore from "effect/Semaphore";
@@ -195,13 +195,15 @@ test("packing a copy takes only the room of the packed one", async () => {
   const dir = await older(1);
   const [path = ""] = copyDbs(dir);
   const [name = ""] = listCopies(dir).map((copy) => copy.name);
-  const hidden = join(dir, "safety", name, ".packing.sqlite");
+  const folder = join(dir, "safety", name);
   const whole = statSync(path).size;
   let most = 0;
   let going = true;
   const look = () => {
-    most = Math.max(most, statSync(hidden, { throwIfNoEntry: false })?.size ?? 0);
-    if (going) setImmediate(look);
+    if (!going) return;
+    for (const item of readdirSync(folder).filter((entry) => entry.startsWith(".")))
+      most = Math.max(most, statSync(join(folder, item), { throwIfNoEntry: false })?.size ?? 0);
+    setImmediate(look);
   };
   look();
   await run(packCopies(dir));
@@ -256,6 +258,28 @@ test("a copy whose packing was cut short is whole, and is packed the next time",
   expect(textLeft(path)).toBe(0);
   expect(held(dir, name)).toEqual(before);
   expect(readdirSync(join(dir, "safety", name)).filter((item) => item.startsWith("."))).toEqual([]);
+});
+
+test("two Screens packing the same copy at once, one of them stopped, leave it whole", async () => {
+  const dir = await older(0);
+  const store = openStore(dir);
+  // Enough of them that the second is still packing when the first is done.
+  for (let n = COUNT + 1; n <= 100; n++)
+    store.write("f1", n, design(n), true, { by: null, note: "", kind: "agent" });
+  await takeCopy(dir, "timer", store.backup);
+  store.close();
+  const [path = ""] = copyDbs(dir);
+  const before = contents(path);
+  const second = Effect.andThen(
+    Effect.forEach(Array.from({ length: 80 }), () => Effect.yieldNow),
+    packCopies(dir),
+  );
+  await run(Effect.raceFirst(packCopies(dir), second));
+  expect(contents(path)).toEqual(before);
+  await run(packCopies(dir));
+  expect(textLeft(path)).toBe(0);
+  expect(contents(path)).toEqual(before);
+  expect(readdirSync(dirname(path)).sort()).toEqual(["assets", "copy.json", DB]);
 });
 
 test("a copy that can't be packed stays as it was, and the next is still packed", async () => {

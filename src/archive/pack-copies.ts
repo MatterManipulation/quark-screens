@@ -1,6 +1,7 @@
 // Safety copies an older Screens made hold every Version as text: each is packed as the live
 // store is, in a new file beside it that takes its place only once whole.
-import { rmSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { readdirSync, rmSync } from "node:fs";
 import { open, rename } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import Database from "better-sqlite3";
@@ -92,12 +93,17 @@ const packCopy = (file: string) =>
     const at = yield* kept(() => versionOf(file));
     if (at === "new" || at > STORE_VERSION) return;
     if (at === STORE_VERSION && !(yield* kept(() => worthPacking(file)))) return;
-    const temp = join(dirname(file), ".packing.sqlite");
-    const clear = kept(() => {
-      for (const end of ["", "-journal", "-wal", "-shm"]) rmSync(`${temp}${end}`, { force: true });
-    });
-    // One cut short left its files; its journal or log would be played into the new one.
-    yield* clear;
+    const folder = dirname(file);
+    // A name of its own: a second Screens packing this copy never writes into the same file.
+    const hidden = `.packing-${randomUUID()}.sqlite`;
+    const temp = join(folder, hidden);
+    const clear = (start: string) =>
+      kept(() => {
+        for (const name of readdirSync(folder).filter((item) => item.startsWith(start)))
+          rmSync(join(folder, name), { force: true });
+      });
+    // What one cut short left. One still at work finds its file gone and leaves the copy as it is.
+    yield* clear(".packing");
     yield* Effect.gen(function* () {
       yield* Effect.scoped(
         Effect.gen(function* () {
@@ -119,5 +125,5 @@ const packCopy = (file: string) =>
       yield* kept(() => {
         for (const end of ["-wal", "-shm"]) rmSync(`${file}${end}`, { force: true });
       });
-    }).pipe(Effect.ensuring(Effect.ignore(clear)));
+    }).pipe(Effect.ensuring(Effect.ignore(clear(hidden))));
   });

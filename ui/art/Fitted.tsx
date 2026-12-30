@@ -3,6 +3,7 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import type { DesignFile, Screen } from "../../src/model/types.js";
 import { Art } from "./Art.js";
+import { useNear } from "./near.js";
 
 /** A height to fit by when the screen grows with its content. */
 const hugGuess = 900;
@@ -27,6 +28,7 @@ export function Fitted({
 }) {
   const box = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(0);
+  const near = useNear();
   const h = screen.h === "hug" ? hugGuess : screen.h;
 
   useLayoutEffect(() => {
@@ -44,16 +46,18 @@ export function Fitted({
     <div ref={box} className="screens-fitted">
       <div className="screens-fitted-art" style={{ width: screen.w * scale, height: h * scale }}>
         <div style={{ transform: `scale(${scale})`, transformOrigin: "0 0" }}>
-          <Art
-            file={file}
-            screen={screen}
-            state={state}
-            mode={mode}
-            assetUrl={assetUrl}
-            still
-            liveMotion={liveMotion}
-            inert
-          />
+          {near && (
+            <Art
+              file={file}
+              screen={screen}
+              state={state}
+              mode={mode}
+              assetUrl={assetUrl}
+              still
+              liveMotion={liveMotion}
+              inert
+            />
+          )}
         </div>
       </div>
     </div>

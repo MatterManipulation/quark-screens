@@ -4,11 +4,13 @@
 // each drawn alone at 1:1; then tokens, links, pictures, pages and the rest as rows.
 import "./keep.css";
 import { Button } from "@matter/ui";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { screenById } from "../../../src/model/edit.js";
 import { effectiveComponents } from "../../../src/model/library-view.js";
 import type { DesignFile } from "../../../src/model/types.js";
 import type { OptionWire, PartWire } from "../../../src/service.js";
 import { Fitted } from "../../art/Fitted.js";
+import { Near } from "../../art/near.js";
 import { variantLabel } from "../components/model.js";
 import { ComponentPair, changedVariant } from "./ComponentPair.js";
 import { type AssetUrlOf, SideView } from "./SideView.js";
@@ -29,6 +31,35 @@ const changeWords: Readonly<Record<PartWire["change"], string | undefined>> = {
   removed: "Removed",
   changed: undefined,
 };
+
+/** Pairs drawn as Compare opens, as many as a wide window shows, so none of them starts empty. */
+const FIRST_PAIRS = 2;
+
+/** A pair of the list: drawn once it nears the view, and only hidden while far from it again. */
+function Pair({ first, children }: { readonly first: boolean; readonly children: ReactNode }) {
+  const row = useRef<HTMLLIElement>(null);
+  const [drawn, setDrawn] = useState(first || typeof IntersectionObserver === "undefined");
+  useEffect(() => {
+    const pair = row.current;
+    if (!pair || typeof IntersectionObserver === "undefined") return;
+    // Rooted at the scroller: a margin around the window wouldn't reach what it clips.
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const near = entries.at(-1)?.isIntersecting ?? true;
+        pair.toggleAttribute("data-far", !near);
+        if (near) setDrawn(true);
+      },
+      { root: pair.closest(".screens-compare"), rootMargin: "400px" },
+    );
+    observer.observe(pair);
+    return () => observer.disconnect();
+  }, []);
+  return (
+    <li ref={row} className="screens-compare-pair">
+      <Near value={drawn}>{children}</Near>
+    </li>
+  );
+}
 
 export function Compare({ current, proposed, option, mode, assetUrlOf, onGoTo }: Props) {
   const parts = option.parts ?? [];
@@ -57,14 +88,14 @@ export function Compare({ current, proposed, option, mode, assetUrlOf, onGoTo }:
         <p className="screens-compare-absent">No screens or items changed in this update.</p>
       )}
       <ul className="screens-compare-list">
-        {screens.map((id) => {
+        {screens.map((id, index) => {
           const before = screenById(current, id);
           const after = screenById(proposed, id);
           const part = screenPart.get(id);
           const name = after?.name ?? before?.name ?? id;
           const state = changedState(before, after);
           return (
-            <li key={id} className="screens-compare-pair">
+            <Pair key={id} first={index < FIRST_PAIRS}>
               <h3 className="screens-compare-name">
                 {/* The board shows your design: a screen only the option has isn't there yet. */}
                 <Button
@@ -108,7 +139,7 @@ export function Compare({ current, proposed, option, mode, assetUrlOf, onGoTo }:
                   <p className="screens-compare-absent">Removed in this change</p>
                 )}
               </div>
-            </li>
+            </Pair>
           );
         })}
       </ul>

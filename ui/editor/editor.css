@@ -726,6 +726,10 @@
     0 0 0 1px var(--matter-glass-edge),
     var(--matter-shadow-small);
 }
+/* Far from the view: drawing one more pair doesn't restyle these too. */
+.screens-compare-pair[data-far] .screens-fitted-art {
+  content-visibility: hidden;
+}
 @keyframes screens-arrive {
   from {
     opacity: 0;

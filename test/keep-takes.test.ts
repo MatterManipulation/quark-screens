@@ -6,6 +6,7 @@ import * as Effect from "effect/Effect";
 import { describe, expect, test } from "vitest";
 import { mergeDocs } from "../src/model/merge.js";
 import { planKeep, proposalParts } from "../src/model/partial.js";
+import { partsOf } from "../src/model/parts.js";
 import type { DesignFile } from "../src/model/types.js";
 import { Design, Feedback, Library, Notes } from "../src/service.js";
 import { toldMessages } from "../src/tools/keep.js";
@@ -86,7 +87,7 @@ describe("a Keep that takes nothing", () => {
             const saved = yield* quark.call(Library.save, {
               file,
               base: touched.rev,
-              doc: JSON.parse(touched.doc),
+              patch: partsOf(JSON.parse(touched.doc)),
             });
             yield* quark.agent.call(Design.edit, {
               file,
@@ -128,7 +129,7 @@ describe("a Keep that takes nothing", () => {
             const edited = yield* quark.call(Library.save, {
               file,
               base: now.rev,
-              doc: mine as never,
+              patch: partsOf(mine as DesignFile),
             });
             const waiting = yield* quark.call(Library.open, { file });
             const proposal = waiting.proposals[0];
@@ -254,7 +255,7 @@ describe("a change offered with a story", () => {
             expect(after.proposals[0]?.options[0]?.cards?.map((card) => card.id)).toEqual([
               "screen:help",
             ]);
-            expect(after.proposals[0]?.options[0]?.doc).not.toContain("badge");
+            expect(JSON.stringify(after.proposals[0]?.options[0]?.patch)).not.toContain("badge");
             // The answer names the waiting change's own revision.
             expect(done.waiting).toBe(after.proposals[0]?.rev);
           }),

@@ -517,7 +517,6 @@ export function EditorPlace({ params, client }: PlaceProps<typeof views, "main">
         ...(answer.value.note && { note: answer.value.note }),
         currentDoc: parseDoc(answer.value.currentDoc),
         updatedDoc: parseDoc(answer.value.updatedDoc),
-        updatedDocText: answer.value.updatedDoc,
         screens: answer.value.screens,
         broken: answer.value.broken,
         canKeepRemoved: answer.value.canKeepRemoved,

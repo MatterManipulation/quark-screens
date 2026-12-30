@@ -8,6 +8,7 @@ import { cardsOf, type StoryLine } from "./model/cards.js";
 import { mergeDocs } from "./model/merge.js";
 import { type ProposalOption, pickOption } from "./model/options.js";
 import { proposalParts } from "./model/partial.js";
+import { patchOf } from "./model/parts.js";
 import type { DesignFile } from "./model/types.js";
 import type { ProposalWire } from "./service.js";
 import type { Author, ProposalRow } from "./store.js";
@@ -78,8 +79,8 @@ export function rowOf(file: string, proposal: Proposal): ProposalRow {
 }
 
 /**
- * What the window gets: each option's design, what it changes from the base, and what Keep
- * would make of it over `current`, the file as it is now (when that differs).
+ * What the window gets: what each option changes from the base, and what Keep would change in
+ * `current`, the file as it is now.
  */
 export function wireOf(proposal: Proposal, current: DesignFile): ProposalWire {
   const moved = encode(current) !== encode(proposal.baseDoc);
@@ -95,8 +96,10 @@ export function wireOf(proposal: Proposal, current: DesignFile): ProposalWire {
       const parts = proposalParts(proposal.baseDoc, option.doc);
       return {
         name: option.name,
-        doc: encode(option.doc),
-        ...(moved && { merged: encode(mergeDocs(proposal.baseDoc, option.doc, current).doc) }),
+        patch: patchOf(
+          current,
+          moved ? mergeDocs(proposal.baseDoc, option.doc, current).doc : option.doc,
+        ),
         screens: changed.screens,
         tokens: changed.tokens,
         ...(option.boundary && { boundary: option.boundary }),

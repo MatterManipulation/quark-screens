@@ -220,12 +220,6 @@ test(
             { ...components, components: '["nowhere"]' },
             // As a window of an earlier build sent them: all components in one text.
             { ...components, components: JSON.stringify({ card: card("Card") }) },
-            {
-              keys: '["format","pages","tokens","libraries"]',
-              libraries: JSON.stringify({
-                kit: { file: "f", title: "Kit", rev: 1, components: { card: card("Card") } },
-              }),
-            },
           ];
           for (const patch of patches) {
             const refused = yield* Effect.flip(

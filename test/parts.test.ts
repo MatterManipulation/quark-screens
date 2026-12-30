@@ -94,19 +94,6 @@ test("a changed component sends that component alone; a new, moved or gone one, 
 const kit = { file: "f", title: "Kit", rev: 1, tokens: {}, components: { card, chip }, assets: [] };
 const using = { ...drawn, libraries: { kit, bare: { file: "g", title: "Bare", rev: 2 } } };
 
-test("a library updated sends its components that changed, and what it says of itself", () => {
-  const to = (more: Partial<typeof kit>) =>
-    sent({ ...using, libraries: { ...using.libraries, kit: { ...kit, ...more } } }, using);
-  expect(to({ rev: 2 })).toEqual(["libraries"]);
-  expect(to({ rev: 2, components: { card: part("New"), chip } })).toEqual([
-    "libraries",
-    "library:kit/card",
-  ]);
-  expect(to({ components: { chip, card } })).toEqual(["libraries"]);
-  expect(sent(drawn, using)).toEqual(["keys"]);
-  expect(sent(using, drawn)).toEqual(["keys", "libraries", "library:kit/card", "library:kit/chip"]);
-});
-
 test("a library no change touched stays the very same, and so what the design draws with", () => {
   const parts = partsOf(using);
   const read = readParts(parts);

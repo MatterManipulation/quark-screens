@@ -156,7 +156,9 @@ describe("an import lands whole or not at all", () => {
       rev: 3,
       touched: true,
       doc,
-      versions: [{ rev: 2, at: 1, by: null, note: "a", kind: "agent" as const, doc }],
+      versions: [
+        { rev: 2, at: 1, by: null, note: "a", kind: "agent" as const, doc: Buffer.from(doc) },
+      ],
       notes: [],
       assets: [{ ...picture, bytes: new Uint8Array([1, 2, 3]) }],
     };

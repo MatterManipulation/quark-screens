@@ -1,25 +1,58 @@
 // The comparison's worker: built ahead (Matter's build makes a window one file, with no worker),
-// so the file the quark carries must be what its source builds to now, or looks would judge by
-// old rules. One that can't start is said, and never left running.
+// so the file the quark carries must be built from today's source, or looks would judge by old
+// rules. A new bundler alone doesn't make it old. One that can't start is said, and never left
+// running.
 import { readFileSync } from "node:fs";
-import { build } from "esbuild";
+import { runInThisContext } from "node:vm";
 import { afterEach, expect, test, vi } from "vitest";
 // @ts-expect-error a plain script
-import { options } from "../scripts/worker.mjs";
-import type { Input } from "../ui/art/measured.js";
+import { file, worker } from "../scripts/worker.mjs";
+import { type Input, type Measured, measured } from "../ui/art/measured.js";
 import { measuredApart } from "../ui/art/measured-host.js";
 
 afterEach(() => vi.unstubAllGlobals());
 
+const shipped = readFileSync(file, "utf8");
+
 test("the worker shipped carries pixelmatch's licence", () => {
-  expect(readFileSync(options.outfile, "utf8")).toContain(
-    readFileSync("node_modules/pixelmatch/LICENSE", "utf8").trim(),
-  );
+  expect(shipped).toContain(readFileSync("node_modules/pixelmatch/LICENSE", "utf8").trim());
 });
 
-test("the worker shipped is the one its source builds (else run node scripts/worker.mjs)", async () => {
-  const built = await build({ ...options, write: false });
-  expect(built.outputFiles?.[0]?.text).toBe(readFileSync(options.outfile, "utf8"));
+test("the worker shipped is built from today's source (else run node scripts/worker.mjs)", async () => {
+  expect(/Built from (\w+)/.exec(shipped)?.[1]).toBe((await worker()).from);
+});
+
+test("the worker shipped answers as its source does", () => {
+  const drawn = (x0: number, blue: number) => {
+    const data = new Uint8ClampedArray(40 * 40 * 4).fill(255);
+    for (let y = 10; y < 30; y++)
+      for (let x = x0; x < x0 + 16; x++) data.set([20, 60, blue, 255], (y * 40 + x) * 4);
+    return { data, width: 40, height: 40 };
+  };
+  const input: Input = {
+    ours: drawn(8, 200),
+    reference: drawn(12, 90),
+    factor: 1,
+    layers: [{ id: "card", x: 8, y: 10, w: 16, h: 20, kind: "shape" }],
+    tolerance: 1,
+    declared: { factor: 1 },
+  };
+  const sent: Measured[] = [];
+  const port = {
+    postMessage: (answer: Measured) => sent.push(answer),
+    onmessage: (_: { data: Input }) => {},
+  };
+  vi.stubGlobal("self", port);
+  runInThisContext(shipped);
+
+  port.onmessage({ data: input });
+
+  // The picture apart: a difference in it would print every pixel.
+  const { diff, ...answer } = measured(input);
+  const { diff: sentDiff, ...sentAnswer } = sent[0] as Measured;
+  expect(answer.changed).toBeGreaterThan(0);
+  expect(sentAnswer).toEqual(answer);
+  expect(Buffer.from(sentDiff.data).equals(Buffer.from(diff.data))).toBe(true);
 });
 
 /** A worker that does nothing until the test answers for it. */

@@ -73,6 +73,32 @@ describe("a component edit doesn't strand a link from a layer inside its instanc
     expect(done.file.links?.map((link) => link.from.layer)).toEqual(["tag"]);
     expect(done.notes.join("\n")).toContain("tag/label on Home");
   });
+
+  test("also when another component draws it, or only a state does", () => {
+    const ops = [
+      ...setup.slice(0, 3),
+      {
+        op: "component",
+        id: "card",
+        root: { id: "root", type: "frame", children: [{ id: "in", type: "instance", of: "chip" }] },
+      },
+      { op: "screen", id: "away", name: "Away" },
+      { op: "state", screen: "away", id: "busy" },
+      {
+        op: "layer",
+        screen: "away",
+        state: "busy",
+        node: { id: "c", type: "instance", of: "card" },
+      },
+      { op: "link", from: { screen: "away", state: "busy", layer: "c/in/label" }, to: null },
+    ] as unknown as Op[];
+    const first = applyOps(blank(), ops);
+    if (!first.ok) throw new Error(JSON.stringify(first.problems));
+    expect(first.file.links).toHaveLength(1);
+    const done = applyOps(first.file, [chip("title")]);
+    if (!done.ok) throw new Error(JSON.stringify(done.problems));
+    expect(done.file.links).toEqual([]);
+  });
 });
 
 describe("a slot on the component's root", () => {

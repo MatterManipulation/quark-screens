@@ -3,7 +3,14 @@
 
 import { withIds } from "./auto-ids.js";
 import { propsProblem } from "./component-check.js";
-import { drawnTree, expandTree, innerId, ownerOf, usedComponents } from "./components.js";
+import {
+  drawnTree,
+  expandTree,
+  innerId,
+  ownerOf,
+  screensUsing,
+  usedComponents,
+} from "./components.js";
 import { allScreens, fail, replaceScreen, screenById, setFields } from "./edit.js";
 import { rootWithId } from "./edit-parts.js";
 import { componentProvenance, effectiveComponents } from "./library-view.js";
@@ -321,10 +328,18 @@ export function dropStrandedLinks(
       return true;
     return findNode(drawnTree(doc, screen, link.from.state), link.from.layer) !== undefined;
   };
+  // Only screens that draw a changed component can draw differently.
+  const components = effectiveComponents(after) ?? {};
+  const old = effectiveComponents(before) ?? {};
+  const changed = Object.keys({ ...old, ...components }).filter((id) => old[id] !== components[id]);
+  const redrawn = screensUsing({ ...after, components }, new Set(changed));
   const gone = new Set(
     after.links.filter(
       (link) =>
-        ownerOf(link.from.layer ?? "") && drawsLayer(before, link) && !drawsLayer(after, link),
+        ownerOf(link.from.layer ?? "") &&
+        redrawn.has(link.from.screen) &&
+        drawsLayer(before, link) &&
+        !drawsLayer(after, link),
     ),
   );
   if (!gone.size) return after;

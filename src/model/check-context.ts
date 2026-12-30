@@ -12,6 +12,8 @@ export type Context = {
   readonly assets?: Readonly<Record<string, unknown>>;
   readonly components?: Readonly<Record<string, unknown>>;
   readonly motions?: Readonly<Record<string, unknown>>;
+  /** For a component's own check: the set it is kept in, the file's or its library's. */
+  readonly siblings?: Readonly<Record<string, unknown>>;
   /** Components passed their own checks, so instances can be checked against them. */
   readonly componentsOk?: boolean;
   readonly icon?: (name: string) => boolean;

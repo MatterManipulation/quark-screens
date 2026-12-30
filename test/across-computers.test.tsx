@@ -9,6 +9,7 @@ import { SidebarLayout } from "@matter/ui";
 import { act, Suspense, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, test } from "vitest";
+import { partsOf } from "../src/model/parts.js";
 import type { DesignFile } from "../src/model/types.js";
 import {
   type DeletedSummary,
@@ -81,7 +82,7 @@ const fileAt = (id: string, title: string, rev: number, doc: DesignFile): OpenFi
   id,
   title,
   rev,
-  doc: JSON.stringify(doc),
+  doc: partsOf(doc),
   touched: true,
   proposals: [],
 });

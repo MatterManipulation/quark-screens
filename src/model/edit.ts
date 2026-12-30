@@ -22,6 +22,7 @@ import { effectiveComponents } from "./library-view.js";
 import { applyMotionOp } from "./motions.js";
 import { countedIn } from "./node-check.js";
 import type { Op } from "./op-types.js";
+import { lockInTests } from "./passed.js";
 import { applyReplace } from "./replace.js";
 import { keepRuns } from "./runs.js";
 import { countNodes, diffNode, findNode, pruneDelta, stateTree, updateNode } from "./states.js";
@@ -623,6 +624,7 @@ export function applyOps(
     readonly validate?: false;
   } = {},
 ): EditResult {
+  lockInTests(file);
   const touched = new Map<string, Set<string>>();
   const notes: string[] = [];
   const who = { by: options.by ?? "person", now: options.now ?? Date.now() } as const;

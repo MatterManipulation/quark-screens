@@ -52,7 +52,7 @@ describe("Undo names a Keep and a restore", () => {
     id: "f",
     title: "Studio desk",
     rev,
-    doc: "{}",
+    doc: {},
     touched: true,
     proposals: [],
     ...(last && { last }),
@@ -113,7 +113,7 @@ const design = (accent: string): DesignFile =>
   }) as unknown as DesignFile;
 
 describe("the bar names a shared token", () => {
-  const option = (screens: string[]): OptionWire => ({ name: "", doc: "{}", screens, tokens: 1 });
+  const option = (screens: string[]): OptionWire => ({ name: "", patch: {}, screens, tokens: 1 });
   test("a changed token says how many screens use it", () => {
     const now = design("#2f5fd0");
     const next = design("#d02f5f");

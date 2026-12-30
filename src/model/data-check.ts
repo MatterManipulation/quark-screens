@@ -1,8 +1,20 @@
 // What makes sample data invalid structure: a bad data set, a pick of a sample that isn't
 // there, a repeat over a set the file lacks, or {data.name} where no row can fill it.
-import { drawnTree } from "./components.js";
+import { type Context, maxProblems } from "./check-context.js";
+import { expandChecked } from "./components.js";
 import { boundFields, isBindable } from "./data.js";
-import { type DataSet, type DesignFile, limits, type Node, type Picks } from "./types.js";
+import { effectiveComponents } from "./library-view.js";
+import { remembering, skip } from "./passed.js";
+import { stateTree } from "./states.js";
+import {
+  type Components,
+  type DataSet,
+  type DesignFile,
+  limits,
+  type Node,
+  type Picks,
+  type Screen,
+} from "./types.js";
 import { idPattern, type Problem } from "./validate.js";
 
 const record = (value: unknown): value is Record<string, unknown> =>
@@ -40,7 +52,7 @@ export function dataSetProblem(samples: unknown): string | undefined {
 const fieldsOf = (set: DataSet) =>
   new Set(Object.values(set).flatMap((rows) => rows.flatMap((row) => Object.keys(row))));
 
-function picksProblem(file: DesignFile, picks: unknown): string | undefined {
+function picksProblem(file: Pick<DesignFile, "data">, picks: unknown): string | undefined {
   if (picks === undefined) return;
   if (!record(picks)) return 'data: give a sample per data set, like { "plants": "many" }.';
   for (const [set, sample] of Object.entries(picks as Picks)) {
@@ -52,7 +64,7 @@ function picksProblem(file: DesignFile, picks: unknown): string | undefined {
 }
 
 /** Repeats and bindings in one drawn tree. */
-function treeProblems(file: DesignFile, tree: Node): string[] {
+function treeProblems(file: Pick<DesignFile, "data">, tree: Node): string[] {
   const problems: string[] = [];
   const walk = (node: Node, row: DataSet | undefined, inRepeat: boolean) => {
     for (const field of Object.keys(node)) {
@@ -110,22 +122,61 @@ export function dataProblems(file: DesignFile): Problem[] {
       problems.push({ at: "data", message: "Sample data is over 512 KB; keep samples short." });
     if (problems.length) return problems;
   }
+  // Beside the screen, only the data and the components it draws are read.
+  const components = effectiveComponents(file);
+  const shared = Object.values(components ?? {}).some(mayUseData);
+  const once = remembering({ problems, components, componentsOk: true }, [file.data, shared]);
   for (const screen of file.pages.flatMap((page) => page.screens)) {
-    const at = `screens/${screen.id}`;
-    const own = picksProblem(file, screen.data);
-    if (own) problems.push({ at, message: own });
-    const seen = new Set<string>();
-    for (const state of [undefined, ...(screen.states ?? [])]) {
-      const where = state ? `${at}/${state.id}` : at;
-      const picked = state && picksProblem(file, state.data);
-      if (picked) problems.push({ at: where, message: picked });
-      for (const message of treeProblems(file, drawnTree(file, screen, state?.id)))
-        if (!seen.has(message)) {
-          seen.add(message);
-          problems.push({ at: where, message });
-        }
-    }
-    if (problems.length >= 8) break;
+    once(screen, "data", (own) => checkScreenData(own, file, screen, shared || mayUseData(screen)));
+    if (problems.length >= maxProblems) break;
   }
   return problems;
+}
+
+const binds = (text: string) => text.includes("{data.");
+const wordsOf = (run: unknown) =>
+  typeof run === "string" ? run : record(run) && typeof run.text === "string" ? run.text : "";
+
+function couldUseData(value: unknown): boolean {
+  if (typeof value === "string") return binds(value);
+  if (typeof value !== "object" || value === null) return false;
+  // Styled words are drawn joined, so a binding may be split between two of them.
+  if (Array.isArray(value) && binds(value.map(wordsOf).join(""))) return true;
+  return "repeat" in value || Object.values(value).some(couldUseData);
+}
+
+const uses = new WeakMap<object, boolean>();
+
+/** Whether a screen or component could draw a repeat or a {data.name}: read once an object. */
+function mayUseData(part: object): boolean {
+  const found = uses.get(part) ?? couldUseData(part);
+  uses.set(part, found);
+  return found;
+}
+
+/** One screen's picks, and the repeats and bindings it draws in each state. */
+function checkScreenData(context: Context, file: DesignFile, screen: Screen, mayDrawData: boolean) {
+  const { problems } = context;
+  const at = `screens/${screen.id}`;
+  const own = picksProblem(file, screen.data);
+  if (own) problems.push({ at, message: own });
+  const seen = new Set<string>();
+  for (const state of [undefined, ...(screen.states ?? [])]) {
+    const where = state ? `${at}/${state.id}` : at;
+    const picked = state && picksProblem(file, state.data);
+    if (picked) problems.push({ at: where, message: picked });
+    const checkDrawn = (own: Context) => {
+      const tree = stateTree(screen, state?.id);
+      const drawn = expandChecked(tree, own.components as Components).tree;
+      for (const message of treeProblems(file, drawn))
+        if (!seen.has(message)) {
+          seen.add(message);
+          own.problems.push({ at: where, message });
+        }
+    };
+    // Drawing every screen is most of this check, and few designs hold any data.
+    if (mayDrawData) checkDrawn(context);
+    // Not with `context`: what only the tests look up must not count as read.
+    else skip({ problems, components: effectiveComponents(file) }, "data", checkDrawn);
+  }
 }

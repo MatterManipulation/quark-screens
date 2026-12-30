@@ -21,6 +21,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import { type Parts, patchOf, readParts } from "../../src/model/parts.js";
 import type { DesignFile } from "../../src/model/types.js";
 import {
   type CardAnswer,
@@ -33,7 +34,7 @@ import {
 } from "../../src/service.js";
 import { Glyph } from "../editor/glyph.js";
 import type { AssetUrlOf } from "../editor/keep/SideView.js";
-import { parseDoc } from "../editor/useDesign.js";
+import { useOptionDoc } from "../editor/use-parts.js";
 import { canUndoKeep, modeFor, nameList } from "../held/choices.js";
 import { DeckControls, type DeckControlsHandle } from "./DeckControls.js";
 import { DeckDoneView } from "./DeckDone.js";
@@ -102,7 +103,7 @@ type SubmitSnapshot = {
   readonly cards: readonly CardWire[];
   readonly current: DesignFile;
   readonly proposed: DesignFile;
-  readonly beforeDocText: string;
+  readonly before: Parts;
   readonly base: number;
 };
 
@@ -256,10 +257,7 @@ export function Deck({
     ? (state.sideByCard[card.id] ?? defaultSideFor(card))
     : "after";
 
-  const proposedDoc = useMemo(() => {
-    if (liveDeck) return parseDoc(liveDeck.option.merged ?? liveDeck.option.doc);
-    return pending?.proposed;
-  }, [liveDeck, pending]);
+  const proposedDoc = useOptionDoc(open, liveDeck?.option) ?? pending?.proposed;
 
   const beforeDoc = liveDeck ? current : (pending?.current ?? current);
 
@@ -310,7 +308,7 @@ export function Deck({
           proposalId: seen.proposal,
           ...(result.value.waiting !== undefined && { waiting: result.value.waiting }),
           rev: result.value.rev,
-          before: snapshot.beforeDocText,
+          before: snapshot.before,
           by: snapshot.proposal.by.name,
           cards: snapshot.cards,
           answers,
@@ -373,7 +371,7 @@ export function Deck({
           cards,
           current: beforeDoc,
           proposed: proposedDoc,
-          beforeDocText: open.doc,
+          before: open.doc,
           base: open.rev,
         };
         const seen: AnswerSeen = {
@@ -406,7 +404,7 @@ export function Deck({
     const result = await saveCall.run({
       file: open.id,
       base: activeDone.rev,
-      doc: JSON.parse(activeDone.before),
+      patch: patchOf(readParts(open.doc), readParts(activeDone.before)),
       note: `Undid ${activeDone.by}'s change`,
     });
     if (result.ok) {
@@ -418,7 +416,7 @@ export function Deck({
     }
     const failed = (result as { problem?: AnswerProblem }).problem;
     setUndoProblem(failed?.message ?? "Screens couldn't undo that.");
-  }, [activeDone, saveCall, open.id, onHoldChange, place, onClose]);
+  }, [activeDone, saveCall, open.id, open.doc, onHoldChange, place, onClose]);
 
   const handleCloseDone = useCallback(() => {
     setDone(undefined);

@@ -1,8 +1,10 @@
 // A design in parts: what a change sends, and that the parts put together again are the same
 // design, to the byte.
 import { expect, test } from "vitest";
+import { drawnTree } from "../src/model/components.js";
+import { effectiveComponents } from "../src/model/library-view.js";
 import { partsOf, patchOf, readParts, withPatch } from "../src/model/parts.js";
-import type { DesignFile, Page, Screen } from "../src/model/types.js";
+import type { DesignFile, Node, Page, Screen } from "../src/model/types.js";
 
 const screen = (id: string, text = id): Screen => ({
   id,
@@ -89,6 +91,39 @@ test("a changed component sends that component alone; a new, moved or gone one, 
   expect(sent(drawn)).toEqual(["component:card", "component:chip", "components", "keys"]);
 });
 
+const kit = { file: "f", title: "Kit", rev: 1, tokens: {}, components: { card, chip }, assets: [] };
+const using = { ...drawn, libraries: { kit, bare: { file: "g", title: "Bare", rev: 2 } } };
+
+test("a library updated sends its components that changed, and what it says of itself", () => {
+  const to = (more: Partial<typeof kit>) =>
+    sent({ ...using, libraries: { ...using.libraries, kit: { ...kit, ...more } } }, using);
+  expect(to({ rev: 2 })).toEqual(["libraries"]);
+  expect(to({ rev: 2, components: { card: part("New"), chip } })).toEqual([
+    "libraries",
+    "library:kit/card",
+  ]);
+  expect(to({ components: { chip, card } })).toEqual(["libraries"]);
+  expect(sent(drawn, using)).toEqual(["keys"]);
+  expect(sent(using, drawn)).toEqual(["keys", "libraries", "library:kit/card", "library:kit/chip"]);
+});
+
+test("a library no change touched stays the very same, and so what the design draws with", () => {
+  const parts = partsOf(using);
+  const read = readParts(parts);
+  const moved = { ...using, pages: [page("p1", screen("a", "Hi"))] };
+  const after = { ...parts, ...patchOf(using, moved) };
+  expect(withPatch(using, patchOf(using, moved)).libraries).toBe(using.libraries);
+  expect(effectiveComponents(readParts(after, parts))).toBe(effectiveComponents(read));
+  const updated = {
+    ...using,
+    libraries: { ...using.libraries, kit: { ...kit, components: { card, chip: part("New") } } },
+  };
+  const next = readParts({ ...parts, ...patchOf(using, updated) }, parts).libraries;
+  expect(next?.kit).not.toBe(read.libraries?.kit);
+  expect(next?.kit?.components?.card).toBe(read.libraries?.kit?.components?.card);
+  expect(next?.bare).toBe(read.libraries?.bare);
+});
+
 test("components no change touched stay the very same set, which what is drawn is kept by", () => {
   const patch = patchOf(drawn, { ...drawn, pages: [page("p1", screen("a", "Hi"))] });
   expect(withPatch(drawn, patch).components).toBe(drawn.components);
@@ -144,4 +179,39 @@ test("what only changed its order is sent and comes out as sent", () => {
   const patched = withPatch(from, patchOf(from, next));
   expect(Object.keys(patched.tokens.set)).toEqual(["b", "a"]);
   expect(patched.tokens.set.a).toBe(from.tokens.set.a);
+});
+
+test("what arrives in parts draws again only what uses what changed", () => {
+  const drawing = (id: string, of: string): Screen => ({
+    ...screen(id),
+    root: { id: "root", type: "frame", children: [{ id: "in", type: "instance", of }] },
+  });
+  const from = {
+    ...using,
+    pages: [page("p1", drawing("own", "card"), drawing("linked", "kit.card"), screen("plain"))],
+  };
+  let parts = partsOf(from);
+  const drawn = (doc: DesignFile) =>
+    doc.pages[0]?.screens.map((item) => drawnTree(doc, item)) as readonly Node[];
+  let was = drawn(readParts(parts));
+  /** The screens drawn again once `next` arrives. */
+  const again = (next: DesignFile) => {
+    const now = { ...parts, ...patchOf(readParts(parts), next) };
+    const trees = drawn(readParts(now, parts));
+    const changed = trees.flatMap((tree, n) =>
+      tree === was[n] ? [] : [next.pages[0]?.screens[n]?.id],
+    );
+    [parts, was] = [now, trees];
+    return changed;
+  };
+  const [own, linked, plain] = from.pages[0]?.screens ?? [];
+  if (!own || !linked || !plain) throw new Error("no screens");
+  const edited = { ...from, pages: [page("p1", own, linked, screen("plain", "Hi"))] };
+  expect(again(edited)).toEqual(["plain"]);
+  const changed = { ...edited, components: { card: part("New"), chip } };
+  expect(again(changed)).toEqual(["own"]);
+  const updated = { ...kit, rev: 2, components: { card: part("New"), chip } };
+  expect(again({ ...changed, libraries: { ...using.libraries, kit: updated } })).toEqual([
+    "linked",
+  ]);
 });

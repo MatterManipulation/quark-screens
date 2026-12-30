@@ -139,3 +139,75 @@ describe("only what changed is checked again", () => {
     expect(asked(merged.doc, icons, icon)).toEqual(["a"]);
   });
 });
+
+test("what passed is locked in tests, so code that changes a design in place throws", () => {
+  const file = design(screen("a", [good]));
+  expect(problems(file)).toEqual([]);
+  const { pages, tokens, assets, components, motions, breakpoints, libraries } = file;
+  for (const part of [
+    pages[0]?.screens[0]?.root.children?.[1],
+    tokens.set.ink,
+    assets?.pic,
+    components?.card?.root,
+    motions?.orb,
+    breakpoints,
+    libraries?.kit?.components?.button,
+  ])
+    expect(() => Object.assign(part as object, { slip: 1 })).toThrow(TypeError);
+});
+
+/** Random edits, the same on every run: each copies what it touches, as an edit does. */
+function randomEdits(seed: number) {
+  let state = seed;
+  const below = (n: number) => {
+    state = (state * 48271) % 2147483647;
+    return Math.floor((state / 2147483647) * n);
+  };
+  const values = [null, 0, "x", "{ink}", [], {}, good, bad];
+  const change = (value: unknown, others: readonly unknown[]): unknown => {
+    const keys = typeof value === "object" && value !== null ? Object.keys(value) : [];
+    // Taken out, brought back as an earlier design had it there (the same object), or replaced.
+    if (!keys.length || below(4) === 0)
+      return [undefined, others[below(others.length)], values[below(values.length)]][below(3)];
+    const key = keys[below(keys.length)] as string;
+    const inner = (of: unknown) => (of as Record<string, unknown> | null | undefined)?.[key];
+    const next = change(inner(value), others.map(inner));
+    if (Array.isArray(value))
+      return next === undefined
+        ? value.filter((_, at) => String(at) !== key)
+        : value.map((item, at) => (String(at) === key ? next : item));
+    const { [key]: _, ...rest } = value as Record<string, unknown>;
+    return next === undefined ? rest : { ...(value as object), [key]: next };
+  };
+  return change;
+}
+
+test("random edits get the answer a check without memory gives", () => {
+  const answer = (file: unknown) => {
+    try {
+      return checkFile(file);
+    } catch (error) {
+      return String(error);
+    }
+  };
+  const start = design(
+    ...Object.entries(uses).map(([part, layer]) => screen(part, [layer, words("w")])),
+  );
+  expect(problems(start)).toEqual([]);
+  const counts = { passed: 0, refused: 0 };
+  for (const seed of [1, 2, 3, 4]) {
+    const change = randomEdits(seed);
+    const kept: unknown[] = [start];
+    for (let step = 0; step < 500; step++) {
+      const file = change(kept[step % kept.length], kept);
+      const now = answer(file);
+      const plain = answer(structuredClone(file));
+      // Asked twice: what was refused is refused again.
+      expect([now, answer(file)], `seed ${seed}, step ${step}`).toEqual([plain, plain]);
+      const ok = typeof now !== "string" && now.ok;
+      counts[ok ? "passed" : "refused"]++;
+      if (ok) kept.splice(kept.length < 12 ? kept.length : 1 + (step % 11), 1, file);
+    }
+  }
+  expect(Math.min(counts.passed, counts.refused)).toBeGreaterThan(200);
+});

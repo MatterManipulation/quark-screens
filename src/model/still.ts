@@ -6,7 +6,8 @@ import { partsOf } from "./parts.js";
 import type { DesignFile, Screen } from "./types.js";
 import { screensBeneath } from "./under.js";
 
-/** What every screen draws from beside its own layers; the pages only reach it through `under`. */
+/** What every screen draws from beside its own layers; the pages only reach it through `under`.
+ * The one list of it: `Art` can read nothing else, and `drawnOf` must give all of it. */
 export const drawnFrom = [
   "tokens",
   "components",
@@ -54,11 +55,11 @@ function drawnOf(doc: DesignFile, screen: string | undefined): Drawn {
     tokens,
     components: only(components, (id) => named.has(id)),
     motions: only(motions, (id) => named.has(id)),
-    ...(breakpoints && { breakpoints }),
-    ...(data && { data }),
+    breakpoints,
+    data,
     // Tokens name fonts by family, so every font comes along.
     assets: only(assets, (id, { type }) => named.has(id) || type === "font/woff2"),
-  };
+  } satisfies { [Part in Exclude<keyof Drawn, "libraries">]: Drawn[Part] };
 }
 
 /** A still of `screen` as it travels, with the names of all the file's screens to switch to. */

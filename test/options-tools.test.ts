@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { runQuark } from "@matter/testing";
 import * as Effect from "effect/Effect";
 import { describe, expect, test } from "vitest";
+import { partsOf, withPatch } from "../src/model/parts.js";
 import type { DesignFile } from "../src/model/types.js";
 import { Design, Library } from "../src/service.js";
 
@@ -61,7 +62,7 @@ describe("options through the tools", () => {
             yield* quark.call(Library.save, {
               file: made.file,
               base: opened.rev,
-              doc: doc as never,
+              patch: partsOf(doc),
             });
             const title = (text: string) => ({
               op: "set",
@@ -141,7 +142,9 @@ describe("options through the tools", () => {
               "A · Calm",
               "B · Bold",
             ]);
-            expect(proposal?.options.map((option) => titleIn(option.doc))).toEqual([
+            const now = JSON.parse(waiting.doc) as DesignFile;
+            const offered = proposal?.options.map(({ patch }) => withPatch(now, patch));
+            expect(offered?.map((doc) => titleIn(JSON.stringify(doc)))).toEqual([
               "Calm desk",
               "BOLD DESK",
             ]);

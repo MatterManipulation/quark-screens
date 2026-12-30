@@ -1,10 +1,11 @@
-import { Call, Gluons, Quark, State } from "@matter/sdk/backend";
+import { Call, Gluons, Quark, type QuarkState, State } from "@matter/sdk/backend";
 import * as Effect from "effect/Effect";
 import * as Semaphore from "effect/Semaphore";
 import { makeNotes } from "../comments.js";
 import { makeExports } from "../export/run.js";
 import { allScreens, screenById } from "../model/edit.js";
 import { isIcon } from "../model/icons.js";
+import { partsOf } from "../model/parts.js";
 import type { DesignFile } from "../model/types.js";
 import { checkFile } from "../model/validate.js";
 import { makePictures } from "../pictures.js";
@@ -19,6 +20,7 @@ import {
   VersionGone,
 } from "../service.js";
 import { type Author, openStore, type VersionMeta, type VersionRow } from "../store.js";
+import { mend, mendRows } from "./live.js";
 import { decodeDoc, type Entry, encode, gluonId, sameAuthor, store } from "./shared.js";
 
 /** What every tool shares: the store, the files and proposals held in memory, and the
@@ -140,25 +142,33 @@ export const makeCore = Effect.gen(function* () {
     };
   };
   const files = yield* State.memory(Library.files, summaries());
-  const held = new Map<string, Set<{ set: (value: OpenFile | null) => Effect.Effect<void> }>>();
+  const held = new Map<string, Set<QuarkState<typeof Library.file>>>();
 
-  const openOf = (entry: Entry): OpenFile => ({
+  const aboutOf = (entry: Entry): Omit<OpenFile, "doc"> => ({
     id: entry.row.id,
     title: entry.row.title,
     rev: entry.row.rev,
-    doc: encode(entry.doc),
     touched: entry.row.touched,
     proposals: (proposals.get(entry.row.id) ?? []).map((item) => wireOf(item, entry.doc)),
     ...(lastAct.get(entry.row.id)?.rev === entry.row.rev && { last: lastAct.get(entry.row.id) }),
     ...(tookBack.has(entry.row.id) && { tookBack: tookBack.get(entry.row.id) }),
   });
+  const openOf = (entry: Entry): OpenFile => ({ ...aboutOf(entry), doc: partsOf(entry.doc) });
   const announce = (id: string) =>
     Effect.gen(function* () {
       const entry = library.get(id);
       if (entry) rememberRev(id, entry.row.rev, entry.doc);
       else recentDocs.delete(id);
-      yield* files.set(summaries());
-      for (const state of held.get(id) ?? []) yield* state.set(entry ? openOf(entry) : null);
+      const listed = summaries();
+      yield* files.change((draft) => {
+        mendRows(draft.files, listed.files);
+        mendRows(draft.trash, listed.trash);
+      });
+      for (const state of held.get(id) ?? []) {
+        const open = entry ? openOf(entry) : null;
+        if (open && (yield* state.get)) yield* state.change((draft) => mend(draft, open));
+        else yield* state.set(open);
+      }
       yield* Gluons.changed("design");
     });
 
@@ -231,8 +241,15 @@ export const makeCore = Effect.gen(function* () {
         ...(proposals.get(file) ?? []).filter((item) => item.id !== proposal.id),
         proposal,
       ]);
-      yield* announce(file);
-    });
+    }).pipe(Effect.ensuring(announce(file)));
+  const dropProposal = (file: string, proposal: string) =>
+    Effect.gen(function* () {
+      yield* store(() => db.dropProposal(file, proposal));
+      proposals.set(
+        file,
+        (proposals.get(file) ?? []).filter((item) => item.id !== proposal),
+      );
+    }).pipe(Effect.ensuring(announce(file)));
 
   const checkpoint = (entry: Entry, note: string) => {
     const latest = db.versions(entry.row.id, 1, 0)[0];
@@ -255,6 +272,8 @@ export const makeCore = Effect.gen(function* () {
       touched: boolean;
       version?: { by: Author | null; note: string; kind: VersionRow["kind"] };
       screens?: readonly string[];
+      /** The proposal this settles is put or dropped next, which tells the windows of both. */
+      quiet?: true;
     },
   ) =>
     Effect.gen(function* () {
@@ -270,7 +289,7 @@ export const makeCore = Effect.gen(function* () {
         for (const id of options.screens) set.add(screenById(doc, id)?.name ?? id);
         sinceVersion.set(entry.row.id, set);
       }
-      yield* announce(entry.row.id);
+      if (!options.quiet) yield* announce(entry.row.id);
       return rev;
     });
 
@@ -329,6 +348,7 @@ export const makeCore = Effect.gen(function* () {
     summaries,
     files,
     held,
+    aboutOf,
     openOf,
     announce,
     titled,
@@ -340,6 +360,7 @@ export const makeCore = Effect.gen(function* () {
     agentView,
     optionView,
     putProposal,
+    dropProposal,
     commit,
     cutVersion,
     personVersion,

@@ -14,11 +14,14 @@ import { ComponentPair, changedVariant } from "./ComponentPair.js";
 import { type AssetUrlOf, SideView } from "./SideView.js";
 import { changedState, groupTitles, partSide } from "./values.js";
 
+/** An option as Compare draws it: its design comes as `proposed`. */
+export type ComparedOption = Omit<OptionWire, "patch">;
+
 type Props = {
   readonly current: DesignFile;
   /** What Keep would make of the option over `current`. */
   readonly proposed: DesignFile;
-  readonly option: OptionWire;
+  readonly option: ComparedOption;
   readonly mode: string;
   readonly assetUrlOf: AssetUrlOf;
   readonly onGoTo: (screen: string) => void;

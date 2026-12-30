@@ -12,7 +12,7 @@ import { Fitted } from "../art/Fitted.js";
 import { registerFonts } from "../art/fonts.js";
 import { Deck, deckOptionOf } from "../deck/Deck.js";
 import { clearDeck } from "../deck/store.js";
-import { parseDoc } from "../editor/useDesign.js";
+import { useOptionDoc, useParts } from "../editor/use-parts.js";
 import { Player } from "../play/Player.js";
 import type { views } from "../views.js";
 import {
@@ -87,7 +87,7 @@ type CardProps = {
 
 function Card({ open, target, place, framed, assetsDir, fileUrl, onOpen, onExpand }: CardProps) {
   const scheme = useMatterVariables()["color-scheme"];
-  const current = parseDoc(open.doc);
+  const current = useParts(open.doc);
   const proposal = open.proposals[0];
   const deck = deckOptionOf(proposal);
   // Keep the deck mounted while an answer is in flight or Done is showing after the proposal leaves.
@@ -102,14 +102,14 @@ function Card({ open, target, place, framed, assetsDir, fileUrl, onOpen, onExpan
   // The agent's options: the card shows the one picked (the first until a tap).
   const [picked, setPicked] = useState<string | undefined>();
   const option = pickedOption(proposal, picked);
-  // What Keep would make: the proposal over the file as it is now, when the person changed it.
-  const proposed = option ? parseDoc(option.merged ?? option.doc) : undefined;
+  // What Keep would make: the proposal over the file as it is now.
+  const proposed = useOptionDoc(open, option);
   // What the agent showed: its waiting change, until it is kept or discarded.
   const shownDoc = proposed ?? current;
   const [pick, setPick] = useState<{ screen?: string; state?: string }>({});
   const [view, setView] = useState<View>("still");
   const [side, setSide] = useState<Side>("now");
-  const undo = useKept(open.id, open.rev);
+  const undo = useKept(open);
 
   const screen = heldScreen(shownDoc, pick.screen ?? target.screen);
   const attachedState = !pick.screen || pick.screen === target.screen ? target.state : undefined;

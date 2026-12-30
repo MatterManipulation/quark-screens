@@ -1,5 +1,6 @@
 // Pure state, reducer and copy helpers for the review deck.
 // Tested without a window so navigation, answers, validation, clashes and Done copy hold everywhere.
+import type { Parts } from "../../src/model/parts.js";
 import type { CardAnswer, CardWire } from "../../src/service.js";
 
 export type DeckSide = "before" | "after";
@@ -37,7 +38,8 @@ export type DeckDone = {
   /** The waiting change's revision once the answer settled; absent when the change is gone. */
   readonly waiting?: number;
   readonly rev: number;
-  readonly before: string;
+  /** The file's design just before the answers. */
+  readonly before: Parts;
   readonly by: string;
   readonly cards: readonly CardWire[];
   readonly answers: readonly CardAnswer[];

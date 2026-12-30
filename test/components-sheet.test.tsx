@@ -783,7 +783,6 @@ describe("LibraryUpdateBar and Compare", () => {
       note: "Simplified button set",
       currentDoc: current,
       updatedDoc: updated,
-      updatedDocText: JSON.stringify(updated),
       screens: [current.pages[0]?.screens[0]?.id ?? "home"],
       broken: [
         { kind: "component", id: "matter.button", name: "Button" },

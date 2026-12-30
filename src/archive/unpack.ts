@@ -5,6 +5,7 @@ import { strFromU8, unzipSync } from "fflate";
 import { assetId, sniff } from "../assets.js";
 import { readNote } from "../model/comments.js";
 import { isIcon } from "../model/icons.js";
+import { like } from "../model/like.js";
 import type { Asset, DesignFile } from "../model/types.js";
 import { checkFile } from "../model/validate.js";
 import type { VersionRow } from "../store.js";
@@ -187,7 +188,10 @@ function* versionsOf(
   manifest: Manifest,
   archive: Uint8Array,
   assets: ReadonlyMap<string, BundleAsset>,
+  design: DesignFile,
 ): Steps<BundleVersion[] | string> {
+  // Each is read as the one before it but for what differs, so only that is checked again.
+  let before: unknown = design;
   const out: BundleVersion[] = [];
   const seen = new Set<number>();
   for (const item of manifest.versions as readonly unknown[]) {
@@ -199,8 +203,10 @@ function* versionsOf(
     if (!bytes || sha256(bytes) !== item.sha256) return `Version ${item.rev} in it is damaged.`;
     const version = versionOf(parse(bytes), item.rev);
     if (!version) return `Version ${item.rev} in it doesn't read.`;
-    const design = checkFile(version.doc, { icon: isIcon });
+    const read = like(before, version.doc);
+    const design = checkFile(read, { icon: isIcon });
     if (!design.ok) return `Version ${item.rev} in it doesn't read.`;
+    before = read;
     if (missingPicture(design.value, assets))
       return `A picture Version ${item.rev} uses is missing.`;
     out.push({ ...version, doc: Buffer.from(JSON.stringify(version.doc)) });
@@ -254,7 +260,7 @@ export function* unpackSteps(bytes: Uint8Array): Steps<Unpacked> {
   if (typeof assets === "string") return { ok: false, reason: assets };
   const missing = missingPicture(checked.value, assets);
   if (missing) return { ok: false, reason: `A picture it uses is missing: ${missing.name}.` };
-  const versions = yield* versionsOf(manifest, bytes, assets);
+  const versions = yield* versionsOf(manifest, bytes, assets, checked.value);
   if (typeof versions === "string") return { ok: false, reason: versions };
   const notes = notesOf(manifest, entries, assets);
   if (typeof notes === "string") return { ok: false, reason: notes };

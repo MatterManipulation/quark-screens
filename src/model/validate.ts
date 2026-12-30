@@ -65,7 +65,7 @@ export function checkFile(
   // Library tokens sit beneath the file's own, one namespace: aliases resolve across both.
   const linked = {
     libraries,
-    components: record(value.components) ? value.components : {},
+    ...(record(value.components) && { components: value.components }),
     motions: record(value.motions) ? value.motions : {},
   };
   const asFile = tokensOk ? ({ ...linked, tokens: value.tokens } as DesignFile) : undefined;

@@ -52,9 +52,35 @@ export function patchOf(base: DesignFile, next: DesignFile): Parts {
   return changed;
 }
 
+const isFields = (value: unknown): value is Values =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+/**
+ * `now`, with everything in it that reads the same in `held` as that very object. One part
+ * holds every component, and those an edit left alone needn't be checked or drawn again.
+ */
+export function like(held: unknown, now: unknown): unknown {
+  if (held === undefined) return now;
+  if (!isFields(held) || !isFields(now))
+    return JSON.stringify(held) === JSON.stringify(now) ? held : now;
+  const next = Object.fromEntries(
+    Object.entries(now).map(([key, value]) => [
+      key,
+      Object.hasOwn(held, key) ? like(held[key], value) : value,
+    ]),
+  );
+  const [keys, before] = [Object.keys(next), Object.keys(held)];
+  const same =
+    keys.length === before.length &&
+    keys.every((key, index) => key === before[index] && next[key] === held[key]);
+  return same ? held : next;
+}
+
 /** `base` with a patch's parts in place of its own. */
-export const withPatch = (base: DesignFile, patch: Parts): DesignFile =>
-  join({ ...split(base), ...each(patch, (text) => JSON.parse(text)) });
+export function withPatch(base: DesignFile, patch: Parts): DesignFile {
+  const held = split(base);
+  return join({ ...held, ...each(patch, (text, part) => like(held[part], JSON.parse(text))) });
+}
 
 /** What each parts object read as, kept while something holds that object. */
 const reads = new WeakMap<Parts, { readonly values: Values; readonly doc: DesignFile }>();
@@ -65,7 +91,7 @@ export function readParts(parts: Parts, last?: Parts): DesignFile {
   if (known) return known.doc;
   const before = last && reads.get(last)?.values;
   const values = each(parts, (text, part) =>
-    before && last[part] === text ? before[part] : JSON.parse(text),
+    before && last[part] === text ? before[part] : like(before?.[part], JSON.parse(text)),
   );
   const doc = join(values);
   reads.set(parts, { values, doc });

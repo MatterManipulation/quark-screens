@@ -1,7 +1,7 @@
 // A file is checked again after every edit; the parts that passed and didn't change are not.
-import { describe, expect, test } from "vitest";
-import { applyOps } from "../src/model/edit.js";
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { mergeDocs } from "../src/model/merge.js";
+import { partsOf, patchOf, readParts, withPatch } from "../src/model/parts.js";
 import type { DesignFile } from "../src/model/types.js";
 import { checkFile } from "../src/model/validate.js";
 
@@ -48,12 +48,6 @@ const [good, bad] = [words("t", { size: 12 }), words("t", { size: "big" })];
 const problems = (file: unknown, icon?: (name: string) => boolean) => {
   const checked = checkFile(file, { icon });
   return checked.ok ? [] : checked.problems;
-};
-/** The icons a check asks about: one a screen, named as it is, so what was checked shows. */
-const asked = (file: unknown, icons: string[], icon: (name: string) => boolean) => {
-  icons.splice(0);
-  expect(problems(file, icon)).toEqual([]);
-  return [...icons];
 };
 const listening = () => {
   const icons: string[] = [];
@@ -111,11 +105,34 @@ test("a problem left out of a full list is told once the others are fixed", () =
   expect(problems(fixed).map(({ at }) => at)).toEqual(["screens/last/root/t"]);
 });
 
-describe("only what changed is checked again", () => {
+describe("only what an edit could break is checked again", () => {
   const file = design(screen("a", [good]), screen("b", [good]), screen("c", [good]));
+  // As shipped: the suite's own switch really runs every check that is skipped.
+  let shipped: {
+    readonly applyOps: typeof import("../src/model/edit.js").applyOps;
+    readonly checkFile: typeof checkFile;
+  };
+  beforeAll(async () => {
+    vi.stubEnv("SCREENS_LOCK_DESIGNS", "0");
+    vi.resetModules();
+    shipped = {
+      ...(await import("../src/model/edit.js")),
+      ...(await import("../src/model/validate.js")),
+    };
+  });
+  afterAll(() => {
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  });
+  /** The screens a check looks through, by the icon each has. */
+  const asked = (of: unknown, icons: string[], icon: (name: string) => boolean) => {
+    icons.splice(0);
+    expect(shipped.checkFile(of, { icon }).ok).toBe(true);
+    return [...icons];
+  };
   const edit = (of: DesignFile, id: string, icon: (name: string) => boolean) => {
     const op = { op: "set", screen: id, layers: ["t"], fields: { text: id } } as const;
-    const result = applyOps(of, [op], { icon });
+    const result = shipped.applyOps(of, [op], { icon });
     if (!result.ok) throw new Error(result.problems[0]?.message);
     return result.file;
   };
@@ -138,22 +155,65 @@ describe("only what changed is checked again", () => {
     expect(merged.clashes).toEqual([]);
     expect(asked(merged.doc, icons, icon)).toEqual(["a"]);
   });
+
+  const using = design(
+    screen("card", [uses.components]),
+    screen("ink", [uses.tokens]),
+    screen("plain", [good]),
+  );
+  const { components, tokens } = using;
+  const wider = { root: { id: "c", type: "frame", gap: 4, children: [words("in")] } };
+  const set = { ink: { type: "color", value: "#222222" } };
+  const cases: readonly (readonly [string, object, readonly string[]])[] = [
+    ["a colour changes", { tokens: { ...tokens, set } }, []],
+    ["a component is added", { components: { ...components, extra: components?.card } }, []],
+    ["a component changes", { components: { card: { ...components?.card, ...wider } } }, ["card"]],
+    [
+      "a token changes type",
+      { tokens: { ...tokens, set: { ink: { type: "shadow", value: "none" } } } },
+      ["ink"],
+    ],
+  ];
+  test.each(cases)("after %s, here or in a window", (_what, change, screens) => {
+    const { icons, icon } = listening();
+    const next = { ...using, ...change } as DesignFile;
+    const [before, patch] = [partsOf(using), patchOf(using, next)];
+    for (const [from, to] of [
+      [using, next],
+      [using, withPatch(using, patch)],
+      [readParts(before), readParts({ ...before, ...patch }, before)],
+    ]) {
+      shipped.checkFile(from, { icon });
+      icons.splice(0);
+      shipped.checkFile(to, { icon });
+      expect(icons).toEqual(screens);
+    }
+  });
 });
 
 test("what passed is locked in tests, so code that changes a design in place throws", () => {
   const file = design(screen("a", [good]));
   expect(problems(file)).toEqual([]);
-  const { pages, tokens, assets, components, motions, breakpoints, libraries } = file;
+  const { pages, tokens, assets, components, motions, libraries } = file;
   for (const part of [
     pages[0]?.screens[0]?.root.children?.[1],
     tokens.set.ink,
     assets?.pic,
     components?.card?.root,
     motions?.orb,
-    breakpoints,
     libraries?.kit?.components?.button,
   ])
     expect(() => Object.assign(part as object, { slip: 1 })).toThrow(TypeError);
+});
+
+test("a check skipped wrongly throws in tests, whatever hid the problem", () => {
+  const file = design(screen("a", [good]));
+  const known = new Set(["a"]);
+  const icon = (name: string) => known.has(name);
+  expect(problems(file, icon)).toEqual([]);
+  // Nothing a check reads may change its mind: here one does, unseen.
+  known.clear();
+  expect(() => checkFile(file, { icon })).toThrow("Skipped as passed (screen), yet screens/a");
 });
 
 /** Random edits, the same on every run: each copies what it touches, as an edit does. */

@@ -19,7 +19,7 @@ import {
 } from "./library-view.js";
 import { checkMotionsInto } from "./motions.js";
 import { checkNode, checkState } from "./node-check.js";
-import { checkOnce } from "./passed.js";
+import { type Once, remembering } from "./passed.js";
 import { checkLinks, checkPages } from "./screen-check.js";
 import { aliasProblem, checkTokens } from "./token-check.js";
 import { tokenPath } from "./tokens.js";
@@ -114,44 +114,46 @@ export function checkFile(
   // A library's width changes name its own breakpoints; they draw where the file has them.
   const kitWidths =
     libraries && new Set([...(breakpoints ?? []), ...libraryBreakpoints(libraries)]);
-  const checkWith = (ctx: Context, set: unknown, prefix = "") =>
-    checkComponents(set, {
-      tree: (root, at) => {
-        const ahead = context.problems.length;
-        checkNode(ctx, normalizeNode(root), `${prefix}${at}`, new Set<string>(), 1);
-        return context.problems.length === ahead;
-      },
-      state: (root, delta, at) => checkState(ctx, root, delta, `${prefix}${at}`),
-      report: (at, message) => report(context, `${prefix}${at}`, message),
-      ...(options.icon && { icon: options.icon }),
-      motions,
-    });
+  // A shared part with a problem of its own vouches for nothing: then every part is checked.
+  const sound = context.problems.length === 0;
+  const once = (ctx: Context) =>
+    sound ? remembering(ctx) : (((_part, _as, check) => check(ctx)) satisfies Once);
+  const checkWith = (ctx: Context, set: unknown, prefix = "") => {
+    const each = once({ ...ctx, siblings: record(set) ? set : {} });
+    checkComponents(
+      set,
+      (at, message) => report(context, `${prefix}${at}`, message),
+      (component, where, check) =>
+        each(component, `${prefix}${where}`, (own) =>
+          check(
+            {
+              tree: (root, at) => {
+                const ahead = own.problems.length;
+                checkNode(own, normalizeNode(root), `${prefix}${at}`, new Set<string>(), 1);
+                return own.problems.length === ahead;
+              },
+              state: (root, delta, at) => checkState(own, root, delta, `${prefix}${at}`),
+              report: (at, message) => report(own, `${prefix}${at}`, message),
+              ...(own.icon && { icon: own.icon }),
+              ...(own.motions && { motions: own.motions }),
+            },
+            own.siblings ?? {},
+          ),
+        ),
+    );
+  };
   const checkAll = (ctx: Context) => {
     if (value.components !== undefined) checkWith(ctx, value.components);
     for (const [kit, library] of Object.entries(libraries ?? {}))
       if (library.components)
         checkWith({ ...ctx, breakpoints: kitWidths }, library.components, `libraries/${kit}/`);
   };
-  // Everything a component's and a screen's checks read besides itself: `known` comes from these.
-  const against = [
-    value.tokens,
-    value.assets,
-    value.components,
-    value.motions,
-    value.breakpoints,
-    value.libraries,
-    options.icon,
-  ];
-  let componentsOk = true;
-  checkOnce(context, value.components ?? value.libraries, against, () => {
-    const clean = context.problems.length;
-    checkAll(known);
-    componentsOk = context.problems.length === clean;
-    // Once components hold together, the instances inside them are checked against each other.
-    if (componentsOk) checkAll({ ...known, componentsOk });
-  });
-  const full: Context = { ...known, componentsOk };
-  const screens = checkPages(context, full, value.pages, { assets, components, tokens, against });
+  const clean = context.problems.length;
+  checkAll(known);
+  const componentsOk = context.problems.length === clean;
+  // Once components hold together, the instances inside them are checked against each other.
+  if (componentsOk) checkAll({ ...known, componentsOk });
+  const screens = checkPages(context, value.pages, once({ ...known, componentsOk }));
   checkLinks(context, value.links, screens);
   for (const problem of underProblems(screens)) report(context, problem.at, problem.message);
   if (value.start !== undefined) {

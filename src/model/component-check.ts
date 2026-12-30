@@ -14,6 +14,8 @@ export type TreeChecks = {
   readonly motions?: Readonly<Record<string, unknown>>;
 };
 
+type ComponentCheck = (checks: TreeChecks, siblings: Readonly<Record<string, unknown>>) => void;
+
 const record = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
@@ -205,7 +207,10 @@ function checkProp(
   return true;
 }
 
-function cyclePath(components: Record<string, unknown>, start: string): string[] | undefined {
+function cyclePath(
+  components: Readonly<Record<string, unknown>>,
+  start: string,
+): string[] | undefined {
   const uses = (id: string) => {
     const item = components[id];
     return record(item) ? [...usedComponents([item.root, item.props])] : [];
@@ -221,52 +226,77 @@ function cyclePath(components: Record<string, unknown>, start: string): string[]
   return visit(start, [start]);
 }
 
+function checkComponent(
+  id: string,
+  component: unknown,
+  at: string,
+  {
+    checks,
+    siblings,
+    reported,
+  }: {
+    readonly checks: TreeChecks;
+    readonly siblings: Readonly<Record<string, unknown>>;
+    /** The components already told to hold themselves: a cycle is one problem. */
+    readonly reported: Set<string>;
+  },
+) {
+  if (!componentId.test(id)) {
+    checks.report(at, "id: use 1 to 64 letters, digits, - or _.");
+    return;
+  }
+  if (!record(component)) {
+    checks.report(at, "Give { name, root, props? }.");
+    return;
+  }
+  const extra = Object.keys(component).find(
+    (key) => !["name", "root", "props", "kit"].includes(key),
+  );
+  if (extra) checks.report(at, `${extra} isn't part of a component.`);
+  if (
+    typeof component.name !== "string" ||
+    !component.name.trim() ||
+    [...component.name].length > limits.name
+  )
+    checks.report(at, "name: give a component name of up to 120 characters.");
+  if (!checks.tree(component.root, at)) return;
+  const root = component.root as Node;
+  if (root.type !== "frame") checks.report(at, "root: a component's root is a frame.");
+  const props = component.props;
+  if (props !== undefined) {
+    if (!record(props) || Object.keys(props).length > maxProps)
+      checks.report(at, `props: give up to ${maxProps} properties by name.`);
+    else {
+      for (const [name, prop] of Object.entries(props)) checkProp(name, prop, root, at, checks);
+      const slots = Object.values(props).filter((prop) => record(prop) && prop.kind === "slot");
+      if (slots.length > 1) checks.report(at, "props: a component has one slot.");
+    }
+  }
+  if (reported.has(id)) return;
+  const cycle = cyclePath(siblings, id);
+  if (cycle) {
+    for (const item of cycle) reported.add(item);
+    checks.report(at, `${cycle.join(" → ")} uses itself; a component can't hold itself.`);
+  }
+}
+
 /** Every component's own rules: name, a frame root, properties that bind real layers, no cycles. */
-export function checkComponents(value: unknown, checks: TreeChecks) {
-  if (!record(value)) return checks.report("components", "components: give { id: component }.");
+export function checkComponents(
+  value: unknown,
+  report: TreeChecks["report"],
+  /** Runs one component's check with what it reads, or skips it when it passed before. */
+  each: (component: unknown, at: string, check: ComponentCheck) => void,
+) {
+  if (!record(value)) return report("components", "components: give { id: component }.");
   const entries = Object.entries(value);
   if (entries.length > limits.screens)
-    return checks.report("components", `A file holds up to ${limits.screens} components.`);
+    return report("components", `A file holds up to ${limits.screens} components.`);
   const reported = new Set<string>();
   for (const [id, component] of entries) {
     const at = `components/${id}`;
-    if (!componentId.test(id)) {
-      checks.report(at, "id: use 1 to 64 letters, digits, - or _.");
-      continue;
-    }
-    if (!record(component)) {
-      checks.report(at, "Give { name, root, props? }.");
-      continue;
-    }
-    const extra = Object.keys(component).find(
-      (key) => !["name", "root", "props", "kit"].includes(key),
+    each(component, at, (checks, siblings) =>
+      checkComponent(id, component, at, { checks, siblings, reported }),
     );
-    if (extra) checks.report(at, `${extra} isn't part of a component.`);
-    if (
-      typeof component.name !== "string" ||
-      !component.name.trim() ||
-      [...component.name].length > limits.name
-    )
-      checks.report(at, "name: give a component name of up to 120 characters.");
-    if (!checks.tree(component.root, at)) continue;
-    const root = component.root as Node;
-    if (root.type !== "frame") checks.report(at, "root: a component's root is a frame.");
-    const props = component.props;
-    if (props !== undefined) {
-      if (!record(props) || Object.keys(props).length > maxProps)
-        checks.report(at, `props: give up to ${maxProps} properties by name.`);
-      else {
-        for (const [name, prop] of Object.entries(props)) checkProp(name, prop, root, at, checks);
-        const slots = Object.values(props).filter((prop) => record(prop) && prop.kind === "slot");
-        if (slots.length > 1) checks.report(at, "props: a component has one slot.");
-      }
-    }
-    if (reported.has(id)) continue;
-    const cycle = cyclePath(value, id);
-    if (cycle) {
-      for (const item of cycle) reported.add(item);
-      checks.report(at, `${cycle.join(" → ")} uses itself; a component can't hold itself.`);
-    }
   }
 }
 
@@ -301,7 +331,7 @@ export type InnerFields = {
 /** An instance's props, slot content and overrides against its component. */
 export function instanceProblems(
   node: Record<string, unknown>,
-  components: Record<string, unknown>,
+  components: Readonly<Record<string, unknown>>,
   icon?: (name: string) => boolean,
 ): { readonly problems: readonly string[]; readonly overrides: readonly InnerFields[] } {
   const component = components[String(node.of)];
@@ -355,7 +385,10 @@ export function instanceProblems(
 }
 
 /** A screen whose instances, all drawn, pass the drawn-layer cap. */
-export function drawnProblem(root: Node, components: Record<string, unknown>): string | undefined {
+export function drawnProblem(
+  root: Node,
+  components: Readonly<Record<string, unknown>>,
+): string | undefined {
   return expandChecked(root, components as Components).problems.find((problem) =>
     problem.startsWith("Instances draw"),
   );

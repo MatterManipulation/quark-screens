@@ -328,6 +328,18 @@ export type InnerFields = {
   readonly fields: Readonly<Record<string, unknown>>;
 };
 
+const bares = new WeakMap<object, Node>();
+
+/** The instance without its overrides and slot content: itself when it has none. */
+function bareOf(node: Record<string, unknown>): Node {
+  if (node.over === undefined && node.children === undefined) return node as unknown as Node;
+  const known = bares.get(node);
+  if (known) return known;
+  const bare = { ...node, over: undefined, children: undefined } as unknown as Node;
+  bares.set(node, bare);
+  return bare;
+}
+
 /** An instance's props, slot content and overrides against its component. */
 export function instanceProblems(
   node: Record<string, unknown>,
@@ -371,7 +383,7 @@ export function instanceProblems(
       `children: ${name} has no slot; give it a slot property, or detach this instance.`,
     );
   const id = String(node.id);
-  const bare = { ...node, over: undefined, children: undefined } as unknown as Node;
+  const bare = bareOf(node);
   const expanded = expandChecked(bare, components as Components);
   problems.push(...expanded.problems);
   const overrides: InnerFields[] = [];

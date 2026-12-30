@@ -670,18 +670,18 @@ export function Library(props: Props) {
     props.onFile(id);
   };
 
-  // A computer with nothing in it, Deleted included, isn't listed in the hand, while another
-  // has files; it is while a file is made there, as its part holds the dialog and the call.
+  // In the hand a computer with nothing in it, Deleted included, is listed only for its New
+  // file: the window's own has the bar's, one away none. It is while a file is made there, as
+  // its part holds the dialog and the call, and where no other is, to say so.
   const inHand = useInHand();
-  const filled = (each: (typeof props.everywhere)[number]) =>
-    each.on === creatingOn || each.read.state !== "ready" || each.read.value.files.length > 0;
-  const listed =
-    inHand && props.everywhere.some(filled)
-      ? props.everywhere.filter(
-          (each) =>
-            filled(each) || (each.read.state === "ready" && each.read.value.trash.length > 0),
-        )
-      : props.everywhere;
+  const kept = props.everywhere.filter(
+    ({ on, own, read }) =>
+      on === creatingOn ||
+      read.state !== "ready" ||
+      read.value.files.length + read.value.trash.length > 0 ||
+      !(own || unreached.some((each) => each.on === on)),
+  );
+  const listed = inHand && kept.length ? kept : props.everywhere;
   const search = (
     <SearchField
       label="Search files"

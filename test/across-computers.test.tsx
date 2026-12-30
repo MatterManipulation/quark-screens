@@ -289,15 +289,19 @@ test("in the hand a computer whose last file was deleted keeps its Deleted list 
   expect(named).toContain("New file on MacBook Pro");
 });
 
-test("in the hand, with no file on any computer, one that has none Deleted either is listed too", async () => {
-  const { container } = await mountTwoComputers({
-    hand: true,
-    own: [],
-    ownTrash: [deleted("sample", "Sprout")],
-    theirs: [],
+test("in the hand another computer with nothing in it stays listed for its New file while it is reached", async () => {
+  const { container, peers } = await mountTwoComputers({ hand: true, theirs: [] });
+  const add = () => container.querySelector('[aria-label="New file on Spark"]');
+  expect(container.textContent).toContain("Sprout");
+  expect(add()).not.toBeNull();
+  let back = () => {};
+  await act(async () => {
+    back = peers.away("Spark");
   });
-  expect(container.querySelector('[aria-label="New file on Spark"]')).not.toBeNull();
-  expect(container.querySelector('[aria-label="New file on MacBook Pro"]')).not.toBeNull();
+  expect(container.textContent).toContain("Sprout");
+  expect(container.textContent).not.toContain("Spark");
+  await act(async () => back());
+  expect(add()).not.toBeNull();
 });
 
 test("in the hand a cover asks this computer for the pictures of its own designs alone", async () => {

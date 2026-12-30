@@ -84,6 +84,47 @@ const opened = (screens: number) =>
 const run = <A, E>(effect: Effect.Effect<A, E, never>) => Effect.runPromise(effect);
 const LONG = 90_000;
 
+const card = (name: string) => ({
+  name,
+  root: {
+    id: "c",
+    type: "frame" as const,
+    children: [{ id: "t", type: "text" as const, text: name }],
+  },
+});
+
+/** What an agent's change to one of a file's `count` components sends a window. */
+const componentSentAt = (count: number) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { quark, file, doc, rev, seen } = yield* opened(2);
+      const all = Array.from({ length: count }, (_, n) => [`card-${n}`, card(`Card ${n}`)]);
+      const next = { ...doc, components: Object.fromEntries(all) } as DesignFile;
+      yield* quark.call(Library.save, { file, base: rev, patch: patchOf(doc, next) });
+      yield* seen((open) => open.rev === rev + 1);
+      const sent = countFrames();
+      const op = { op: "component", id: "card-1", root: card("Mira").root };
+      yield* quark.agent.call(Design.edit, { file, ops: [op] });
+      const open = yield* seen((open) => open.rev === rev + 2);
+      expect(readParts(open.doc).components?.["card-1"]?.root).toEqual(card("Mira").root);
+      return sent.bytes();
+    }),
+  );
+
+test(
+  "a changed component sends itself, however many the file has",
+  () =>
+    run(
+      Effect.gen(function* () {
+        const few = yield* componentSentAt(3);
+        const many = yield* componentSentAt(300);
+        expect(few).toBeGreaterThan(0);
+        expect(many).toBeLessThan(few + 100);
+      }),
+    ),
+  LONG,
+);
+
 /** What one edit, one agent's edit and a rename send, there and back, in a file that size. */
 const sentAt = (screens: number) =>
   Effect.scoped(
@@ -166,12 +207,16 @@ test(
       Effect.scoped(
         Effect.gen(function* () {
           const { quark, file, doc, rev, stored } = yield* opened(2);
+          const components = { keys: '["format","pages","tokens","components"]' };
           const patches: Parts[] = [
             { "screen:s1": "{" },
             { "screen:s1": "null" },
             { keys: "null" },
             { pages: '[{"id":"p1","name":"Flows"}]' },
             { pages: '[{"id":"p1","name":"Flows","screens":["nowhere"]}]' },
+            { ...components, components: '["nowhere"]' },
+            // As a window of an earlier build sent them: all components in one text.
+            { ...components, components: JSON.stringify({ card: card("Card") }) },
           ];
           for (const patch of patches) {
             const refused = yield* Effect.flip(

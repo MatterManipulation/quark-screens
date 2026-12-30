@@ -143,6 +143,8 @@ export const makeCore = Effect.gen(function* () {
   };
   const files = yield* State.memory(Library.files, summaries());
   const held = new Map<string, Set<QuarkState<typeof Library.file>>>();
+  /** The saved Version read last of each file a window has open: the next is mostly the same. */
+  const versionRead = new Map<string, { readonly rev: number; readonly doc: DesignFile }>();
 
   const aboutOf = (entry: Entry): Omit<OpenFile, "doc"> => ({
     id: entry.row.id,
@@ -158,7 +160,10 @@ export const makeCore = Effect.gen(function* () {
     Effect.gen(function* () {
       const entry = library.get(id);
       if (entry) rememberRev(id, entry.row.rev, entry.doc);
-      else recentDocs.delete(id);
+      else {
+        recentDocs.delete(id);
+        versionRead.delete(id);
+      }
       const listed = summaries();
       yield* files.change((draft) => {
         mendRows(draft.files, listed.files);
@@ -348,6 +353,7 @@ export const makeCore = Effect.gen(function* () {
     summaries,
     files,
     held,
+    versionRead,
     aboutOf,
     openOf,
     announce,

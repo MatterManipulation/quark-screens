@@ -2,13 +2,10 @@
 // file's place, read only, until Back to now. The editor holds one of these.
 import { useComputer } from "@matter/sdk/window";
 import { useCallback, useState } from "react";
-import type { DesignFile } from "../../../src/model/types.js";
 import type { VersionFacts } from "../../../src/model/versions.js";
 import { stepVersion, versionRows } from "./steps.js";
-import { useVersionDoc, type VersionDoc } from "./useVersionDoc.js";
+import { type Now, useVersionDoc } from "./useVersionDoc.js";
 import { useVersionList } from "./useVersionList.js";
-
-type Now = { readonly rev: number; readonly doc: DesignFile };
 
 export type VersionView = ReturnType<typeof useVersionView>;
 
@@ -25,8 +22,11 @@ export function useVersionView(file: string | undefined, now: Now | undefined) {
   const picked = open && pick?.key === key ? pick.rev : undefined;
   /** A saved Version shown on the board in place of the file; none while it shows now. */
   const showing = picked !== undefined && picked !== now?.rev ? picked : undefined;
-  const doc: VersionDoc = useVersionDoc(file ?? "", showing, now);
-  const facts: VersionFacts | undefined = list?.versions.find((item) => item.rev === showing);
+  const doc = useVersionDoc(file ?? "", showing, now);
+  // The board keeps the Version it has until the one picked is read, and the line names that one.
+  const board = doc.kind === "ready" ? doc : doc.kind === "loading" ? doc.last : undefined;
+  const shown = board?.rev ?? showing;
+  const facts: VersionFacts | undefined = list?.versions.find((item) => item.rev === shown);
 
   const back = useCallback(() => setPick(undefined), []);
   const close = useCallback(() => {
@@ -80,6 +80,7 @@ export function useVersionView(file: string | undefined, now: Now | undefined) {
     current: picked ?? nowRev,
     showing,
     doc,
+    board,
     facts,
   };
 }

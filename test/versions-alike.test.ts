@@ -160,6 +160,9 @@ test("a Version of one ID many times over is compared once, not each time", () =
     },
   ];
   const copies = Array.from({ length: 100 }, () => ({ id: "a", of: ["b"] }));
+  // The very same object isn't gone through at all.
+  like(held, [held[0], { id: "b" }]);
+  expect(met).toBe(0);
   // The first in its place, and not.
   for (const now of [copies, [{ id: "new", of: [] }, ...copies]]) {
     met = 0;

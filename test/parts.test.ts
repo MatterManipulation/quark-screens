@@ -27,10 +27,10 @@ const base = design([page("p1", screen("a"), screen("b")), page("p2", screen("c"
 });
 
 /** The parts a change sends, having checked the design they make is `next` to the byte. */
-function sent(next: DesignFile): string[] {
-  const patch = patchOf(base, next);
-  expect(JSON.stringify(withPatch(base, patch))).toBe(JSON.stringify(next));
-  expect(JSON.stringify(readParts({ ...partsOf(base), ...patch }))).toBe(JSON.stringify(next));
+function sent(next: DesignFile, from = base): string[] {
+  const patch = patchOf(from, next);
+  expect(JSON.stringify(withPatch(from, patch))).toBe(JSON.stringify(next));
+  expect(JSON.stringify(readParts({ ...partsOf(from), ...patch }))).toBe(JSON.stringify(next));
   return Object.keys(patch).sort();
 }
 
@@ -71,6 +71,36 @@ test("a top-level key removed, added or put elsewhere is so on the other side", 
   expect(sent({ ...rest, start: base.start })).toEqual(["keys"]);
 });
 
+const part = (name: string) =>
+  ({ name, root: { id: "c", type: "frame", children: [] } }) as NonNullable<
+    DesignFile["components"]
+  >[string];
+const [card, chip] = [part("Card"), part("Chip")];
+const drawn = { ...base, components: { card, chip } };
+
+test("a changed component sends that component alone; a new, moved or gone one, the order", () => {
+  const to = (components: DesignFile["components"]) => sent({ ...drawn, components }, drawn);
+  expect(to({ card: part("New"), chip })).toEqual(["component:card"]);
+  expect(to({ card, chip, more: chip })).toEqual(["component:more", "components"]);
+  expect(to({ chip, card })).toEqual(["components"]);
+  expect(to({ card })).toEqual(["components"]);
+  expect(to({})).toEqual(["components"]);
+  expect(sent(base, drawn)).toEqual(["keys"]);
+  expect(sent(drawn)).toEqual(["component:card", "component:chip", "components", "keys"]);
+});
+
+test("components no change touched stay the very same set, which what is drawn is kept by", () => {
+  const patch = patchOf(drawn, { ...drawn, pages: [page("p1", screen("a", "Hi"))] });
+  expect(withPatch(drawn, patch).components).toBe(drawn.components);
+  const parts = partsOf(drawn);
+  const read = readParts(parts);
+  expect(readParts({ ...parts, ...patch }, parts).components).toBe(read.components);
+  const other = patchOf(drawn, { ...drawn, components: { card, chip: part("New") } });
+  const next = readParts({ ...parts, ...other }, parts);
+  expect(next.components).not.toBe(read.components);
+  expect(next.components?.card).toBe(read.components?.card);
+});
+
 test("reading a design again keeps every screen that did not change", () => {
   const before = partsOf(base);
   const first = readParts(before);
@@ -86,7 +116,6 @@ test("reading a design again keeps every screen that did not change", () => {
 });
 
 test("what a patch leaves the same stays the very same object, inside a part too", () => {
-  const card = { name: "Card", root: { id: "c", type: "frame", children: [] } } as const;
   const from = design(base.pages, {
     tokens: { modes: ["light"], set: { ink: { type: "color", value: "#111111" } } },
     components: { card, other: card },

@@ -47,7 +47,12 @@ export function libraryFiles(core: Core) {
       const set = held.get(file) ?? new Set();
       set.add(state);
       held.set(file, set);
-      yield* Effect.addFinalizer(() => Effect.sync(() => set.delete(state)));
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => {
+          set.delete(state);
+          if (!set.size) core.versionRead.delete(file);
+        }),
+      );
       return { state };
     }),
     open: Effect.fn(function* ({ file }: LibraryIn<"open">) {

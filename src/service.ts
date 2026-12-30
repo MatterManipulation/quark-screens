@@ -343,7 +343,16 @@ export const Library = defineService("library", {
     output: Schema.Struct({ versions: Schema.Array(VersionWire), more: Schema.Boolean }),
     errors: [FileGone],
   },
-  version: { input: { file: id, rev }, output: Schema.Json, errors: [FileGone, VersionGone] },
+  /**
+   * A saved Version, in parts. `over` is a revision the window holds: when the backend still has
+   * it, only the parts unlike it are sent, and the answer names it. One whose texts would be too
+   * large to send comes as the plain design, which takes fewer bytes.
+   */
+  version: {
+    input: { file: id, rev, over: optional(rev) },
+    output: Schema.Union([Schema.Struct({ parts: Parts, over: optional(rev) }), Schema.Json]),
+    errors: [FileGone, VersionGone],
+  },
   restore: {
     input: { file: id, rev, base: rev },
     output: Schema.Struct({ rev }),

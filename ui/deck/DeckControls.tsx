@@ -1,7 +1,15 @@
 // Comment box + Not this / Almost / Keep buttons.
 // Subscribes directly to the shared draft store so keystrokes sync across chat card, pane and
 // window without re-rendering the deck or its art (Decision 11).
-import { Button, Icon, TextField } from "@matter/ui";
+import {
+  Button,
+  Icon,
+  ModalBackdrop,
+  ModalPanel,
+  TextAreaField,
+  TextField,
+  WindowDock,
+} from "@matter/ui";
 import {
   type Ref,
   useCallback,
@@ -29,6 +37,8 @@ type Props = {
   readonly savedWords?: string;
   readonly currentVerdict?: CardAnswer["verdict"];
   readonly wide?: boolean;
+  /** The deck is a page in the hand: the answers are in Matter's bar, a comment in a sheet. */
+  readonly paged?: boolean;
   readonly busy: boolean;
   readonly onDraft: (cardId: string, text: string) => void;
   readonly onAnswer: (verdict: CardAnswer["verdict"], words?: string) => void;
@@ -42,12 +52,15 @@ export function DeckControls({
   savedWords,
   currentVerdict,
   wide = false,
+  paged = false,
   busy,
   onDraft,
   onAnswer,
 }: Props) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [needWords, setNeedWords] = useState(false);
+  // The comment's sheet, and whether Almost asked for it.
+  const [writing, setWriting] = useState<"almost" | "note">();
 
   const subscribe = useCallback(
     (listener: () => void) => subscribeDeckDraft(fileId, listener),
@@ -75,16 +88,81 @@ export function DeckControls({
       const checked = validateAnswer(verdict, text);
       if (!checked.ok) {
         setNeedWords(true);
+        setWriting("almost");
         inputRef.current?.focus();
         return;
       }
       setNeedWords(false);
+      setWriting(undefined);
       onAnswer(verdict, checked.words);
     },
     [busy, text, onAnswer],
   );
 
   useImperativeHandle(ref, () => ({ submit }), [submit]);
+
+  if (paged)
+    return (
+      <>
+        <button type="button" className="screens-deck-comment" onClick={() => setWriting("note")}>
+          <Icon name="conversation" />
+          <span>{text.trim() || "Add a comment"}</span>
+        </button>
+        <WindowDock
+          label="Your answer"
+          lead={{ label: "Keep", icon: "check", busy, onSelect: () => submit("keep") }}
+        >
+          {(["drop", "almost"] as const).map((verdict) => (
+            <Button
+              key={verdict}
+              className="screens-deck-answer"
+              active={currentVerdict === verdict}
+              aria-pressed={currentVerdict === verdict}
+              disabled={busy}
+              onClick={() => submit(verdict)}
+            >
+              {verdict === "drop" ? "Not this" : "Almost"}
+            </Button>
+          ))}
+        </WindowDock>
+        {writing && (
+          <ModalBackdrop onClose={() => setWriting(undefined)}>
+            <ModalPanel
+              as="form"
+              aria-label="Comment"
+              width="narrow"
+              onSubmit={(event) => {
+                event.preventDefault();
+                if (writing === "almost") submit("almost");
+                else setWriting(undefined);
+              }}
+            >
+              <h2 className="screens-deck-comment-title">
+                {writing === "almost" ? "What should change?" : "Your comment"}
+              </h2>
+              <TextAreaField
+                aria-label="Add a comment"
+                autoFocus
+                rows={3}
+                noResize
+                maxLength={600}
+                value={text}
+                onChange={(event) => onDraft(cardId, event.target.value)}
+              />
+              <div>
+                <Button
+                  type="submit"
+                  variant="primary"
+                  disabled={writing === "almost" && !text.trim()}
+                >
+                  {writing === "almost" ? "Almost" : "Done"}
+                </Button>
+              </div>
+            </ModalPanel>
+          </ModalBackdrop>
+        )}
+      </>
+    );
 
   return (
     <div className="screens-deck-foot">

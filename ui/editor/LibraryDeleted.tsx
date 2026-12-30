@@ -50,6 +50,7 @@ export function LibraryDeleted({
                 {!away && (
                   <RowMenu
                     label={`Actions for ${file.title}`}
+                    name={file.title}
                     groups={[
                       [
                         {

@@ -7,7 +7,15 @@ import {
   useNavigate,
   useWindowName,
 } from "@matter/sdk/window";
-import { ListState, SidebarLayout, useCompact, useFinger, useWindowKeys } from "@matter/ui";
+import {
+  ListState,
+  SidebarLayout,
+  useCompact,
+  useEscapeToClose,
+  useFinger,
+  useInHand,
+  useWindowKeys,
+} from "@matter/ui";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { screenById } from "../../src/model/edit.js";
 import { assetPath, assetUrlIn } from "../../src/model/files.js";
@@ -26,9 +34,14 @@ import { atWidth, editingAt, opsAt, widthLabel } from "../../src/model/widths.js
 import { commands, type FileSummary, Library } from "../../src/service.js";
 import { deckOptionOf } from "../deck/Deck.js";
 import { pickedOption } from "../held/choices.js";
+import type { Alone } from "../phone/FullScreens.js";
+import { FullStage } from "../phone/FullStage.js";
+import { PhoneActs } from "../phone/PhoneActs.js";
+import { PhonePanel } from "../phone/PhonePanel.js";
+import { PhoneScreens } from "../phone/PhoneScreens.js";
 import { Player } from "../play/Player.js";
 import type { views } from "../views.js";
-import { actWords, lowerFirst, tookBackWords, useActNote } from "./ActNote.js";
+import { ActNote, actWords, lowerFirst, tookBackWords, useActNote } from "./ActNote.js";
 import { Board, type BoardHandle } from "./Board.js";
 import { showsCompare } from "./board-mode.js";
 import { statesThere } from "./board-view.js";
@@ -40,12 +53,13 @@ import { ComponentWorkbench } from "./components/ComponentWorkbench.js";
 import { LibraryUpdateBar, type LibraryUpdatePreview } from "./components/LibraryUpdateBar.js";
 import { LinkLibraryDialog } from "./components/LinkLibraryDialog.js";
 import { isPureDesignSystem } from "./components/model.js";
+import { modeLabel } from "./Dock.js";
 import { EditorDocks, EditorLead, EditorNotice } from "./EditorDialogs.js";
 import { FindBar } from "./FindBar.js";
 import { keyNudge } from "./hand.js";
 import { Inspector } from "./Inspector.js";
 import type { ActiveVariant } from "./inspector/target.js";
-import { Library as LibraryList } from "./Library.js";
+import { type FileAct, fileGroups, Library as LibraryList } from "./Library.js";
 import { keyIsTheTarget, layerStep } from "./layer-steps.js";
 import { endPanelWidth, NARROW_STAGE, sidebarWidthFor, stepScreen, useWidth } from "./narrow.js";
 import { EndPanelShown, PanelCue } from "./PanelCue.js";
@@ -128,6 +142,12 @@ export function EditorPlace({ params, client }: PlaceProps<typeof views, "main">
   const doc = design.doc;
   // A phone (or any compact page): one screen at a time, Matter's dock, panels as sheets.
   const compact = useCompact();
+  // In the hand: a page of screens, each a tap from filling the phone; the panels are pages.
+  const inHand = useInHand();
+  const [alone, setAlone] = useState<Alone | undefined>(
+    inHand && target.screen ? { screen: target.screen } : undefined,
+  );
+  const fileAct = useRef<((act: FileAct) => void) | undefined>(undefined);
   const finger = useFinger();
   const room = useRef<HTMLDivElement>(null);
   const stageRoom = useRef<HTMLDivElement>(null);
@@ -138,7 +158,6 @@ export function EditorPlace({ params, client }: PlaceProps<typeof views, "main">
   // On a phone the design panel is a sheet the person opens; each ask has its own key.
   const [designAsk, setDesignAsk] = useState<number>();
   const summary = files.find((file) => file.id === fileId);
-  useWindowName(summary?.title);
 
   const [screenId, setScreenId] = useState<string | undefined>(target.screen);
   // Opened again at a screen (a gluon, a note): the open window goes to it. On opening, the
@@ -201,8 +220,9 @@ export function EditorPlace({ params, client }: PlaceProps<typeof views, "main">
     setScreenId(target.screen);
     setLayers(new Set());
     const id = target.screen;
+    if (inHand) setAlone({ screen: id });
     requestAnimationFrame(() => board.current?.goTo(id));
-  }, [target.screen]);
+  }, [target.screen, inHand]);
 
   // Open pure Design System files (0 screens, >= 1 component or linked library) directly on
   // the Components Sheet, and honour explicit jumps into a library source file's Components Sheet.
@@ -282,6 +302,11 @@ export function EditorPlace({ params, client }: PlaceProps<typeof views, "main">
   }, [modes, mode]);
 
   const screen = doc && screenId ? screenById(doc, screenId) : undefined;
+  // The screen alone on a phone names the page it fills.
+  const aloneIn = alone && doc ? screenById(doc, alone.screen) : undefined;
+  useWindowName(
+    aloneIn?.name ?? (inHand && stage === "components" && doc ? "Components" : summary?.title),
+  );
   const page = useMemo(() => {
     if (!doc) return undefined;
     return doc.pages.find((item) => item.screens.some((s) => s.id === screenId)) ?? doc.pages[0];
@@ -338,18 +363,22 @@ export function EditorPlace({ params, client }: PlaceProps<typeof views, "main">
 
   const goToUse = (use: Use) => {
     if (!use.screen) return;
+    setAlone(undefined);
     const id = use.screen;
     setStage("board");
     setSelectedComponent(undefined);
     setEditing(undefined);
     setScreenId(id);
-    setStates((current) => {
-      const { [id]: _old, ...rest } = current;
-      return use.state ? { ...rest, [id]: use.state } : rest;
-    });
+    pickState(id, use.state);
     setLayers(new Set([use.layer]));
     requestAnimationFrame(() => board.current?.goTo(id));
   };
+
+  const pickState = (id: string, state: string | undefined) =>
+    setStates((current) => {
+      const { [id]: _old, ...rest } = current;
+      return state ? { ...rest, [id]: state } : rest;
+    });
 
   const comments = useBoardComments({
     file: fileId,
@@ -375,9 +404,10 @@ export function EditorPlace({ params, client }: PlaceProps<typeof views, "main">
       setEditing(undefined);
       setScreenId(screen);
       setLayers(new Set());
-      navigate("main", { at: screen ? `${id}/${screen}` : id });
+      setAlone(undefined);
+      navigate("main", { at: screen && !inHand ? `${id}/${screen}` : id });
     },
-    [computerOn, navigate],
+    [computerOn, navigate, inHand],
   );
   // Versions beside the work: a saved Version picked there shows on the board, read only.
   const versions = useVersionView(fileId, doc ? { rev: design.rev, doc } : undefined);
@@ -625,7 +655,7 @@ export function EditorPlace({ params, client }: PlaceProps<typeof views, "main">
     setWorkbenchMode("edit");
     setWorkbenchVariant(undefined);
     setSelectedComponent({ id, ...(variant !== undefined && { variant }) });
-    if (compact) askDesign();
+    if (compact && !inHand) askDesign();
   };
 
   /** `+ New` on the gallery: a plain starter component, opened straight in the Workbench. */
@@ -798,6 +828,28 @@ export function EditorPlace({ params, client }: PlaceProps<typeof views, "main">
     resetComments,
   ]);
 
+  const showComponents = () => {
+    setAlone(undefined);
+    // The panel beside shows the picked component, not the notes or Versions.
+    if (comments.on) comments.toggle();
+    closeVersions();
+    setStage("components");
+    setSelectedComponent(undefined);
+    setLibraryUpdate(undefined);
+    setComparing(false);
+    setFinding(false);
+    setLayers(new Set());
+    setEditing(undefined);
+  };
+  // In the hand the components stand over the screens, and Back returns from them.
+  useEscapeToClose(
+    () => (selectedComponent ? setSelectedComponent(undefined) : setStage("board")),
+    inHand &&
+      showingComponents &&
+      !endShown &&
+      (selectedComponent !== undefined || Boolean(page?.screens.length)),
+  );
+
   const sidebar = (
     <LibraryList
       everywhere={everywhere}
@@ -834,18 +886,8 @@ export function EditorPlace({ params, client }: PlaceProps<typeof views, "main">
         requestAnimationFrame(() => board.current?.goTo(id));
       }}
       showingComponents={showingComponents}
-      onComponents={() => {
-        // The panel beside shows the picked component, not the notes or Versions.
-        if (comments.on) comments.toggle();
-        closeVersions();
-        setStage("components");
-        setSelectedComponent(undefined);
-        setLibraryUpdate(undefined);
-        setComparing(false);
-        setFinding(false);
-        setLayers(new Set());
-        setEditing(undefined);
-      }}
+      fileAct={fileAct}
+      onComponents={showComponents}
       client={client}
     />
   );
@@ -865,7 +907,7 @@ export function EditorPlace({ params, client }: PlaceProps<typeof views, "main">
     });
   const backToGallery = () => setSelectedComponent(undefined);
 
-  const designPanel = doc ? (
+  const drawnPanel = doc ? (
     // The layer menu's hand acts; Inspect only reads, so it offers none.
     <LayerActsContext.Provider value={inspecting ? undefined : hand}>
       {showingComponents && selectedComponent && benchId ? (
@@ -909,19 +951,35 @@ export function EditorPlace({ params, client }: PlaceProps<typeof views, "main">
           {...(inspecting && !showingComponents && { inspect: { width: editingWidth } })}
           onLinkLibrary={fileId ? () => setLinkingLibrary(true) : undefined}
           locked={lockedReason}
-          onState={(state) =>
-            screen &&
-            setStates((current) => {
-              const { [screen.id]: _old, ...rest } = current;
-              return state ? { ...rest, [screen.id]: state } : rest;
-            })
-          }
+          onState={(state) => screen && pickState(screen.id, state)}
         />
       )}
     </LayerActsContext.Provider>
   ) : (
     <ListState>Open a file to see its design.</ListState>
   );
+  const designPanel =
+    inHand && doc && screen && tree && !showingComponents ? (
+      <PhonePanel
+        screen={screen.name}
+        shown={endShown}
+        onScreen={() => setLayers(new Set())}
+        layers={{
+          tree,
+          scope: { screen: screen.id, ...(states[screen.id] && { state: states[screen.id] }) },
+          label: `Layers of ${screen.name}`,
+          selected: layers,
+          components: effectiveComponents(doc),
+          onLayer: (layer) => setLayers(new Set([layer])),
+          onApply: applyHere,
+          ...(lockedReason && { locked: lockedReason }),
+        }}
+      >
+        {drawnPanel}
+      </PhonePanel>
+    ) : (
+      drawnPanel
+    );
   // Playing is for using the design, so the stage takes the room the panel had. On a phone
   // the panel is a sheet that comes only when asked for: notes while commenting, else the
   // design panel from the title's sheet; the board keeps the window meanwhile.
@@ -970,10 +1028,11 @@ export function EditorPlace({ params, client }: PlaceProps<typeof views, "main">
     label: "Try it",
     icon: "run" as const,
     disabled: !doc ? "Open a file to try it" : onVersion ? BACK_FIRST : undefined,
-    onSelect: () =>
-      setPlaying({
-        at: screen ? { screen: screen.id, state: states[screen.id] } : undefined,
-      }),
+    onSelect: () => {
+      // In the hand from the screen in sight, as nothing is picked there.
+      const id = inHand ? board.current?.inView() : screen?.id;
+      setPlaying({ at: id ? { screen: id, state: states[id] } : undefined });
+    },
   };
   const stopIt = {
     label: "Stop trying it",
@@ -992,105 +1051,285 @@ export function EditorPlace({ params, client }: PlaceProps<typeof views, "main">
     disabled: onVersion ? BACK_FIRST : design.canUndo ? undefined : "Nothing to undo",
     onSelect: undo,
   };
+  const showDesign = () => {
+    if (comments.on) comments.toggle();
+    closeVersions();
+    if (showingComponents) setGalleryPanel(true);
+    askDesign();
+  };
+  /** What can be done to a screen in the hand: its states, then what opens from it. */
+  const screenGroups = (item: Screen) => [
+    item.states?.length
+      ? [{ id: undefined, name: "Default" }, ...item.states].map((state) => ({
+          kind: "choice" as const,
+          label: state.name,
+          checked: states[item.id] === state.id,
+          onSelect: () => pickState(item.id, state.id),
+        }))
+      : [],
+    [
+      {
+        label: "Try it from here",
+        icon: "run" as const,
+        onSelect: () => setPlaying({ at: { screen: item.id, state: states[item.id] } }),
+      },
+      {
+        label: "Design",
+        icon: "sliders" as const,
+        onSelect: () => {
+          setScreenId(item.id);
+          setLayers(new Set());
+          showDesign();
+        },
+      },
+    ],
+  ];
+  const phoneScreens = (
+    shown: DesignFile,
+    pictures: (id: string) => string | undefined,
+    past = false,
+  ) => (
+    <PhoneScreens
+      key={`${computerOn}:${fileId}:${past}`}
+      ref={board}
+      doc={shown}
+      mode={mode}
+      states={past ? NO_STATES : states}
+      alone={alone}
+      onAlone={setAlone}
+      covered={endShown || Boolean(playing)}
+      assetUrl={pictures}
+      {...(!past && {
+        pins: comments.pins,
+        commenting: comments.on,
+        menu: screenGroups,
+      })}
+    />
+  );
 
   return (
-    <div ref={room} className="screens-editor">
+    <div ref={room} className="screens-editor" data-hand={inHand || undefined}>
       <SidebarLayout
         sidebar={sidebar}
         width={sidebarWidthFor(roomWidth, Boolean(endPanel) && endShown)}
         endPanelWidth={endPanelWidth}
         endPanel={endPanel}
         endPanelLabel={versions.open ? "Versions" : comments.on ? "Comments" : "Design"}
+        endPanelIcon={versions.open ? "history" : comments.on ? "conversation" : "sliders"}
       >
-        <div ref={stageRoom} className="screens-stage" data-compact={compact || undefined}>
-          <EndPanelShown onChange={setEndShown} />
-          {(compact || versions.open || benchId) && (
-            <PanelCue
-              ask={panelAsk}
-              onAway={() => {
-                // Put away with nothing picked, Versions is done; with a Version on the
-                // board, it stays there until Back to now or Restore.
-                if (versions.open) {
-                  if (!onVersion) versions.close();
-                } else if (!comments.on) {
-                  setDesignAsk(undefined);
-                  setInspecting(false);
-                }
-              }}
-            />
-          )}
-          {fileId && design.open !== null && (
-            <VersionBar
-              file={fileId}
-              view={versions}
-              {...(sheet && { onList: () => setVersionsAsk((n) => n + 1) })}
-              onRestored={(rev) => acts.say(`Restored Version ${rev}`)}
-            />
-          )}
-          {reviewingUpdate && libraryUpdate && fileId && doc && (
-            <LibraryUpdateBar
-              fileId={fileId}
-              preview={libraryUpdate}
-              mode={mode}
-              saved={design.save.kind === "saved"}
-              assetUrlOf={assetUrlOf}
-              onCancel={() => setLibraryUpdate(undefined)}
-              onPulled={(title, version) => {
-                setLibraryUpdate(undefined);
-                acts.say(`Updated ${title} to v${version}`);
-              }}
-              onGoTo={(id) => {
-                setStage("board");
-                setSelectedComponent(undefined);
-                setScreenId(id);
-                setLayers(new Set());
-                requestAnimationFrame(() => board.current?.goTo(id));
-              }}
-            />
-          )}
-          {(proposal || holdingDeck) && design.open && doc && !onVersion && !reviewingUpdate && (
-            <ProposalBar
-              key={design.open.id}
-              open={design.open}
-              current={doc}
-              mode={mode}
-              saved={design.save.kind === "saved"}
-              assetUrlOf={assetUrlOf}
-              comparing={comparing}
-              onCompare={setComparing}
-              picked={option?.name}
-              onPick={setPicked}
-              initialCard={params.card}
-              holdingDeck={holdingDeck}
-              onHoldChange={setHoldingDeck}
-              onGoTo={(id) => {
-                setStage("board");
-                setSelectedComponent(undefined);
-                setScreenId(id);
-                setLayers(new Set());
-                requestAnimationFrame(() => board.current?.goTo(id));
-              }}
-            />
-          )}
-          {reviewingDeck || reviewingUpdate ? null : onVersion ? (
-            versionDoc && versionPage ? (
-              <Board
-                key={computerOn ? `${computerOn}:version` : "version"}
-                ref={board}
-                still
-                paused={Boolean(playing)}
-                doc={versionDoc}
-                page={versionPage}
+        <FullStage>
+          <div ref={stageRoom} className="screens-stage" data-compact={compact || undefined}>
+            <EndPanelShown onChange={setEndShown} />
+            {(compact || versions.open || benchId) && (
+              <PanelCue
+                ask={panelAsk}
+                onAway={() => {
+                  // Put away with nothing picked, Versions is done; with a Version on the
+                  // board, it stays there until Back to now or Restore.
+                  if (versions.open) {
+                    if (!onVersion) versions.close();
+                  } else if (!comments.on) {
+                    setDesignAsk(undefined);
+                    setInspecting(false);
+                  }
+                }}
+              />
+            )}
+            {fileId && design.open !== null && (
+              <VersionBar
+                file={fileId}
+                view={versions}
+                covered={endShown}
+                {...(sheet && { onList: () => setVersionsAsk((n) => n + 1) })}
+                onRestored={(rev) => acts.say(`Restored Version ${rev}`)}
+              />
+            )}
+            {reviewingUpdate && libraryUpdate && fileId && doc && (
+              <LibraryUpdateBar
+                fileId={fileId}
+                preview={libraryUpdate}
                 mode={mode}
-                assetUrl={versionAssetUrl ?? assetUrl}
+                saved={design.save.kind === "saved"}
+                assetUrlOf={assetUrlOf}
+                onCancel={() => setLibraryUpdate(undefined)}
+                onPulled={(title, version) => {
+                  setLibraryUpdate(undefined);
+                  acts.say(`Updated ${title} to v${version}`);
+                }}
+                onGoTo={(id) => {
+                  setStage("board");
+                  setSelectedComponent(undefined);
+                  setScreenId(id);
+                  setLayers(new Set());
+                  requestAnimationFrame(() => board.current?.goTo(id));
+                }}
+              />
+            )}
+            {(proposal || holdingDeck) &&
+              design.open &&
+              doc &&
+              !onVersion &&
+              !reviewingUpdate &&
+              !(inHand && showingComponents) && (
+                <ProposalBar
+                  key={design.open.id}
+                  open={design.open}
+                  current={doc}
+                  mode={mode}
+                  saved={design.save.kind === "saved"}
+                  assetUrlOf={assetUrlOf}
+                  comparing={comparing}
+                  onCompare={setComparing}
+                  picked={option?.name}
+                  onPick={setPicked}
+                  initialCard={params.card}
+                  holdingDeck={holdingDeck}
+                  onHoldChange={setHoldingDeck}
+                  onGoTo={(id) => {
+                    setStage("board");
+                    setSelectedComponent(undefined);
+                    setScreenId(id);
+                    setLayers(new Set());
+                    requestAnimationFrame(() => board.current?.goTo(id));
+                  }}
+                />
+              )}
+            {reviewingDeck || reviewingUpdate ? null : onVersion ? (
+              versionDoc && versionPage && inHand ? (
+                phoneScreens(versionDoc, versionAssetUrl ?? assetUrl, true)
+              ) : versionDoc && versionPage ? (
+                <Board
+                  key={computerOn ? `${computerOn}:version` : "version"}
+                  ref={board}
+                  still
+                  paused={Boolean(playing)}
+                  doc={versionDoc}
+                  page={versionPage}
+                  mode={mode}
+                  assetUrl={versionAssetUrl ?? assetUrl}
+                  screen={screenId}
+                  selected={NO_LAYERS}
+                  states={NO_STATES}
+                  onScreen={nothing}
+                  onLayer={nothing}
+                  onPickAt={nothing}
+                  onMove={nothing}
+                  onApply={nothing}
+                  {...(compact && {
+                    single: {
+                      onSwipe: (by: -1 | 1) => {
+                        const to = by === 1 ? next : previous;
+                        if (to) pickScreen(to);
+                      },
+                    },
+                  })}
+                />
+              ) : (
+                <ListState tone={versions.doc.kind === "gone" ? "danger" : "loading"}>
+                  {versions.doc.kind === "gone"
+                    ? "That Version isn't kept any more."
+                    : versionDoc
+                      ? "This Version has no screens."
+                      : "Opening…"}
+                </ListState>
+              )
+            ) : showingComponents && doc && benchId ? (
+              <ComponentWorkbench
+                doc={doc}
+                componentId={benchId}
+                {...(selectedComponent?.variant !== undefined && {
+                  initialVariant: selectedComponent.variant,
+                })}
+                assetUrl={assetUrl}
+                selectedLayer={selectedComponent?.layer}
+                onSelectLayer={selectLayer}
+                onBack={backToGallery}
+                onModeChange={setWorkbenchMode}
+                onVariantChange={setWorkbenchVariant}
+              />
+            ) : showingComponents && doc ? (
+              <ComponentsSheet
+                doc={doc}
+                files={files}
+                assetUrl={assetUrl}
+                selectedComponent={selectedComponent?.id}
+                busyUpdateKit={busyUpdateKit}
+                busyDetachId={busyDetachId}
+                locked={lockedReason}
+                viewState={
+                  sheetViewRef.current.fileId === fileId ? sheetViewRef.current.state : undefined
+                }
+                onViewStateChange={(next) => {
+                  sheetViewRef.current = { fileId, state: next };
+                }}
+                onSelectComponent={(id) => setSelectedComponent(id ? { id } : undefined)}
+                onOpenWorkbench={openWorkbench}
+                onCreateComponent={createComponent}
+                onLinkLibrary={() => setLinkingLibrary(true)}
+                onReviewUpdate={(kit) => void reviewLibraryUpdate(kit)}
+                onUnlinkLibrary={(kit, keep) => void unlinkLibrary(kit, keep)}
+                onOpenLibrary={openLibraryFile}
+                onDetachComponent={(id) => void detachComponent(id)}
+                onApply={apply}
+              />
+            ) : !doc || !page ? (
+              <ListState
+                tone={
+                  (fileId && design.open === undefined) ||
+                  (!fileId && ownEntry?.read.state === "reading")
+                    ? "loading"
+                    : undefined
+                }
+              >
+                {fileId && design.open === null
+                  ? "That file isn't here any more. Pick another, or add one with +."
+                  : (fileId && design.open === undefined) ||
+                      (!fileId && ownEntry?.read.state === "reading")
+                    ? "Opening…"
+                    : "Pick a file, or add one with +."}
+              </ListState>
+            ) : inHand ? (
+              phoneScreens(doc, assetUrl)
+            ) : (
+              <Board
+                key={computerOn ? `${computerOn}:now` : "now"}
+                ref={board}
+                paused={Boolean(playing)}
+                doc={doc}
+                page={page}
+                mode={mode}
+                assetUrl={assetUrl}
                 screen={screenId}
-                selected={NO_LAYERS}
-                states={NO_STATES}
-                onScreen={nothing}
-                onLayer={nothing}
-                onPickAt={nothing}
-                onMove={nothing}
-                onApply={nothing}
+                selected={layers}
+                states={states}
+                onScreen={(id) => {
+                  setEditing(undefined);
+                  setScreenId(id);
+                  setLayers(new Set());
+                }}
+                onLayer={(id, layer, extend) => {
+                  const same = id === screenId && editingWidth === undefined;
+                  setEditing(undefined);
+                  setScreenId(id);
+                  setLayers((current) =>
+                    extend && same ? toggle(current, layer) : new Set([layer]),
+                  );
+                }}
+                editingWidth={editingWidth}
+                onPickAt={(id, layer, extend, width) => {
+                  const same = id === screenId && editingWidth === width;
+                  setEditing({ screen: id, width });
+                  setScreenId(id);
+                  setLayers((current) =>
+                    !layer ? new Set() : extend && same ? toggle(current, layer) : new Set([layer]),
+                  );
+                }}
+                onMove={(id, x, y) => apply([{ op: "screen", id, x, y }], "Move screen")}
+                onApply={apply}
+                onNote={acts.say}
+                pins={comments.pins}
+                inspect={inspecting}
+                commenting={comments.on}
                 {...(compact && {
                   single: {
                     onSwipe: (by: -1 | 1) => {
@@ -1100,223 +1339,162 @@ export function EditorPlace({ params, client }: PlaceProps<typeof views, "main">
                   },
                 })}
               />
-            ) : (
-              <ListState tone={versions.doc.kind === "gone" ? "danger" : "loading"}>
-                {versions.doc.kind === "gone"
-                  ? "That Version isn't kept any more."
-                  : versionDoc
-                    ? "This Version has no screens."
-                    : "Opening…"}
-              </ListState>
-            )
-          ) : showingComponents && doc && benchId ? (
-            <ComponentWorkbench
-              doc={doc}
-              componentId={benchId}
-              {...(selectedComponent?.variant !== undefined && {
-                initialVariant: selectedComponent.variant,
-              })}
-              assetUrl={assetUrl}
-              selectedLayer={selectedComponent?.layer}
-              onSelectLayer={selectLayer}
-              onBack={backToGallery}
-              onModeChange={setWorkbenchMode}
-              onVariantChange={setWorkbenchVariant}
-            />
-          ) : showingComponents && doc ? (
-            <ComponentsSheet
-              doc={doc}
-              files={files}
-              assetUrl={assetUrl}
-              selectedComponent={selectedComponent?.id}
-              busyUpdateKit={busyUpdateKit}
-              busyDetachId={busyDetachId}
-              locked={lockedReason}
-              viewState={
-                sheetViewRef.current.fileId === fileId ? sheetViewRef.current.state : undefined
-              }
-              onViewStateChange={(next) => {
-                sheetViewRef.current = { fileId, state: next };
-              }}
-              onSelectComponent={(id) => setSelectedComponent(id ? { id } : undefined)}
-              onOpenWorkbench={openWorkbench}
-              onCreateComponent={createComponent}
-              onLinkLibrary={() => setLinkingLibrary(true)}
-              onReviewUpdate={(kit) => void reviewLibraryUpdate(kit)}
-              onUnlinkLibrary={(kit, keep) => void unlinkLibrary(kit, keep)}
-              onOpenLibrary={openLibraryFile}
-              onDetachComponent={(id) => void detachComponent(id)}
-              onApply={apply}
-            />
-          ) : !doc || !page ? (
-            <ListState
-              tone={
-                (fileId && design.open === undefined) ||
-                (!fileId && ownEntry?.read.state === "reading")
-                  ? "loading"
-                  : undefined
-              }
-            >
-              {fileId && design.open === null
-                ? "That file isn't here any more. Pick another, or add one with +."
-                : (fileId && design.open === undefined) ||
-                    (!fileId && ownEntry?.read.state === "reading")
-                  ? "Opening…"
-                  : "Pick a file, or add one with +."}
-            </ListState>
-          ) : (
-            <Board
-              key={computerOn ? `${computerOn}:now` : "now"}
-              ref={board}
-              paused={Boolean(playing)}
-              doc={doc}
-              page={page}
-              mode={mode}
-              assetUrl={assetUrl}
-              screen={screenId}
-              selected={layers}
-              states={states}
-              onScreen={(id) => {
-                setEditing(undefined);
-                setScreenId(id);
-                setLayers(new Set());
-              }}
-              onLayer={(id, layer, extend) => {
-                const same = id === screenId && editingWidth === undefined;
-                setEditing(undefined);
-                setScreenId(id);
-                setLayers((current) =>
-                  extend && same ? toggle(current, layer) : new Set([layer]),
-                );
-              }}
-              editingWidth={editingWidth}
-              onPickAt={(id, layer, extend, width) => {
-                const same = id === screenId && editingWidth === width;
-                setEditing({ screen: id, width });
-                setScreenId(id);
-                setLayers((current) =>
-                  !layer ? new Set() : extend && same ? toggle(current, layer) : new Set([layer]),
-                );
-              }}
-              onMove={(id, x, y) => apply([{ op: "screen", id, x, y }], "Move screen")}
-              onApply={apply}
-              onNote={acts.say}
-              pins={comments.pins}
-              inspect={inspecting}
-              commenting={comments.on}
-              {...(compact && {
-                single: {
-                  onSwipe: (by: -1 | 1) => {
-                    const to = by === 1 ? next : previous;
-                    if (to) pickScreen(to);
+            )}
+            {comments.composer}
+            {inHand && <ActNote note={acts.note} />}
+            {inHand && !playing && !(showingComponents && !benchId) && (
+              <PhoneActs
+                tryIt={tryIt}
+                waiting={Boolean(proposal)}
+                still={!doc || onVersion || showingComponents || reviewingDeck || reviewingUpdate}
+                commenting={comments.on}
+                covered={endShown}
+                onComment={toggleComments}
+                undo={design.canUndo && !onVersion ? undoIt : undefined}
+                more={
+                  !summary || reviewingDeck
+                    ? []
+                    : [
+                        ...(aloneIn ? screenGroups(aloneIn).slice(0, 1) : []),
+                        modes.length > 1
+                          ? modes.map((value) => ({
+                              kind: "choice" as const,
+                              label: modeLabel(value),
+                              checked: value === mode,
+                              onSelect: () => setMode(value),
+                            }))
+                          : [],
+                        [
+                          ...(design.canRedo && !onVersion
+                            ? [{ label: "Redo", icon: "redo" as const, onSelect: redo }]
+                            : []),
+                          {
+                            label: "Design",
+                            icon: "sliders" as const,
+                            onSelect: () => {
+                              setScreenId(undefined);
+                              setLayers(new Set());
+                              showDesign();
+                            },
+                          },
+                          ...(showingComponents
+                            ? []
+                            : [
+                                {
+                                  label: "Components",
+                                  icon: "squareMenu" as const,
+                                  onSelect: showComponents,
+                                },
+                              ]),
+                        ],
+                        ...fileGroups(summary, true, (act) => fileAct.current?.(act)),
+                      ]
+                }
+              />
+            )}
+            {!inHand && (
+              <EditorDocks
+                compact={compact}
+                finger={finger}
+                sheet={sheet}
+                hasDoc={Boolean(doc)}
+                comparing={reviewingDeck || reviewingUpdate || showingComponents}
+                playing={Boolean(playing)}
+                onVersion={onVersion}
+                narrow={stageWidth < NARROW_STAGE}
+                modes={modes}
+                mode={mode}
+                onMode={setMode}
+                canInsert={Boolean(page?.screens.length)}
+                onAddScreen={() => addScreen()}
+                onInsert={(kind) => hand.insert(kind)}
+                commenting={comments.on}
+                hasOpenNotes={comments.hasOpen}
+                openNotesCount={comments.openCount}
+                onShowNotes={comments.showList}
+                onComment={toggleComments}
+                inspecting={inspecting}
+                onInspect={toggleInspect}
+                onZoom={(factor) => board.current?.zoomBy(factor)}
+                onFit={() => board.current?.fit()}
+                tryIt={tryIt}
+                backToBoard={backToBoard}
+                onPrevious={previous && (() => pickScreen(previous))}
+                onNext={next && (() => pickScreen(next))}
+              />
+            )}
+            {playing && doc && (
+              <Player
+                key={`${computerOn ?? ""}:${fileId ?? ""}`}
+                file={doc}
+                at={playing.at}
+                mode={mode}
+                assetUrl={assetUrl}
+                variant="window"
+                onStop={() => setPlaying(undefined)}
+                comment={{
+                  notes: comments.api.notes,
+                  onPin: async (note) => {
+                    const done = await comments.api.pin({
+                      ...note,
+                      version: design.rev,
+                      from: "play",
+                    });
+                    return "problem" in done ? done.problem : undefined;
                   },
-                },
-              })}
+                }}
+                onEdit={apply}
+              />
+            )}
+            {!inHand && (
+              <EditorLead
+                note={acts.note}
+                compact={compact}
+                hasDoc={Boolean(doc)}
+                playing={Boolean(playing)}
+                onVersion={onVersion}
+                backFirst={BACK_FIRST}
+                tryIt={tryIt}
+                stopIt={stopIt}
+                backToBoard={backToBoard}
+                undoIt={undoIt}
+                canRedo={design.canRedo}
+                onRedo={redo}
+                onShowDesign={showDesign}
+                inspecting={inspecting}
+                onToggleInspect={toggleInspect}
+                onFind={() => setFinding(true)}
+                modes={modes}
+                mode={mode}
+                onMode={setMode}
+              />
+            )}
+            {finding && doc && !playing && !onVersion && !showingComponents && (
+              <FindBar doc={doc} onGo={goToUse} onApply={apply} onClose={() => setFinding(false)} />
+            )}
+            {linkingLibrary && fileId && doc && !ownAway && !onVersion && (
+              <LinkLibraryDialog
+                fileId={fileId}
+                rev={design.rev}
+                doc={doc}
+                files={files}
+                saved={design.save.kind === "saved"}
+                onCancel={() => setLinkingLibrary(false)}
+                onLinked={(title, kit, version) => {
+                  setLinkingLibrary(false);
+                  acts.say(`Linked ${title} (v${version}) as ${kit}`);
+                }}
+              />
+            )}
+            <EditorNotice
+              save={design.save}
+              notice={notice}
+              onResolve={design.resolve}
+              onReload={design.reload}
+              onDismiss={() => setNotice(undefined)}
             />
-          )}
-          <EditorDocks
-            compact={compact}
-            finger={finger}
-            sheet={sheet}
-            hasDoc={Boolean(doc)}
-            comparing={reviewingDeck || reviewingUpdate || showingComponents}
-            playing={Boolean(playing)}
-            onVersion={onVersion}
-            narrow={stageWidth < NARROW_STAGE}
-            modes={modes}
-            mode={mode}
-            onMode={setMode}
-            canInsert={Boolean(page?.screens.length)}
-            onAddScreen={() => addScreen()}
-            onInsert={(kind) => hand.insert(kind)}
-            commenting={comments.on}
-            hasOpenNotes={comments.hasOpen}
-            openNotesCount={comments.openCount}
-            onShowNotes={comments.showList}
-            onComment={toggleComments}
-            inspecting={inspecting}
-            onInspect={toggleInspect}
-            onZoom={(factor) => board.current?.zoomBy(factor)}
-            onFit={() => board.current?.fit()}
-            tryIt={tryIt}
-            backToBoard={backToBoard}
-            onPrevious={previous && (() => pickScreen(previous))}
-            onNext={next && (() => pickScreen(next))}
-          />
-          {playing && doc && (
-            <Player
-              key={`${computerOn ?? ""}:${fileId ?? ""}`}
-              file={doc}
-              at={playing.at}
-              mode={mode}
-              assetUrl={assetUrl}
-              variant="window"
-              onStop={() => setPlaying(undefined)}
-              comment={{
-                notes: comments.api.notes,
-                onPin: async (note) => {
-                  const done = await comments.api.pin({
-                    ...note,
-                    version: design.rev,
-                    from: "play",
-                  });
-                  return "problem" in done ? done.problem : undefined;
-                },
-              }}
-              onEdit={apply}
-            />
-          )}
-          <EditorLead
-            note={acts.note}
-            compact={compact}
-            hasDoc={Boolean(doc)}
-            playing={Boolean(playing)}
-            onVersion={onVersion}
-            backFirst={BACK_FIRST}
-            tryIt={tryIt}
-            stopIt={stopIt}
-            backToBoard={backToBoard}
-            undoIt={undoIt}
-            canRedo={design.canRedo}
-            onRedo={redo}
-            onShowDesign={() => {
-              if (comments.on) comments.toggle();
-              closeVersions();
-              if (showingComponents) setGalleryPanel(true);
-              askDesign();
-            }}
-            inspecting={inspecting}
-            onToggleInspect={toggleInspect}
-            onFind={() => setFinding(true)}
-            modes={modes}
-            mode={mode}
-            onMode={setMode}
-          />
-          {finding && doc && !playing && !onVersion && !showingComponents && (
-            <FindBar doc={doc} onGo={goToUse} onApply={apply} onClose={() => setFinding(false)} />
-          )}
-          {linkingLibrary && fileId && doc && !ownAway && !onVersion && (
-            <LinkLibraryDialog
-              fileId={fileId}
-              rev={design.rev}
-              doc={doc}
-              files={files}
-              saved={design.save.kind === "saved"}
-              onCancel={() => setLinkingLibrary(false)}
-              onLinked={(title, kit, version) => {
-                setLinkingLibrary(false);
-                acts.say(`Linked ${title} (v${version}) as ${kit}`);
-              }}
-            />
-          )}
-          <EditorNotice
-            save={design.save}
-            notice={notice}
-            onResolve={design.resolve}
-            onReload={design.reload}
-            onDismiss={() => setNotice(undefined)}
-          />
-        </div>
+          </div>
+        </FullStage>
       </SidebarLayout>
     </div>
   );

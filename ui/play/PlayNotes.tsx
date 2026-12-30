@@ -6,6 +6,7 @@ import { type Note, notesAt } from "../../src/model/comments.js";
 import type { PlayState } from "../../src/model/play.js";
 import type { Screen } from "../../src/model/types.js";
 import { Composer } from "../editor/comments/Composer.js";
+import { NoteSheet } from "../editor/comments/NoteSheet.js";
 import { type Draft, PinLayer } from "../editor/comments/PinLayer.js";
 import { draftWords } from "../editor/comments/useBoardComments.js";
 import { Glyph } from "../editor/glyph.js";
@@ -40,7 +41,12 @@ type Shown = {
   readonly height: number | undefined;
 };
 
-export function usePlayNotes(comment: PlayComment | undefined, shown: Shown | undefined) {
+/** `sheet`: the words are asked in a sheet over the design, which fills the phone. */
+export function usePlayNotes(
+  comment: PlayComment | undefined,
+  shown: Shown | undefined,
+  sheet = false,
+) {
   const [on, setOn] = useState(Boolean(comment?.startOn));
   const [draft, setDraft] = useState<Draft>();
   const finger = useFinger();
@@ -48,7 +54,11 @@ export function usePlayNotes(comment: PlayComment | undefined, shown: Shown | un
   // A new step drops a note not yet written: it pointed at the last one.
   useEffect(() => setDraft(undefined), [stepKey]);
 
-  if (!comment || !shown) return { on: false, button: null, overlay: null, composer: null };
+  const toggle = () => {
+    setOn((now) => !now);
+    setDraft(undefined);
+  };
+  if (!comment || !shown) return { on: false, toggle, button: null, overlay: null, composer: null };
   const { state, screen } = shown;
 
   const button = (
@@ -59,10 +69,7 @@ export function usePlayNotes(comment: PlayComment | undefined, shown: Shown | un
         aria-pressed={on}
         active={on}
         className="screens-player-comment"
-        onClick={() => {
-          setOn((now) => !now);
-          setDraft(undefined);
-        }}
+        onClick={toggle}
       />
     </Tooltip>
   );
@@ -80,7 +87,25 @@ export function usePlayNotes(comment: PlayComment | undefined, shown: Shown | un
   ) : null;
 
   const where = draft ? draftWords(undefined, { screen: screen.id, draft }, shown.title) : "";
-  const composer = draft ? (
+  const pin = async (words: string) => {
+    if (!draft) return undefined;
+    const failed = await comment.onPin({
+      words,
+      screen: screen.id,
+      ...(state.step.state && { state: state.step.state }),
+      mode: shown.mode,
+      ...(shown.width && shown.width !== screen.w && { width: shown.width }),
+      step: [...state.history, state.step],
+      ...(draft.layer && { layer: draft.layer }),
+      box: draft.box,
+    });
+    if (!failed) setDraft(undefined);
+    return failed;
+  };
+  const drop = () => setDraft(undefined);
+  const composer = sheet ? (
+    draft && <NoteSheet where={where} onSend={pin} onCancel={drop} />
+  ) : draft ? (
     <section className="screens-player-note" aria-label="New note">
       <p className="screens-comments-draft-where">
         {where} · step {state.history.length + 1}
@@ -91,21 +116,8 @@ export function usePlayNotes(comment: PlayComment | undefined, shown: Shown | un
         placeholder="Add a note"
         send="Pin note"
         autoFocus
-        onCancel={() => setDraft(undefined)}
-        onSend={async (words) => {
-          const failed = await comment.onPin({
-            words,
-            screen: screen.id,
-            ...(state.step.state && { state: state.step.state }),
-            mode: shown.mode,
-            ...(shown.width && shown.width !== screen.w && { width: shown.width }),
-            step: [...state.history, state.step],
-            ...(draft.layer && { layer: draft.layer }),
-            box: draft.box,
-          });
-          if (!failed) setDraft(undefined);
-          return failed;
-        }}
+        onCancel={drop}
+        onSend={pin}
       />
     </section>
   ) : on ? (
@@ -114,5 +126,5 @@ export function usePlayNotes(comment: PlayComment | undefined, shown: Shown | un
     </p>
   ) : null;
 
-  return { on, button, overlay, composer };
+  return { on, toggle, button, overlay, composer };
 }

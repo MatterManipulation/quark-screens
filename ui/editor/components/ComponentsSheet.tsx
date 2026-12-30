@@ -2,7 +2,17 @@
 // specimen gallery, linked library section headers, Motions plates, and compact Marks & Fonts.
 import "./components-sheet.css";
 import { useMatterVariables } from "@matter/sdk/window";
-import { ActionMenu, Button, type MenuGroups, Tooltip, useActionMenu } from "@matter/ui";
+import {
+  ActionMenu,
+  Button,
+  type MenuGroups,
+  SearchField,
+  Tooltip,
+  useActionMenu,
+  useInHand,
+  WindowActions,
+  WindowDock,
+} from "@matter/ui";
 import {
   type UIEvent,
   useCallback,
@@ -234,6 +244,7 @@ export function ComponentsSheet({
   const bodyRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const librariesMenu = useActionMenu();
+  const inHand = useInHand();
 
   const appearance: "light" | "dark" = appearanceOverride ?? defaultAppearance;
 
@@ -443,7 +454,46 @@ export function ComponentsSheet({
       aria-label="Components"
       data-appearance={appearance}
       data-backdrop={backdrop}
+      data-hand={inHand || undefined}
     >
+      {inHand && (
+        <>
+          <WindowActions
+            more={[
+              [
+                {
+                  label: appearance === "dark" ? "Show in light" : "Show in dark",
+                  onSelect: toggleAppearance,
+                },
+                {
+                  label: backdrop === "glass" ? "Show on the window" : "Show over glass",
+                  onSelect: () => setBackdrop((prev) => (prev === "glass" ? "window" : "glass")),
+                },
+              ],
+              ...librariesMenuGroups,
+            ]}
+          />
+          <WindowDock
+            label="Components"
+            {...(onCreateComponent && {
+              lead: {
+                label: "New component",
+                icon: "add" as const,
+                disabled: locked,
+                onSelect: onCreateComponent,
+              },
+            })}
+          >
+            <SearchField
+              label="Search components"
+              placeholder="Search"
+              variant="quiet"
+              value={query}
+              onValue={setQuery}
+            />
+          </WindowDock>
+        </>
+      )}
       <header className="screens-sheet-head">
         <div className="screens-sheet-tabs" role={sectionTabs.length ? "tablist" : undefined}>
           {sectionTabs.map((tab) => (
@@ -460,119 +510,121 @@ export function ComponentsSheet({
           ))}
         </div>
 
-        <div className="screens-sheet-controls">
-          {searchExpanded ? (
-            <div className="screens-sheet-search-box" data-expanded="">
-              <Glyph name="search" size={13} className="screens-sheet-search-icon" />
-              <input
-                ref={searchInputRef}
-                type="search"
-                className="screens-sheet-search-input"
-                aria-label="Search components"
-                placeholder="Search…"
-                value={query}
-                onChange={(event) => setQuery(event.currentTarget.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Escape") {
-                    event.preventDefault();
-                    if (query) setQuery("");
-                    setSearchOpen(false);
-                    event.currentTarget.blur();
-                  }
-                }}
-                onBlur={() => {
-                  if (!query.trim() && !wideStage) setSearchOpen(false);
-                }}
-              />
-              {query && (
+        {!inHand && (
+          <div className="screens-sheet-controls">
+            {searchExpanded ? (
+              <div className="screens-sheet-search-box" data-expanded="">
+                <Glyph name="search" size={13} className="screens-sheet-search-icon" />
+                <input
+                  ref={searchInputRef}
+                  type="search"
+                  className="screens-sheet-search-input"
+                  aria-label="Search components"
+                  placeholder="Search…"
+                  value={query}
+                  onChange={(event) => setQuery(event.currentTarget.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Escape") {
+                      event.preventDefault();
+                      if (query) setQuery("");
+                      setSearchOpen(false);
+                      event.currentTarget.blur();
+                    }
+                  }}
+                  onBlur={() => {
+                    if (!query.trim() && !wideStage) setSearchOpen(false);
+                  }}
+                />
+                {query && (
+                  <button
+                    type="button"
+                    className="screens-sheet-search-clear"
+                    aria-label="Clear search"
+                    onClick={() => {
+                      setQuery("");
+                      searchInputRef.current?.focus();
+                    }}
+                  >
+                    <Glyph name="x" size={11} />
+                  </button>
+                )}
+              </div>
+            ) : (
+              <Tooltip label="Search (/)">
                 <button
                   type="button"
-                  className="screens-sheet-search-clear"
-                  aria-label="Clear search"
+                  className="screens-sheet-icon-btn"
+                  aria-label="Search library"
                   onClick={() => {
-                    setQuery("");
-                    searchInputRef.current?.focus();
+                    setSearchOpen(true);
+                    requestAnimationFrame(() => searchInputRef.current?.focus());
                   }}
                 >
-                  <Glyph name="x" size={11} />
+                  <Glyph name="search" size={14} />
                 </button>
-              )}
+              </Tooltip>
+            )}
+
+            <Tooltip label={appearance === "dark" ? "Switch to light (D)" : "Switch to dark (D)"}>
+              <button
+                type="button"
+                className="screens-sheet-icon-btn"
+                aria-label={
+                  appearance === "dark" ? "Switch to light appearance" : "Switch to dark appearance"
+                }
+                aria-pressed={appearance === "dark"}
+                data-appearance-toggle={appearance}
+                onClick={toggleAppearance}
+              >
+                <Glyph name={appearance === "dark" ? "moon" : "sun"} size={14} />
+              </button>
+            </Tooltip>
+
+            <Tooltip label={backdrop === "glass" ? "Solid window surface" : "Preview over glass"}>
+              <button
+                type="button"
+                className="screens-sheet-toggle-btn"
+                aria-pressed={backdrop === "glass"}
+                data-backdrop-toggle=""
+                onClick={() => setBackdrop((prev) => (prev === "glass" ? "window" : "glass"))}
+              >
+                <Glyph name="layers-2" size={13} />
+                <span>Glass</span>
+              </button>
+            </Tooltip>
+
+            <div className="screens-sheet-lib-menu-wrap">
+              <Tooltip label={anyLibraryUpdate ? "Libraries · update available" : "Libraries"}>
+                <button
+                  type="button"
+                  className="screens-sheet-icon-btn"
+                  aria-label="Libraries"
+                  data-has-update={anyLibraryUpdate || undefined}
+                  {...librariesMenu.button}
+                >
+                  <Glyph name="ellipsis" size={14} />
+                  {anyLibraryUpdate && (
+                    <span className="screens-sheet-update-dot" aria-hidden="true" />
+                  )}
+                </button>
+              </Tooltip>
+              <ActionMenu menu={librariesMenu} label="Libraries" groups={librariesMenuGroups} />
             </div>
-          ) : (
-            <Tooltip label="Search (/)">
-              <button
-                type="button"
-                className="screens-sheet-icon-btn"
-                aria-label="Search library"
-                onClick={() => {
-                  setSearchOpen(true);
-                  requestAnimationFrame(() => searchInputRef.current?.focus());
-                }}
+
+            {onCreateComponent && (
+              <Button
+                size="xs"
+                variant="primary"
+                icon={<Glyph name="plus" size={12} />}
+                disabled={Boolean(locked)}
+                title={locked ?? "New component"}
+                onClick={onCreateComponent}
               >
-                <Glyph name="search" size={14} />
-              </button>
-            </Tooltip>
-          )}
-
-          <Tooltip label={appearance === "dark" ? "Switch to light (D)" : "Switch to dark (D)"}>
-            <button
-              type="button"
-              className="screens-sheet-icon-btn"
-              aria-label={
-                appearance === "dark" ? "Switch to light appearance" : "Switch to dark appearance"
-              }
-              aria-pressed={appearance === "dark"}
-              data-appearance-toggle={appearance}
-              onClick={toggleAppearance}
-            >
-              <Glyph name={appearance === "dark" ? "moon" : "sun"} size={14} />
-            </button>
-          </Tooltip>
-
-          <Tooltip label={backdrop === "glass" ? "Solid window surface" : "Preview over glass"}>
-            <button
-              type="button"
-              className="screens-sheet-toggle-btn"
-              aria-pressed={backdrop === "glass"}
-              data-backdrop-toggle=""
-              onClick={() => setBackdrop((prev) => (prev === "glass" ? "window" : "glass"))}
-            >
-              <Glyph name="layers-2" size={13} />
-              <span>Glass</span>
-            </button>
-          </Tooltip>
-
-          <div className="screens-sheet-lib-menu-wrap">
-            <Tooltip label={anyLibraryUpdate ? "Libraries · update available" : "Libraries"}>
-              <button
-                type="button"
-                className="screens-sheet-icon-btn"
-                aria-label="Libraries"
-                data-has-update={anyLibraryUpdate || undefined}
-                {...librariesMenu.button}
-              >
-                <Glyph name="ellipsis" size={14} />
-                {anyLibraryUpdate && (
-                  <span className="screens-sheet-update-dot" aria-hidden="true" />
-                )}
-              </button>
-            </Tooltip>
-            <ActionMenu menu={librariesMenu} label="Libraries" groups={librariesMenuGroups} />
+                New
+              </Button>
+            )}
           </div>
-
-          {onCreateComponent && (
-            <Button
-              size="xs"
-              variant="primary"
-              icon={<Glyph name="plus" size={12} />}
-              disabled={Boolean(locked)}
-              title={locked ?? "New component"}
-              onClick={onCreateComponent}
-            >
-              New
-            </Button>
-          )}
-        </div>
+        )}
       </header>
 
       <div className="screens-sheet-body" ref={bodyRef} onScroll={onBodyScroll}>

@@ -1,10 +1,10 @@
 // The Comments panel: the note being written, then open or resolved notes, each with its
 // crop, words, who and when, and its replies.
-import { Button, Icon, ListState, ProblemNotice, Segmented, Tooltip } from "@matter/ui";
+import { Button, Icon, ListState, ProblemNotice, Segmented, Tooltip, useInHand } from "@matter/ui";
 import { useEffect, useRef, useState } from "react";
 import { type Filter, filtered, type Note } from "../../../src/model/comments.js";
 import type { DesignFile } from "../../../src/model/types.js";
-import { putAway } from "../put-away.js";
+import { usePutAway } from "../put-away.js";
 import { Composer } from "./Composer.js";
 import { NoteCard } from "./NoteCard.js";
 import type { Draft } from "./PinLayer.js";
@@ -35,6 +35,8 @@ export function CommentsPanel(props: Props) {
   const shown = filtered(api.notes, filter);
   const list = useRef<HTMLDivElement>(null);
   const root = useRef<HTMLDivElement>(null);
+  const putAway = usePutAway();
+  const inHand = useInHand();
 
   // A note opened from its pin shows in its list, in view; later changes to the notes
   // (a crop arriving, a reply) leave the person's filter alone.
@@ -63,7 +65,7 @@ export function CommentsPanel(props: Props) {
           ]}
           onChange={(value) => setFilter(value === "resolved" ? "resolved" : "open")}
         />
-        {props.sheet && (
+        {props.sheet && !inHand && (
           <Tooltip label="Close">
             <Button
               variant="ghost"
@@ -93,7 +95,9 @@ export function CommentsPanel(props: Props) {
         {!api.loaded ? (
           <ListState tone="loading">Opening notes…</ListState>
         ) : shown.length === 0 ? (
-          <ListState>{filter === "open" ? empty : "Nothing resolved yet."}</ListState>
+          <ListState className="screens-empty">
+            {filter === "open" ? empty : "Nothing resolved yet."}
+          </ListState>
         ) : (
           shown.map((note) => (
             <NoteCard
@@ -102,7 +106,13 @@ export function CommentsPanel(props: Props) {
               doc={doc}
               active={note.n === active}
               cropUrl={cropUrl}
-              onGo={onGo && (() => onGo(note))}
+              onGo={
+                onGo &&
+                (() => {
+                  onGo(note);
+                  if (inHand) putAway(root.current);
+                })
+              }
               onReply={(words) => api.reply(note.n, words)}
               onResolve={(resolved) => api.resolve(note.n, resolved)}
               onRemove={props.canRemove?.(note) ? () => api.remove(note.n) : undefined}

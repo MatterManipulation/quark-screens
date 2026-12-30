@@ -1,7 +1,7 @@
 // The Done card after every answered card is applied in one act.
 // Shows what was decided, any comments left, Undo (while at the revision Keep made),
 // and — if telling the agent failed — why plus the feedback to copy (Decisions 7 and 8).
-import { Button, CopyButton, Icon, ProblemNotice, Tooltip } from "@matter/ui";
+import { Button, CopyButton, Icon, ProblemNotice, Tooltip, WindowDock } from "@matter/ui";
 import { Glyph } from "../editor/glyph.js";
 import type { DeckPlace } from "./DeckStage.js";
 import {
@@ -25,6 +25,8 @@ type Props = {
   readonly onReviewRemaining?: () => void;
   readonly onOpen?: () => void;
   readonly onClose?: () => void;
+  /** The deck is a page in the hand: Done is in Matter's bar. */
+  readonly paged?: boolean;
 };
 
 export function DeckDoneView({
@@ -39,17 +41,19 @@ export function DeckDoneView({
   onReviewRemaining,
   onOpen,
   onClose,
+  paged = false,
 }: Props) {
   const counts = doneSummary(done);
   const titleById = new Map(done.cards.map((card) => [card.id, card.title]));
   const footerCopy = doneFooterCopy(done);
-  const showHead = !framed || place === "window";
+  const showHead = !paged && (!framed || place === "window");
   const feedbackText = done.told === "failed" ? copyableFeedback(done) : undefined;
 
   return (
     <section
       className="screens-deck screens-deck-done"
       data-place={place}
+      data-paged={paged ? "" : undefined}
       aria-label="Review complete"
       aria-live="polite"
     >
@@ -146,7 +150,10 @@ export function DeckDoneView({
               Undo
             </Button>
           )}
-          {place === "window" && onClose && (
+          {paged && onClose && (
+            <WindowDock label="Review complete" lead={{ label: "Done", onSelect: onClose }} />
+          )}
+          {!paged && place === "window" && onClose && (
             <Button size="sm" variant="primary" onClick={onClose}>
               Done
             </Button>

@@ -6,11 +6,15 @@ import { useCall, useMatterVariables } from "@matter/sdk/window";
 import {
   Button,
   Icon,
+  type MenuGroups,
   ProblemNotice,
   Tooltip,
   useAsking,
+  useEscapeToClose,
   useFinger,
+  useInHand,
   useWindowKeys,
+  WindowActions,
 } from "@matter/ui";
 import {
   useCallback,
@@ -35,6 +39,7 @@ import { Glyph } from "../editor/glyph.js";
 import type { AssetUrlOf } from "../editor/keep/SideView.js";
 import { parseDoc } from "../editor/useDesign.js";
 import { canUndoKeep, modeFor, nameList } from "../held/choices.js";
+import { PhoneCard } from "../phone/PhoneCard.js";
 import { DeckControls, type DeckControlsHandle } from "./DeckControls.js";
 import { DeckDoneView } from "./DeckDone.js";
 import { type DeckPlace, DeckStage } from "./DeckStage.js";
@@ -76,6 +81,8 @@ type Props = {
   readonly onClose?: () => void;
   /** Keeps the deck mounted while submitting or showing Done after the proposal leaves `open`. */
   readonly onHoldChange?: (holding: boolean) => void;
+  /** What else can be done with the whole change, for the page's "…" in the hand. */
+  readonly more?: MenuGroups;
 };
 
 type AnswerSeen = {
@@ -171,6 +178,7 @@ export function Deck({
   onExpand,
   onClose,
   onHoldChange,
+  more,
 }: Props) {
   const scheme = useMatterVariables()["color-scheme"];
   const answerCall = useCall(Library.answer);
@@ -186,6 +194,8 @@ export function Deck({
   const [deckEl, setDeckEl] = useState<HTMLElement | null>(null);
   const [showDetails, setShowDetails] = useState(false);
   const wide = useWideDeck(deckEl, place);
+  // A page of its own in the hand: its answers in Matter's bar, Back the way out.
+  const paged = useInHand() && place === "window";
 
   const controlsRef = useRef<DeckControlsHandle>(null);
   // Apply `initialCard` only on first open or when the person explicitly navigates to a new one.
@@ -433,11 +443,17 @@ export function Deck({
     onHoldChange?.(false);
   }, [onHoldChange]);
 
+  useEscapeToClose(
+    () =>
+      activeDone ? handleCloseDone() : ask.kind === "clashes" ? setAsk(IDLE_ASK) : onClose?.(),
+    paged && !answerCall.busy,
+  );
+
   // Keyboard shortcuts: Left / Up / Right answer and Space switches Before/After
   // while focus is not in a field (Decision 5). Outside Screens' window, act only
   // in the deck that holds focus so sibling chat cards never steal keys.
   useWindowKeys((event) => {
-    if (event.key === "Escape" && place === "window" && !answerCall.busy) {
+    if (event.key === "Escape" && place === "window" && !paged && !answerCall.busy) {
       event.preventDefault();
       if (activeDone) handleCloseDone();
       else if (ask.kind === "clashes") setAsk(IDLE_ASK);
@@ -496,6 +512,7 @@ export function Deck({
         onReviewRemaining={hasRemaining ? handleReviewRemaining : undefined}
         onOpen={onOpen}
         onClose={place === "window" ? handleCloseDone : undefined}
+        paged={paged}
       />
     );
   }
@@ -546,7 +563,7 @@ export function Deck({
           }
         />
       </Tooltip>
-      {place === "window" && onClose ? (
+      {paged ? null : place === "window" && onClose ? (
         <Tooltip label="Close review">
           <Button
             size="xs"
@@ -591,9 +608,11 @@ export function Deck({
       data-place={place}
       data-framed={framed ? "" : undefined}
       data-wide={wide ? "" : undefined}
+      data-paged={paged ? "" : undefined}
       tabIndex={place !== "window" ? -1 : undefined}
       aria-label="Review waiting change"
     >
+      {paged && <WindowActions {...(more && { more })} />}
       <div className="screens-deck-story" aria-hidden="true">
         {cards.map((item, i) => {
           const segState =
@@ -641,7 +660,12 @@ export function Deck({
         </>
       ) : (
         <>
-          {framedCard ? (
+          {paged ? (
+            <>
+              {cards.length > 1 && <div className="screens-deck-head">{nav}</div>}
+              <h2 className="screens-deck-title">{card.title}</h2>
+            </>
+          ) : framedCard ? (
             <div className="screens-deck-title-row">
               <h2 className="screens-deck-title">{card.title}</h2>
               {nav}
@@ -671,20 +695,32 @@ export function Deck({
         </>
       )}
 
-      <DeckStage
-        card={card}
-        current={beforeDoc}
-        proposed={proposedDoc}
-        beforeAssetUrl={beforeAssetUrl}
-        afterAssetUrl={afterAssetUrl}
-        assetUrlOf={assetUrlOf}
-        side={currentSide}
-        onSide={setSide}
-        mode={cardMode}
-        place={place}
-        onExpand={place === "preview" ? onExpand : undefined}
-        optionParts={optionParts}
-      />
+      {paged && card.kind === "screen" ? (
+        <PhoneCard
+          key={card.id}
+          card={card}
+          doc={currentSide === "before" ? beforeDoc : proposedDoc}
+          assetUrl={currentSide === "before" ? beforeAssetUrl : afterAssetUrl}
+          side={currentSide}
+          onSide={setSide}
+          mode={cardMode}
+        />
+      ) : (
+        <DeckStage
+          card={card}
+          current={beforeDoc}
+          proposed={proposedDoc}
+          beforeAssetUrl={beforeAssetUrl}
+          afterAssetUrl={afterAssetUrl}
+          assetUrlOf={assetUrlOf}
+          side={currentSide}
+          onSide={setSide}
+          mode={cardMode}
+          place={place}
+          onExpand={place === "preview" ? onExpand : undefined}
+          optionParts={optionParts}
+        />
+      )}
 
       {ask.kind === "clashes" ? (
         <section className="screens-deck-clash" aria-label="Keep over your changes">
@@ -719,6 +755,7 @@ export function Deck({
           savedWords={savedAnswer?.words}
           currentVerdict={savedAnswer?.verdict}
           wide={wide}
+          paged={paged}
           busy={answerCall.busy}
           onDraft={saveDraft}
           onAnswer={handleAnswer}

@@ -1,9 +1,9 @@
 // Versions beside the work: every saved Version of the open file, newest first, in the end
 // panel (a sheet on a phone). Picking one shows it on the board, read only; the bar over the
 // board restores it or goes back to now. Nothing here edits a Version.
-import { Button, Icon, ListState, relativeTime, Tooltip, useNow } from "@matter/ui";
+import { Button, Icon, ListState, relativeTime, Tooltip, useInHand, useNow } from "@matter/ui";
 import { type KeyboardEvent, useEffect, useRef } from "react";
-import { putAway } from "../put-away.js";
+import { usePutAway } from "../put-away.js";
 import type { VersionRow } from "./steps.js";
 import type { VersionView } from "./useVersionView.js";
 import { versionLines, versionMeta } from "./words.js";
@@ -19,6 +19,9 @@ export function VersionsPanel({ view, sheet }: Props) {
   const root = useRef<HTMLElement>(null);
   const list = useRef<HTMLUListElement>(null);
   const now = useNow();
+  const putAway = usePutAway();
+  // In the hand the panel is a page, whose head says its name and has the way back.
+  const inHand = useInHand();
   // The arrows move the mark; the focus follows it while it is in the list.
   useEffect(() => {
     const element = list.current;
@@ -42,22 +45,24 @@ export function VersionsPanel({ view, sheet }: Props) {
   };
 
   return (
-    <section ref={root} className="screens-versions" aria-labelledby="screens-versions-title">
-      <header className="screens-versions-head">
-        <h2 id="screens-versions-title">Versions</h2>
-        <Tooltip label="Close">
-          <Button
-            variant="ghost"
-            icon={<Icon name="close" />}
-            aria-label="Close Versions"
-            onClick={() => {
-              // A sheet goes away as its own Escape takes it, so none stays open behind.
-              if (sheet) putAway(root.current);
-              view.close();
-            }}
-          />
-        </Tooltip>
-      </header>
+    <section ref={root} className="screens-versions" aria-label="Versions">
+      {!inHand && (
+        <header className="screens-versions-head">
+          <h2>Versions</h2>
+          <Tooltip label="Close">
+            <Button
+              variant="ghost"
+              icon={<Icon name="close" />}
+              aria-label="Close Versions"
+              onClick={() => {
+                // A sheet goes away as its own Escape takes it, so none stays open behind.
+                if (sheet) putAway(root.current);
+                view.close();
+              }}
+            />
+          </Tooltip>
+        </header>
+      )}
       <div className="screens-versions-list">
         {!view.list ? (
           <ListState tone="loading">Opening…</ListState>

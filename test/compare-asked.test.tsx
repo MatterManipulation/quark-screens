@@ -5,6 +5,7 @@ import { testClient, testPeers, testWindowPort } from "@matter/testing";
 import { act, Suspense, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeAll, expect, test } from "vitest";
+import { partsOf, patchOf } from "../src/model/parts.js";
 import type { DesignFile } from "../src/model/types.js";
 import { type CardWire, Library, Notes, type OpenFile } from "../src/service.js";
 import { EditorPlace } from "../ui/editor/Editor.js";
@@ -57,7 +58,7 @@ const card: CardWire = {
 type Offer = OpenFile["proposals"][number];
 const side = (name: string, cards?: readonly CardWire[]): Offer["options"][number] => ({
   name,
-  doc: JSON.stringify(design(name || "Warm")),
+  patch: patchOf(design("Now"), design(name || "Warm")),
   screens: ["home"],
   tokens: 0,
   ...(cards && { cards }),
@@ -77,7 +78,7 @@ const fileAt = (id: string, rev: number, ...proposals: Offer[]): OpenFile => ({
   id,
   title: id,
   rev,
-  doc: JSON.stringify(design("Now")),
+  doc: partsOf(design("Now")),
   touched: true,
   proposals,
 });

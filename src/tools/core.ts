@@ -20,6 +20,7 @@ import {
 } from "../service.js";
 import { type Author, openStore, type VersionMeta, type VersionRow } from "../store.js";
 import { decodeDoc, type Entry, encode, gluonId, sameAuthor, store } from "./shared.js";
+import { makeChecked } from "./trusted.js";
 
 /** What every tool shares: the store, the files and proposals held in memory, and the
  * helpers that change them. Built once as the quark starts. */
@@ -61,9 +62,10 @@ export const makeCore = Effect.gen(function* () {
   const lastAct = new Map<string, NonNullable<OpenFile["last"]>>();
   /** The last time an agent took back its waiting change, per file, for the window to say. */
   const tookBack = new Map<string, NonNullable<OpenFile["tookBack"]>>();
+  const designs = makeChecked(dataDir);
   for (const row of db.files()) {
     const text = db.doc(row.id);
-    const doc = text && decodeDoc(text);
+    const doc = text && designs.read(text);
     if (doc) {
       library.set(row.id, { row, doc });
       rememberRev(row.id, row.rev, doc);
@@ -73,12 +75,25 @@ export const makeCore = Effect.gen(function* () {
   for (const entry of library.values()) {
     const list: Proposal[] = [];
     for (const row of db.proposals(entry.row.id)) {
-      const proposal = proposalOf(row, decodeDoc);
+      const proposal = proposalOf(row, designs.read);
       if (proposal) list.push(proposal);
       else yield* Effect.logWarning(`Screens dropped an unreadable proposal on ${entry.row.id}.`);
     }
     if (list.length) proposals.set(entry.row.id, list);
   }
+  yield* Effect.addFinalizer(() =>
+    Effect.try(() => {
+      const waiting = [...proposals.values()].flat();
+      designs.close([
+        ...[...library.values()].map((entry) => entry.doc),
+        ...waiting.flatMap((item) => [item.baseDoc, ...item.options.map(({ doc }) => doc)]),
+      ]);
+    }).pipe(
+      Effect.catch(({ cause }) =>
+        Effect.logWarning(`Screens will check its designs again at its next start: ${cause}`),
+      ),
+    ),
+  );
   // The sample comes only into an empty store: files in Deleted count, so deleting every
   // file never brings it back.
   if (library.size === 0 && db.trash().length === 0) {
@@ -107,7 +122,7 @@ export const makeCore = Effect.gen(function* () {
   const trashScreens = (id: string) => {
     const known = trashCounts.get(id);
     if (known !== undefined) return known;
-    const doc = decodeDoc(db.doc(id) ?? "");
+    const doc = designs.read(db.doc(id) ?? "");
     const count = doc ? allScreens(doc).length : 0;
     trashCounts.set(id, count);
     return count;

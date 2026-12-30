@@ -42,6 +42,10 @@ export type ReadResult<T> =
   | { readonly ok: true; readonly value: T }
   | { readonly ok: false; readonly problems: readonly Problem[] };
 
+const passed = new WeakSet<DesignFile>();
+/** Whether this very object is a design `checkFile` answered. */
+export const passedCheck = (doc: DesignFile) => passed.has(doc);
+
 const fileKeys =
   "format pages tokens links start assets components motions journeys data checks brief breakpoints libraries";
 
@@ -156,7 +160,9 @@ export function checkFile(
     ...dataProblems(file),
     ...journeysProblems(file.journeys),
   ].slice(0, maxProblems);
-  return late.length ? { ok: false, problems: late } : { ok: true, value: file };
+  if (late.length) return { ok: false, problems: late };
+  passed.add(file);
+  return { ok: true, value: file };
 }
 
 function normalizeFile(file: DesignFile): DesignFile {

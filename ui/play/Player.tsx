@@ -118,7 +118,15 @@ export function Player({
   // part (a pressed layer, a way-on button) hands it to the new screen, not the page.
   const focused = useRef(false);
 
-  useEscapeToClose(() => onStop?.(), Boolean(onStop) && !journeys.naming);
+  // In the hand Back ends a recording first, and asks what to call it: it isn't lost. A journey
+  // played back it stops, as that has the screen, its steps listed again once it ends.
+  const leave = () => {
+    if (full && journeys.recording) journeys.stopRecording();
+    else if (full && journeys.replaying) journeys.playback.stop();
+    else onStop?.();
+  };
+  const listing = full && journeys.open && !journeys.recording && !journeys.replaying;
+  useEscapeToClose(leave, Boolean(onStop) && !journeys.naming);
 
   useEffect(() => {
     if (!hinting) return;
@@ -281,7 +289,8 @@ export function Player({
     state && screen ? { state, screen, title, mode: shown ?? "light", width, height } : undefined,
     full,
   );
-  useEscapeToClose(notes.toggle, full && notes.on);
+  // Begun to comment, Back leaves it whole: there is no playing before that to return to.
+  useEscapeToClose(notes.toggle, full && notes.on && !comment?.startOn);
   // In the hand its bar comes with a tap that presses nothing, and for a step no press leads on
   // from; the next step takes it away.
   const [tapped, setTapped] = useState(false);
@@ -291,7 +300,8 @@ export function Player({
     now.finished ||
     now.deadEnd ||
     (!now.pressable.size && now.prompts.length > 0 && !now.timers.length);
-  useBare(full && !tapped && !waits && !notes.on, () => onStop?.());
+  useEscapeToClose(() => journeys.setOpen(false), listing && !journeys.naming);
+  useBare(full && !tapped && !waits && !notes.on && !listing && !journeys.naming, leave);
   useEffect(() => setNoting(notes.on), [notes.on]);
 
   const ways = now && (
@@ -311,8 +321,9 @@ export function Player({
     <section
       className="screens-player"
       data-full={full || undefined}
+      data-noting={(full && notes.on) || undefined}
       data-variant={variant}
-      data-journeys={onEdit && journeys.open ? "" : undefined}
+      data-journeys={onEdit && journeys.open && !full ? "" : undefined}
       aria-label="Try it"
       onFocus={onFocus}
       onBlur={onBlur}
@@ -531,6 +542,14 @@ export function Player({
                     onSelect: () => setWidth(Number(option.value)),
                   }))
                 : [],
+              onEdit
+                ? [
+                    journeys.recording
+                      ? { label: "Stop recording", onSelect: journeys.stopRecording }
+                      : { label: "Record a journey", onSelect: journeys.record },
+                    { label: "Journeys", onSelect: () => journeys.setOpen(true) },
+                  ]
+                : [],
             ]}
           />
           {notes.on ? (
@@ -544,10 +563,10 @@ export function Player({
             <WindowDock
               label="Playing"
               lead={{
-                label: "Stop trying it",
+                label: journeys.recording ? "Stop recording" : "Stop trying it",
                 icon: "stop",
-                quiet: true,
-                onSelect: () => onStop?.(),
+                ...(!journeys.recording && { quiet: true }),
+                onSelect: leave,
               }}
             >
               <div className="screens-dock-ways">{ways}</div>
@@ -555,7 +574,7 @@ export function Player({
           )}
         </>
       )}
-      {onEdit && journeys.open && (
+      {onEdit && journeys.open && (listing || !full) && (
         <JourneyPanel
           file={file}
           replay={journeys.playback.replay}

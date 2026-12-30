@@ -1,39 +1,24 @@
-// One owner for an open review deck's state (index, answers, sides, comment drafts),
-// keyed by file, proposal and proposal revision so the chat card, side pane and window
-// share the same review. Nothing is persisted; entries clear when that revision is gone.
-// Draft changes notify only comment-control listeners so typing never re-renders art (Decision 11).
+// One owner for an open review deck's state (index, answers, sides), keyed by file, proposal
+// and proposal revision so the chat card, side pane and window share the same review. Nothing
+// is persisted; entries clear when that revision is gone. The comments being typed are apart
+// (`../drafts.ts`): they last through a proposal's revisions, and typing never re-renders art
+// (Decision 11).
 import type { CardWire } from "../../src/service.js";
+import { dropDrafts } from "../drafts.js";
 import { type DeckAction, type DeckState, deckReducer, initialDeckState } from "./state.js";
 
 type FileEntry = {
   readonly key: string;
   state: DeckState;
-  readonly drafts: Map<string, string>;
 };
 
 const EMPTY_STATE: DeckState = { key: "", index: 0, answers: {}, sideByCard: {} };
 
 const entries = new Map<string, FileEntry>();
 const listeners = new Map<string, Set<() => void>>();
-const draftListeners = new Map<string, Set<() => void>>();
 
-function notify(map: Map<string, Set<() => void>>, file: string): void {
-  const set = map.get(file);
-  if (!set) return;
-  for (const listener of set) listener();
-}
-
-function subscribe(map: Map<string, Set<() => void>>, file: string, listener: () => void) {
-  let set = map.get(file);
-  if (!set) {
-    set = new Set();
-    map.set(file, set);
-  }
-  set.add(listener);
-  return () => {
-    set.delete(listener);
-    if (set.size === 0) map.delete(file);
-  };
+function notify(file: string): void {
+  for (const listener of listeners.get(file) ?? []) listener();
 }
 
 export function deckKeyOf(file: string, proposalId: string, proposalRev: number): string {
@@ -41,12 +26,13 @@ export function deckKeyOf(file: string, proposalId: string, proposalRev: number)
 }
 
 export function subscribeDeck(file: string, listener: () => void): () => void {
-  return subscribe(listeners, file, listener);
-}
-
-/** Subscribe only to comment draft edits (used by DeckControls so typing never re-renders art). */
-export function subscribeDeckDraft(file: string, listener: () => void): () => void {
-  return subscribe(draftListeners, file, listener);
+  const set = listeners.get(file) ?? new Set();
+  listeners.set(file, set);
+  set.add(listener);
+  return () => {
+    set.delete(listener);
+    if (set.size === 0) listeners.delete(file);
+  };
 }
 
 /** Snapshot for `useSyncExternalStore`: stable reference when nothing changed. */
@@ -65,21 +51,13 @@ export function syncDeck(
   jumpCard?: string,
 ): void {
   if (!key) {
-    if (entries.delete(file)) {
-      notify(listeners, file);
-      notify(draftListeners, file);
-    }
+    clearDeck(file);
     return;
   }
   const existing = entries.get(file);
   if (!existing || existing.key !== key) {
-    entries.set(file, {
-      key,
-      state: initialDeckState(key, cards, jumpCard),
-      drafts: new Map(),
-    });
-    notify(listeners, file);
-    notify(draftListeners, file);
+    entries.set(file, { key, state: initialDeckState(key, cards, jumpCard) });
+    notify(file);
     return;
   }
   let next = deckReducer(existing.state, { type: "sync", key, cards });
@@ -91,7 +69,7 @@ export function syncDeck(
   }
   if (next !== existing.state) {
     existing.state = next;
-    notify(listeners, file);
+    notify(file);
   }
 }
 
@@ -103,48 +81,23 @@ export function dispatchDeck(
 ): DeckState {
   let entry = entries.get(file);
   if (!entry || entry.key !== key) {
-    entry = { key, state: initialDeckState(key, cards), drafts: new Map() };
+    entry = { key, state: initialDeckState(key, cards) };
     entries.set(file, entry);
   }
   const next = deckReducer(entry.state, action);
   if (next !== entry.state) {
     entry.state = next;
-    notify(listeners, file);
+    notify(file);
   }
   return entry.state;
 }
 
-/** Read a card's typed comment draft (`undefined` when untouched since load). */
-export function getDeckDraft(file: string, key: string, cardId: string): string | undefined {
-  const entry = entries.get(file);
-  return entry && entry.key === key ? entry.drafts.get(cardId) : undefined;
-}
-
-/** Save a card's typed comment draft and notify only comment-control subscribers. */
-export function setDeckDraft(
-  file: string,
-  key: string,
-  cards: readonly CardWire[],
-  cardId: string,
-  text: string,
-): void {
-  if (!key) return;
-  let entry = entries.get(file);
-  if (!entry || entry.key !== key) {
-    entry = { key, state: initialDeckState(key, cards), drafts: new Map() };
-    entries.set(file, entry);
-  }
-  if (entry.drafts.get(cardId) === text) return;
-  entry.drafts.set(cardId, text);
-  notify(draftListeners, file);
-}
-
-/** Clear a file's deck entry (optionally only if it still matches `key`). */
+/** Clear a file's deck entry: with `key`, only if it still matches; without, as its change is
+ * gone, the comments typed on it too. */
 export function clearDeck(file: string, key?: string): void {
+  if (key === undefined) dropDrafts(`card/${file}/`);
   const entry = entries.get(file);
-  if (!entry) return;
-  if (key !== undefined && entry.key !== key) return;
+  if (!entry || (key !== undefined && entry.key !== key)) return;
   entries.delete(file);
-  notify(listeners, file);
-  notify(draftListeners, file);
+  notify(file);
 }

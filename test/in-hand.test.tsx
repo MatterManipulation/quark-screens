@@ -209,13 +209,10 @@ describe("the bar", () => {
 describe("answering a card", () => {
   const controls = (answers: unknown[]) => (
     <DeckControls
-      fileId="f"
-      deckKey="k"
-      cardId="c"
+      draftKey="c"
       savedWords="Warmer green"
       paged
       busy={false}
-      onDraft={() => {}}
       onAnswer={(verdict, words) => answers.push([verdict, words])}
     />
   );
@@ -237,12 +234,9 @@ describe("answering a card", () => {
     const answers: unknown[] = [];
     await draw(
       <DeckControls
-        fileId="f2"
-        deckKey="k"
-        cardId="c"
+        draftKey="c2"
         paged
         busy={false}
-        onDraft={() => {}}
         onAnswer={(verdict) => answers.push(verdict)}
       />,
     );
@@ -281,19 +275,20 @@ test("a changed screen is one picture, and a tap on it shows its other side", as
   expect(document.body.textContent).not.toContain("New words");
 });
 
-test("a note's words are asked in a sheet that says what it is on, and Back drops it", async () => {
-  let dropped = 0;
+test("a note's words are asked in a sheet that says what it is on, and Back closes it", async () => {
+  let closed = 0;
   const frame = await draw(
     <NoteSheet
+      draft="scan"
       where="On “Scan” · Pairing"
       onSend={async () => undefined}
-      onCancel={() => dropped++}
+      onClose={() => closed++}
     />,
   );
   expect(dialog()?.textContent).toContain("On “Scan” · Pairing");
   expect(document.activeElement?.getAttribute("aria-label")).toBe("Note");
   act(() => expect(frame.back()).toBe("closed"));
-  expect(dropped).toBe(1);
+  expect(closed).toBe(1);
 });
 
 test("Try it fills the phone with its bar in Matter's: the way out there, in no bar of its own", async () => {

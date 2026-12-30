@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type Note, notesAt } from "../../../src/model/comments.js";
 import { screenById } from "../../../src/model/edit.js";
 import type { DesignFile, Screen } from "../../../src/model/types.js";
+import { noteDraft } from "../../drafts.js";
 import { CommentsPanel } from "./CommentsPanel.js";
 import { NoteSheet } from "./NoteSheet.js";
 import { type Draft, PinLayer } from "./PinLayer.js";
@@ -122,9 +123,10 @@ export function useBoardComments({ file, doc, rev, mode, cropUrl, onGo, sheet }:
     };
     const started = sessionRef.current;
     const done = await api.pin(input);
-    if (sessionRef.current !== started) return undefined;
     if ("problem" in done) return done.problem;
-    setPointed(undefined);
+    if (sessionRef.current !== started) return undefined;
+    // Another place may have been pointed at while it was on its way.
+    setPointed((now) => (now === pointed ? undefined : now));
     setActive(done.n);
     return undefined;
   };
@@ -146,6 +148,9 @@ export function useBoardComments({ file, doc, rev, mode, cropUrl, onGo, sheet }:
     />
   );
 
+  const draftKey =
+    pointed &&
+    noteDraft(api.key, { ...pointed, ...(pointed.draft.layer && { layer: pointed.draft.layer }) });
   const panel = (
     <CommentsPanel
       api={api}
@@ -153,7 +158,9 @@ export function useBoardComments({ file, doc, rev, mode, cropUrl, onGo, sheet }:
       active={active}
       cropUrl={cropUrl}
       draft={
-        pointed && !inHand ? { draft: pointed.draft, where: draftWords(doc, pointed) } : undefined
+        pointed && draftKey && !inHand
+          ? { draft: pointed.draft, key: draftKey, where: draftWords(doc, pointed) }
+          : undefined
       }
       onSend={send}
       onCancelDraft={() => setPointed(undefined)}
@@ -167,11 +174,12 @@ export function useBoardComments({ file, doc, rev, mode, cropUrl, onGo, sheet }:
     />
   );
 
-  const composer = inHand && pointed && (
+  const composer = inHand && pointed && draftKey && (
     <NoteSheet
+      draft={draftKey}
       where={draftWords(doc, pointed)}
       onSend={send}
-      onCancel={() => setPointed(undefined)}
+      onClose={() => setPointed(undefined)}
     />
   );
 

@@ -99,12 +99,7 @@ function Reviewing({ file, fileRev, rev, doc, notes, assetUrl, cropUrl }: Review
   const scheme = useMatterVariables()["color-scheme"];
   const mode = modeFor(doc.tokens.modes, scheme);
   // Going to a note plays from its step, its pins on show.
-  const [at, setAt] = useState<{
-    readonly step?: Step;
-    readonly key: number;
-    readonly n?: number;
-    readonly commenting?: boolean;
-  }>({ key: 0 });
+  const [at, setAt] = useState<PlayAt>({ key: 0 });
   const mine = useMemo(() => notes.notes.filter((note) => note.where.version <= rev), [notes, rev]);
 
   // In the hand its screens are the page, and playing fills the phone until Back.
@@ -173,30 +168,80 @@ function Reviewing({ file, fileRev, rev, doc, notes, assetUrl, cropUrl }: Review
               </>
             )}
             {(!inHand || playing) && (
-              <div className="screens-review-play">
-                <Player
-                  key={at.key}
-                  file={doc}
-                  at={at.step}
-                  mode={mode}
-                  assetUrl={assetUrl}
-                  variant="window"
-                  {...(inHand && { onStop: () => setPlaying(false) })}
-                  comment={{
-                    notes: mine,
-                    active: at.n,
-                    startOn: at.n !== undefined || at.commenting === true,
-                    onPin: async (note) => {
-                      const done = await notes.pin({ ...note, version: rev, from: "review" });
-                      return "problem" in done ? done.problem : undefined;
-                    },
-                  }}
-                />
-              </div>
+              <Playing
+                key={at.key}
+                doc={doc}
+                rev={rev}
+                at={at}
+                mode={mode}
+                assetUrl={assetUrl}
+                notes={{ ...notes, notes: mine }}
+                onNote={(n) => setAt((now) => ({ ...now, n }))}
+                {...(inHand && { onStop: () => setPlaying(false) })}
+              />
             )}
           </div>
         </FullStage>
       </SidebarLayout>
+    </div>
+  );
+}
+
+/** Where the review plays from: a note's place (`n`), the screen in sight, or the start. */
+type PlayAt = {
+  readonly step?: Step;
+  readonly key: number;
+  readonly n?: number;
+  readonly commenting?: boolean;
+};
+
+/** The review played. In the hand it fills the phone; a pin on it goes to its note among the
+ * notes, and Back from a note's place goes there too. */
+function Playing({
+  doc,
+  rev,
+  at,
+  mode,
+  assetUrl,
+  notes,
+  onNote,
+  onStop,
+}: Pick<ReviewingProps, "doc" | "rev" | "assetUrl" | "notes"> & {
+  readonly at: PlayAt;
+  readonly mode: string;
+  readonly onNote: (n: number) => void;
+  /** Ends it, where it lies over the design. */
+  readonly onStop?: () => void;
+}) {
+  const { showList } = useSidebar();
+  const toNotes = () => {
+    onStop?.();
+    showList();
+  };
+  return (
+    <div className="screens-review-play">
+      <Player
+        file={doc}
+        at={at.step}
+        mode={mode}
+        assetUrl={assetUrl}
+        variant="window"
+        {...(onStop && { onStop: at.n === undefined ? onStop : toNotes })}
+        comment={{
+          key: notes.key,
+          notes: notes.notes,
+          active: at.n,
+          startOn: at.n !== undefined || at.commenting === true,
+          onOpen: (n) => {
+            onNote(n);
+            if (onStop) toNotes();
+          },
+          onPin: async (note) => {
+            const done = await notes.pin({ ...note, version: rev, from: "review" });
+            return "problem" in done ? done.problem : undefined;
+          },
+        }}
+      />
     </div>
   );
 }

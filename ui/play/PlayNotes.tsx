@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { type Note, notesAt } from "../../src/model/comments.js";
 import type { PlayState } from "../../src/model/play.js";
 import type { Screen } from "../../src/model/types.js";
+import { noteDraft } from "../drafts.js";
 import { Composer } from "../editor/comments/Composer.js";
 import { NoteSheet } from "../editor/comments/NoteSheet.js";
 import { type Draft, PinLayer } from "../editor/comments/PinLayer.js";
@@ -13,6 +14,8 @@ import { Glyph } from "../editor/glyph.js";
 
 /** What a place that keeps notes gives its player. */
 export type PlayComment = {
+  /** Whose notes these are (`NotesApi`). */
+  readonly key: string;
   readonly notes: readonly Note[];
   /** Pin a note on the step on show; answers why not, if it wasn't pinned. */
   readonly onPin: (note: {
@@ -99,12 +102,19 @@ export function usePlayNotes(
       ...(draft.layer && { layer: draft.layer }),
       box: draft.box,
     });
-    if (!failed) setDraft(undefined);
+    if (!failed) setDraft((now) => (now === draft ? undefined : now));
     return failed;
   };
   const drop = () => setDraft(undefined);
+  const kept = draft
+    ? noteDraft(comment.key, {
+        screen: screen.id,
+        ...(state.step.state && { state: state.step.state }),
+        ...(draft.layer && { layer: draft.layer }),
+      })
+    : "";
   const composer = sheet ? (
-    draft && <NoteSheet where={where} onSend={pin} onCancel={drop} />
+    draft && <NoteSheet draft={kept} where={where} onSend={pin} onClose={drop} />
   ) : draft ? (
     <section className="screens-player-note" aria-label="New note">
       <p className="screens-comments-draft-where">
@@ -112,6 +122,7 @@ export function usePlayNotes(
       </p>
       <Composer
         key={`${draft.box.x}/${draft.box.y}/${draft.layer}`}
+        draft={kept}
         label="Note"
         placeholder="Add a note"
         send="Pin note"

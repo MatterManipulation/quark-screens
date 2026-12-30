@@ -17,7 +17,8 @@ import {
   useWindowKeys,
 } from "@matter/ui";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { screenById } from "../../src/model/edit.js";
+import { flushSync } from "react-dom";
+import { pageOf, screenById } from "../../src/model/edit.js";
 import { assetPath, assetUrlIn } from "../../src/model/files.js";
 import {
   componentProvenance,
@@ -53,7 +54,7 @@ import { ComponentWorkbench } from "./components/ComponentWorkbench.js";
 import { LibraryUpdateBar, type LibraryUpdatePreview } from "./components/LibraryUpdateBar.js";
 import { LinkLibraryDialog } from "./components/LinkLibraryDialog.js";
 import { isPureDesignSystem } from "./components/model.js";
-import { modeLabel } from "./Dock.js";
+import { layerGroups, modeLabel } from "./Dock.js";
 import { EditorDocks, EditorLead, EditorNotice } from "./EditorDialogs.js";
 import { FindBar } from "./FindBar.js";
 import { keyNudge } from "./hand.js";
@@ -850,6 +851,11 @@ export function EditorPlace({ params, client }: PlaceProps<typeof views, "main">
       (selectedComponent !== undefined || Boolean(page?.screens.length)),
   );
 
+  useEscapeToClose(
+    () => setFinding(false),
+    inHand && finding && !endShown && !playing && !onVersion && !showingComponents,
+  );
+
   const sidebar = (
     <LibraryList
       everywhere={everywhere}
@@ -1082,6 +1088,33 @@ export function EditorPlace({ params, client }: PlaceProps<typeof views, "main">
           showDesign();
         },
       },
+      {
+        label: "Inspect",
+        icon: "read" as const,
+        onSelect: () => {
+          setScreenId(item.id);
+          setLayers(new Set());
+          setInspecting(true);
+          showDesign();
+        },
+      },
+      {
+        kind: "submenu" as const,
+        label: "Add a layer",
+        icon: "add" as const,
+        groups: layerGroups({
+          canInsert: true,
+          onInsert: (kind) => {
+            // The hand adds to the screen picked, so this one is first.
+            flushSync(() => {
+              setScreenId(item.id);
+              setLayers(new Set());
+            });
+            hand.insert(kind);
+            showDesign();
+          },
+        }),
+      },
     ],
   ];
   const phoneScreens = (
@@ -1114,7 +1147,15 @@ export function EditorPlace({ params, client }: PlaceProps<typeof views, "main">
         width={sidebarWidthFor(roomWidth, Boolean(endPanel) && endShown)}
         endPanelWidth={endPanelWidth}
         endPanel={endPanel}
-        endPanelLabel={versions.open ? "Versions" : comments.on ? "Comments" : "Design"}
+        endPanelLabel={
+          versions.open
+            ? "Versions"
+            : comments.on
+              ? "Comments"
+              : inHand && inspecting
+                ? "Inspect"
+                : "Design"
+        }
         endPanelIcon={versions.open ? "history" : comments.on ? "conversation" : "sliders"}
       >
         <FullStage>
@@ -1368,6 +1409,27 @@ export function EditorPlace({ params, client }: PlaceProps<typeof views, "main">
                           ...(design.canRedo && !onVersion
                             ? [{ label: "Redo", icon: "redo" as const, onSelect: redo }]
                             : []),
+                          ...(doc && !onVersion && !showingComponents
+                            ? [
+                                {
+                                  label: "Find and replace…",
+                                  icon: "search" as const,
+                                  onSelect: () => {
+                                    setAlone(undefined);
+                                    setFinding(true);
+                                  },
+                                },
+                                {
+                                  label: "Add a screen",
+                                  icon: "add" as const,
+                                  onSelect: () => {
+                                    const near = board.current?.inView();
+                                    setAlone(undefined);
+                                    addScreen(near && pageOf(doc, near)?.id);
+                                  },
+                                },
+                              ]
+                            : []),
                           {
                             label: "Design",
                             icon: "sliders" as const,
@@ -1433,6 +1495,7 @@ export function EditorPlace({ params, client }: PlaceProps<typeof views, "main">
                 variant="window"
                 onStop={() => setPlaying(undefined)}
                 comment={{
+                  key: comments.api.key,
                   notes: comments.api.notes,
                   onPin: async (note) => {
                     const done = await comments.api.pin({

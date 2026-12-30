@@ -69,19 +69,27 @@ export function usePhoneRoom(ref: RefObject<HTMLElement | null>): PhoneRoom | un
   return room;
 }
 
-/** Whether an element has come near the page's sight: what it draws waits until then. */
+/** What an element scrolls in, whose edges a margin of sight is measured from; none is the page. */
+function scrollerOf(el: HTMLElement): HTMLElement | null {
+  for (let at = el.parentElement; at; at = at.parentElement)
+    if (/auto|scroll/.test(getComputedStyle(at).overflowY)) return at;
+  return null;
+}
+
+/** Whether an element is near the page's sight, a page's height either way: what it draws
+ * waits until it is, and is let go once it isn't. */
 export function useNear(ref: RefObject<HTMLElement | null>): boolean {
   const [near, setNear] = useState(false);
   useEffect(() => {
     const el = ref.current;
-    if (near || !el) return;
+    if (!el) return;
     const watch = new IntersectionObserver(
-      (entries) => entries.some((entry) => entry.isIntersecting) && setNear(true),
-      { rootMargin: "100% 0px" },
+      (entries) => setNear(entries.at(-1)?.isIntersecting ?? false),
+      { root: scrollerOf(el), rootMargin: "100% 0px" },
     );
     watch.observe(el);
     return () => watch.disconnect();
-  }, [ref, near]);
+  }, [ref]);
   return near;
 }
 

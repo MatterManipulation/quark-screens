@@ -200,7 +200,7 @@
 .screens-full .screens-pins[data-commenting] {
   touch-action: pan-x;
 }
-:is(.screens-phone, .screens-full) .screens-pin::after {
+:is(.screens-phone, .screens-full, .screens-player[data-full]) .screens-pin::after {
   content: "";
   position: absolute;
   inset: -11px;
@@ -251,9 +251,64 @@
   overflow: auto;
   scrollbar-width: none;
 }
+/* Pointed at, all of it is in reach: it stands clear of the head and scrolls clear of the bar. */
+.screens-player[data-full][data-noting] .screens-player-room {
+  padding-block: var(--matter-head-room) var(--matter-bar-room);
+}
+.screens-player[data-full] .screens-pins[data-commenting] {
+  touch-action: pan-y;
+}
 .screens-player[data-full] .screens-player-device {
   margin: 0 auto;
   box-shadow: none;
+}
+
+.screens-player[data-full] .screens-journeys {
+  top: 0;
+  padding-block: var(--matter-head-room) var(--matter-bar-room);
+  background: var(--matter-solid-window);
+}
+.screens-player[data-full] .screens-journeys-body {
+  padding-inline: var(--matter-gutter);
+}
+.screens-player[data-full] .screens-journeys-head {
+  padding-inline: var(--matter-gutter) 8px;
+}
+.screens-player[data-full] .screens-journeys-title {
+  font-size: var(--matter-size-title);
+}
+.screens-player[data-full] .screens-journeys-pick {
+  min-height: var(--matter-row-tall);
+  padding-inline: 0;
+}
+.screens-player[data-full] .screens-journeys-pick .screens-row-title {
+  font-size: var(--matter-size-body);
+}
+.screens-player[data-full]
+  .screens-journeys
+  :is(.screens-row-meta, .screens-journeys-status, .screens-journeys-step, .screens-journeys-why) {
+  font-size: var(--matter-size-small);
+}
+
+/* ━━ Find, under the head ━━ */
+.screens-editor[data-hand] .screens-find {
+  top: calc(var(--matter-head-room) + 4px);
+}
+/* The words have a line of their own, what steps through them the next. */
+.screens-editor[data-hand] .screens-find-row {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.screens-editor[data-hand] .screens-find-field {
+  flex-basis: 100%;
+  margin: 0;
+}
+.screens-editor[data-hand] .screens-find-place {
+  margin-inline-end: auto;
+}
+.screens-editor[data-hand] :is(.screens-find-place, .screens-find-where) {
+  color: var(--matter-text-secondary);
+  font-size: var(--matter-size-small);
 }
 
 /* ━━ A change that waits, and its cards ━━ */
@@ -345,8 +400,7 @@
   display: none;
 }
 /* The comment stands over the picture, on the line of its two sides. */
-.screens-card,
-.screens-deck[data-paged] .screens-deck-stage {
+.screens-deck[data-paged] > :is(.screens-card, .screens-deck-stage) {
   order: 1;
 }
 .screens-deck-comment {
@@ -375,7 +429,7 @@
   border-radius: var(--matter-radius-small);
   box-shadow: var(--matter-focus-ring);
 }
-.screens-card {
+.screens-deck[data-paged] > .screens-card {
   flex: none;
   margin-top: calc(-1 * var(--matter-target));
 }
@@ -410,8 +464,10 @@
   background: none;
   font-size: var(--matter-size-body);
 }
-.screens-deck-answer[aria-pressed="true"] {
+.screens-deck-answer.screens-deck-answer[aria-pressed="true"] {
+  border-color: transparent;
   background: var(--matter-press);
+  color: var(--matter-text);
 }
 
 /* ━━ Pages a step away: Components, Design, Versions ━━ */

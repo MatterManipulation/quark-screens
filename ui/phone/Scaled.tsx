@@ -22,7 +22,10 @@ export function Scaled({
 }) {
   const drawn = useRef<HTMLDivElement>(null);
   const measured = useHeight(drawn, h);
-  const height = h === "hug" ? measured || HUG_GUESS : h;
+  // Let go while it is far from sight, it holds the height it had.
+  const held = useRef(HUG_GUESS);
+  if (measured) held.current = measured;
+  const height = h === "hug" ? held.current : h;
   return (
     <div className="screens-scaled" style={{ width: w * scale, height: height * scale }}>
       <div ref={drawn} style={{ width: w, transform: `scale(${scale})`, transformOrigin: "0 0" }}>

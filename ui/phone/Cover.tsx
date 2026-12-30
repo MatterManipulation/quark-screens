@@ -2,7 +2,7 @@
 // is to say of it. A tap opens it; holding it opens its menu, as its own page's "…" does.
 import { type QuarkClient, useRead } from "@matter/sdk/window";
 import { ActionMenu, type MenuGroups, relativeTime, useActionMenu, useNow } from "@matter/ui";
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { assetUrlIn } from "../../src/model/files.js";
 import type { DesignFile } from "../../src/model/types.js";
 import { type FileSummary, Library } from "../../src/service.js";
@@ -78,7 +78,11 @@ function Picture({
   const near = useNear(box);
   const room = usePhoneRoom(box);
   const read = useRead(Library.file, near ? { file } : undefined);
-  const text = read.kind === "ready" ? read.value?.doc : undefined;
+  const now = read.kind === "ready" ? read.value?.doc : undefined;
+  // Read again as it comes back near, it is what it was until that answers.
+  const [last, setLast] = useState(now);
+  if (now !== undefined && now !== last) setLast(now);
+  const text = now ?? last;
   const doc = useMemo(() => (text ? (JSON.parse(text) as DesignFile) : undefined), [text]);
   const pictures = useMemo(
     () => doc && assetUrlIn(doc, assets, (path) => client.fileUrl(path)),
@@ -87,7 +91,7 @@ function Picture({
   const screen = doc && screensInOrder(doc)[0];
   return (
     <span ref={box} className="screens-cover-picture" aria-hidden="true">
-      {doc && screen && pictures && room && (
+      {near && doc && screen && pictures && room && (
         <Scaled w={screen.w} h={screen.h} scale={acrossScale(screen.w, room.w)}>
           <Art
             file={doc}

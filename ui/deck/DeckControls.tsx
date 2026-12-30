@@ -1,6 +1,6 @@
 // Comment box + Not this / Almost / Keep buttons.
-// Subscribes directly to the shared draft store so keystrokes sync across chat card, pane and
-// window without re-rendering the deck or its art (Decision 11).
+// Reads the comment's draft itself, so keystrokes sync across chat card, pane and window
+// without re-rendering the deck or its art (Decision 11).
 import {
   Button,
   Icon,
@@ -10,18 +10,10 @@ import {
   TextField,
   WindowDock,
 } from "@matter/ui";
-import {
-  type Ref,
-  useCallback,
-  useEffect,
-  useImperativeHandle,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from "react";
+import { type Ref, useCallback, useEffect, useImperativeHandle, useRef, useState } from "react";
 import type { CardAnswer } from "../../src/service.js";
+import { useDraft, writeDraft } from "../drafts.js";
 import { validateAnswer } from "./state.js";
-import { getDeckDraft, subscribeDeckDraft } from "./store.js";
 
 export type DeckControlsHandle = {
   /** Validate and submit a verdict (used by arrow-key shortcuts as well as button clicks). */
@@ -30,9 +22,8 @@ export type DeckControlsHandle = {
 
 type Props = {
   readonly ref?: Ref<DeckControlsHandle>;
-  readonly fileId: string;
-  readonly deckKey: string;
-  readonly cardId: string;
+  /** Where the card's comment is kept as it is typed (`cardDraft`). */
+  readonly draftKey: string;
   /** Saved comment from a prior verdict on this card, used when no draft has been typed yet. */
   readonly savedWords?: string;
   readonly currentVerdict?: CardAnswer["verdict"];
@@ -40,21 +31,17 @@ type Props = {
   /** The deck is a page in the hand: the answers are in Matter's bar, a comment in a sheet. */
   readonly paged?: boolean;
   readonly busy: boolean;
-  readonly onDraft: (cardId: string, text: string) => void;
   readonly onAnswer: (verdict: CardAnswer["verdict"], words?: string) => void;
 };
 
 export function DeckControls({
   ref,
-  fileId,
-  deckKey,
-  cardId,
+  draftKey,
   savedWords,
-  currentVerdict,
+  currentVerdict: answered,
   wide = false,
   paged = false,
   busy,
-  onDraft,
   onAnswer,
 }: Props) {
   const inputRef = useRef<HTMLInputElement>(null);
@@ -62,21 +49,14 @@ export function DeckControls({
   // The comment's sheet, and whether Almost asked for it.
   const [writing, setWriting] = useState<"almost" | "note">();
 
-  const subscribe = useCallback(
-    (listener: () => void) => subscribeDeckDraft(fileId, listener),
-    [fileId],
-  );
-  const getSnapshot = useCallback(
-    () => getDeckDraft(fileId, deckKey, cardId),
-    [fileId, deckKey, cardId],
-  );
-  const draft = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
-  const text = draft !== undefined ? draft : (savedWords ?? "");
+  const text = useDraft(draftKey) ?? savedWords ?? "";
+  // Almost with its words erased is no answer any more.
+  const currentVerdict = answered === "almost" && !text.trim() ? undefined : answered;
 
   // Clear invalid state when navigating to another card or once text is typed anywhere.
   useEffect(() => {
     setNeedWords(false);
-  }, [cardId]);
+  }, [draftKey]);
 
   useEffect(() => {
     if (needWords && text.trim()) setNeedWords(false);
@@ -147,7 +127,7 @@ export function DeckControls({
                 noResize
                 maxLength={600}
                 value={text}
-                onChange={(event) => onDraft(cardId, event.target.value)}
+                onChange={(event) => writeDraft(draftKey, event.target.value)}
               />
               <div>
                 <Button
@@ -181,9 +161,7 @@ export function DeckControls({
           invalid={needWords}
           maxLength={600}
           value={text}
-          onChange={(event) => {
-            onDraft(cardId, event.target.value);
-          }}
+          onChange={(event) => writeDraft(draftKey, event.target.value)}
         />
       </div>
       <div className="screens-deck-acts">

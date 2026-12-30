@@ -4,7 +4,7 @@
 // no mutation acts, and switching computers with the same file ID ("sample") never leaks
 // the previous computer's open design.
 import { useComputer, useEverywhere } from "@matter/sdk/window";
-import { testClient, testPeers, testWindowPort } from "@matter/testing";
+import { testClient, testFrame, testPeers, testWindowPort } from "@matter/testing";
 import { SidebarLayout } from "@matter/ui";
 import { act, Suspense, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -25,6 +25,10 @@ import { type Design as DesignHandle, useDesign } from "../ui/editor/useDesign.j
 import { views } from "../ui/views.js";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+globalThis.IntersectionObserver ??= class {
+  observe() {}
+  disconnect() {}
+} as unknown as typeof IntersectionObserver;
 if (typeof globalThis.ResizeObserver === "undefined") {
   globalThis.ResizeObserver = class {
     observe() {}
@@ -131,11 +135,17 @@ function LibraryHarness({
   );
 }
 
-async function mountTwoComputers() {
+async function mountTwoComputers({
+  hand = false,
+  own = [summary("sample", "Sprout", 100)],
+}: {
+  readonly hand?: boolean;
+  readonly own?: readonly FileSummary[];
+} = {}) {
   const mac = testWindowPort();
   const spark = testWindowPort();
   mac.set(LibraryService.files, {
-    files: [summary("sample", "Sprout", 100)],
+    files: own,
     assets: "/mac/assets",
     trash: [],
   });
@@ -156,15 +166,17 @@ async function mountTwoComputers() {
     { views },
   );
   const pickedOwn: Array<{ id: string; screen?: string }> = [];
-  const win = peers.window(
+  const library = (
     <Suspense>
       <LibraryHarness
         current="sample"
         onFile={(id, screen) => pickedOwn.push({ id, ...(screen && { screen }) })}
       />
-    </Suspense>,
-    { at: { view: "main", params: {} } },
+    </Suspense>
   );
+  const win = peers.window(hand ? testFrame({ hand }).wrap(library) : library, {
+    at: { view: "main", params: {} },
+  });
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
@@ -235,6 +247,24 @@ test("creating a file via another computer's + calls Design.create on that compu
     on: "Spark",
     how: "navigate",
   });
+});
+
+test("in the hand New file opens its dialog though this computer, empty, isn't listed", async () => {
+  const { container, mac, pickedOwn } = await mountTwoComputers({ hand: true, own: [] });
+  mac.on(Design.create, () => ({ file: "new-mac", screen: "screen-1" }));
+  expect(container.textContent).not.toContain("MacBook Pro");
+  const add = [...document.querySelectorAll("button")].find(
+    (each) => (each.getAttribute("aria-label") ?? each.textContent) === "New file",
+  );
+  await act(async () => add?.click());
+  const form = document.querySelector<HTMLFormElement>("form");
+  expect(form).not.toBeNull();
+  await act(async () => {
+    form?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+  });
+  expect(mac.callsOf(Design.create)).toHaveLength(1);
+  expect(pickedOwn).toEqual([{ id: "new-mac", screen: "screen-1" }]);
+  expect(document.querySelector("form")).toBeNull();
 });
 
 test("restoring a deleted file on another computer runs on that computer and navigates there", async () => {

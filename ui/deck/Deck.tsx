@@ -35,6 +35,7 @@ import {
   type PartWire,
   type ProposalWire,
 } from "../../src/service.js";
+import { cardDraft, draftAt, writeDraft } from "../drafts.js";
 import { Glyph } from "../editor/glyph.js";
 import type { AssetUrlOf } from "../editor/keep/SideView.js";
 import { parseDoc } from "../editor/useDesign.js";
@@ -56,9 +57,7 @@ import {
   clearDeck,
   deckKeyOf,
   dispatchDeck,
-  getDeckDraft,
   getDeckSnapshot,
-  setDeckDraft,
   subscribeDeck,
   syncDeck,
 } from "./store.js";
@@ -193,6 +192,8 @@ export function Deck({
   const [undoProblem, setUndoProblem] = useState<string>();
   const [deckEl, setDeckEl] = useState<HTMLElement | null>(null);
   const [showDetails, setShowDetails] = useState(false);
+  // An Almost whose words were erased since, asked for again before the answers go.
+  const [owed, setOwed] = useState<{ readonly key: string; readonly card: string }>();
   const wide = useWideDeck(deckEl, place);
   // A page of its own in the hand: its answers in Matter's bar, Back the way out.
   const paged = useInHand() && place === "window";
@@ -287,13 +288,6 @@ export function Deck({
     [card, deckKey, open.id, cards],
   );
 
-  const saveDraft = useCallback(
-    (cardId: string, text: string) => {
-      setDeckDraft(open.id, deckKey, cards, cardId, text);
-    },
-    [open.id, deckKey, cards],
-  );
-
   const submitAnswers = useCallback(
     async (
       answers: readonly CardAnswer[],
@@ -315,6 +309,9 @@ export function Deck({
       setPending(undefined);
       if (result.ok) {
         clearDeck(open.id, deckKeyOf(open.id, seen.proposal, seen.proposalRev));
+        // What was sent goes; a comment on a card not answered waits there.
+        for (const answer of answers)
+          writeDraft(cardDraft(open.id, seen.proposal, answer.card), undefined);
         setUndoProblem(undefined);
         setDone({
           proposalId: seen.proposal,
@@ -358,7 +355,8 @@ export function Deck({
         verdict,
         ...(words !== undefined && { words }),
       };
-      setDeckDraft(open.id, deckKey, cards, card.id, words ?? "");
+      const draftOf = (id: string) => cardDraft(open.id, activeProposal.id, id);
+      writeDraft(draftOf(card.id), words ?? "");
       setAsk(IDLE_ASK);
       const beforeSubmitIndex = safeIndex;
       const prevAnswers = state.answers;
@@ -369,14 +367,28 @@ export function Deck({
         ...(words !== undefined && { words }),
         count: cards.length,
       });
-      if (beforeSubmitIndex >= cards.length - 1) {
+      const asked = owed?.key === deckKey && owed.card === card.id;
+      setOwed(undefined);
+      if (beforeSubmitIndex >= cards.length - 1 || asked) {
         // A comment corrected after its card was answered goes as it reads now.
-        const all = orderedAnswers(cards, prevAnswers, entry).map((answer) => {
-          const now = getDeckDraft(open.id, deckKey, answer.card)?.trim();
-          if (now === undefined || (!now && answer.verdict === "almost")) return answer;
-          const { words: _was, ...rest } = answer;
-          return now ? { ...rest, words: now } : rest;
-        });
+        const all: readonly CardAnswer[] = orderedAnswers(cards, prevAnswers, entry).map(
+          (answer): CardAnswer => {
+            const now = draftAt(draftOf(answer.card))?.trim();
+            if (now === undefined) return answer;
+            const { words: _was, ...rest } = answer;
+            return now ? { ...rest, words: now } : rest;
+          },
+        );
+        const blank = all.find((answer) => answer.verdict === "almost" && !answer.words);
+        if (blank) {
+          dispatchDeck(open.id, deckKey, cards, {
+            type: "jump",
+            index: cards.findIndex((each) => each.id === blank.card),
+            count: cards.length,
+          });
+          setOwed({ key: deckKey, card: blank.card });
+          return;
+        }
         const snapshot: SubmitSnapshot = {
           proposal: activeProposal,
           option: activeOption,
@@ -406,10 +418,15 @@ export function Deck({
       cards,
       safeIndex,
       state.answers,
+      owed,
       beforeDoc,
       submitAnswers,
     ],
   );
+  // Its card is on show by now: Almost with no words asks what should change.
+  useEffect(() => {
+    if (owed) controlsRef.current?.submit("almost");
+  }, [owed]);
 
   const handleUndo = useCallback(async () => {
     if (!activeDone) return;
@@ -749,15 +766,12 @@ export function Deck({
       ) : (
         <DeckControls
           ref={controlsRef}
-          fileId={open.id}
-          deckKey={deckKey}
-          cardId={card.id}
+          draftKey={cardDraft(open.id, activeProposal.id, card.id)}
           savedWords={savedAnswer?.words}
           currentVerdict={savedAnswer?.verdict}
           wide={wide}
           paged={paged}
           busy={answerCall.busy}
-          onDraft={saveDraft}
           onAnswer={handleAnswer}
         />
       )}

@@ -4,6 +4,7 @@ import { Button, Icon, ListState, ProblemNotice, Segmented, Tooltip, useInHand }
 import { useEffect, useRef, useState } from "react";
 import { type Filter, filtered, type Note } from "../../../src/model/comments.js";
 import type { DesignFile } from "../../../src/model/types.js";
+import { replyDraft } from "../../drafts.js";
 import { usePutAway } from "../put-away.js";
 import { Composer } from "./Composer.js";
 import { NoteCard } from "./NoteCard.js";
@@ -16,7 +17,7 @@ type Props = {
   readonly active?: number;
   readonly cropUrl: (id: string) => string;
   /** A spot pointed at, waiting for its words. */
-  readonly draft?: { readonly draft: Draft; readonly where: string };
+  readonly draft?: { readonly draft: Draft; readonly key: string; readonly where: string };
   readonly onSend?: (words: string) => Promise<string | undefined>;
   readonly onCancelDraft?: () => void;
   /** Go to a note's place; none where there is nowhere to go. */
@@ -81,6 +82,7 @@ export function CommentsPanel(props: Props) {
           <p className="screens-comments-draft-where">{draft.where}</p>
           <Composer
             key={`${draft.draft.box.x}/${draft.draft.box.y}/${draft.draft.layer}`}
+            draft={draft.key}
             label="Note"
             placeholder="Add a note"
             send="Pin note"
@@ -103,6 +105,7 @@ export function CommentsPanel(props: Props) {
             <NoteCard
               key={note.n}
               note={note}
+              reply={replyDraft(api.key, note)}
               doc={doc}
               active={note.n === active}
               cropUrl={cropUrl}

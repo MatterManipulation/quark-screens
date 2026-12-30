@@ -670,10 +670,12 @@ export function Library(props: Props) {
     props.onFile(id);
   };
 
-  // A computer with nothing in it isn't listed in the hand, while another has files.
+  // A computer with nothing in it isn't listed in the hand, while another has files; it is
+  // while a file is made there, as its part holds the dialog and the call.
   const inHand = useInHand();
   const filled = props.everywhere.filter(
-    (each) => each.read.state !== "ready" || each.read.value.files.length > 0,
+    (each) =>
+      each.on === creatingOn || each.read.state !== "ready" || each.read.value.files.length > 0,
   );
   const listed = inHand && filled.length ? filled : props.everywhere;
   const search = (

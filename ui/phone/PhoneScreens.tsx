@@ -190,7 +190,7 @@ function PhoneScreen({
             onClick={() => onOpen(art.current?.getBoundingClientRect().top ?? 0)}
           />
         )}
-        {children}
+        {near && children}
       </div>
     </article>
   );

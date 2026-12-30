@@ -2,15 +2,14 @@
 // tests share one rule. A copy carries the tokens, components and pictures its layers
 // use, so pasting into another file brings what that file lacks.
 
+import { usedComponents } from "../../../src/model/components.js";
 import { freshCopies, namesIn, outermost, screenLayerIds } from "../../../src/model/duplicate.js";
 import type { Op } from "../../../src/model/edit.js";
 import { fieldAllowed, fields, isFieldName, type NodeType } from "../../../src/model/fields.js";
-import { customFontFamily } from "../../../src/model/font-meta.js";
 import { componentIdPattern, freeId, rewriteOf } from "../../../src/model/library-parts.js";
 import { effectiveComponents, effectiveTokens } from "../../../src/model/library-view.js";
-import { pictureIds } from "../../../src/model/picture-modes.js";
+import { refsIn } from "../../../src/model/refs.js";
 import { findNode } from "../../../src/model/states.js";
-import { tokenRefsIn } from "../../../src/model/tokens.js";
 import type {
   Asset,
   Component,
@@ -55,88 +54,33 @@ export const styleFieldNames: readonly string[] = Object.entries(fields)
   .map(([name]) => name);
 const styleSet = new Set(styleFieldNames);
 
-function refsIn(value: unknown, into: Set<string>): void {
-  if (typeof value === "string") {
-    for (const name of tokenRefsIn(value)) if (!name.startsWith("data.")) into.add(name);
-  } else if (Array.isArray(value)) for (const item of value) refsIn(item, into);
-  else if (value && typeof value === "object")
-    for (const item of Object.values(value)) refsIn(item, into);
-}
-
-/** The tokens, components and pictures `values` use, followed through aliases and components. */
+/** The tokens, components, pictures and fonts `values` use, followed through components (their
+ * variants too) and aliases. */
 function carried(doc: DesignFile, values: readonly unknown[]): Carried {
-  const effectiveComps = effectiveComponents(doc);
-  const effectiveToks = effectiveTokens(doc);
-  const tokens: Record<string, Token> = {};
+  const known = effectiveComponents(doc);
   const components: Record<string, Component> = {};
-  const assets: Record<string, Asset> = {};
-  const refs = new Set<string>();
-  const carryPictures = (src: unknown) => {
-    for (const id of pictureIds(src)) {
-      const asset = doc.assets?.[id];
-      if (asset) assets[id] = asset;
-    }
-  };
-  const carryFonts = (family: unknown) => {
-    if (typeof family !== "string") return;
-    for (const [id, asset] of Object.entries(doc.assets ?? {}))
-      if (asset.type === "font/woff2" && customFontFamily(asset) === family) assets[id] = asset;
-  };
-  const visitNode = (node: Node) => {
-    for (const [key, value] of Object.entries(node)) {
-      if (key === "children") continue;
-      // One picture or one per mode: each goes with the copy.
-      if (key === "src") carryPictures(value);
-      if (key === "family") carryFonts(value);
-      // An instance's own pictures sit in its overrides.
-      if (key === "over" && value && typeof value === "object")
-        for (const inner of Object.values(value as Record<string, Record<string, unknown>>)) {
-          carryPictures(inner?.src);
-          carryFonts(inner?.family);
-        }
-      if (key === "of" && node.type === "instance" && typeof value === "string") {
-        const component = effectiveComps?.[value];
-        if (component && !components[value]) {
-          components[value] = component;
-          visitNode(component.root);
-          refsIn(component.props, refs);
-        }
-      }
-      refsIn(value, refs);
-    }
-    for (const child of node.children ?? []) visitNode(child);
-  };
-  for (const value of values) {
-    if (value && typeof value === "object" && "id" in value && "type" in value)
-      visitNode(value as Node);
-    else {
-      if (value && typeof value === "object" && "family" in value)
-        carryFonts((value as { readonly family?: unknown }).family);
-      refsIn(value, refs);
-    }
+  // Both sets grow while they are read, until nothing new is named.
+  const used = usedComponents(values);
+  for (const id of used) {
+    const component = known?.[id];
+    if (!component) continue;
+    components[id] = component;
+    usedComponents([component.root, component.props], used);
   }
-  // Follow aliases: a token's value may name another.
-  const queue = [...refs];
-  while (queue.length) {
-    const name = queue.pop() as string;
-    const token = effectiveToks.set[name];
-    if (!token || tokens[name]) continue;
+  const { set } = effectiveTokens(doc);
+  const tokens: Record<string, Token> = {};
+  const refs = refsIn([values, Object.values(components)], doc);
+  for (const name of refs.tokens) {
+    const token = set[name];
+    if (!token) continue;
     tokens[name] = token;
-    if (token.type === "fontFamily") {
-      carryFonts(token.value);
-      if (token.modes) for (const val of Object.values(token.modes)) carryFonts(val);
-    } else if (token.type === "typography") {
-      if (token.value && typeof token.value === "object")
-        carryFonts((token.value as { readonly family?: unknown }).family);
-      if (token.modes)
-        for (const val of Object.values(token.modes))
-          if (val && typeof val === "object")
-            carryFonts((val as { readonly family?: unknown }).family);
-    }
-    const inner = new Set<string>();
-    refsIn([token.value, token.modes], inner);
-    queue.push(...inner);
+    const inner = refsIn(token, doc);
+    for (const alias of inner.tokens) refs.tokens.add(alias);
+    for (const id of inner.pictures) refs.pictures.add(id);
   }
+  const assets = Object.fromEntries(
+    Object.entries(doc.assets ?? {}).filter(([id]) => refs.pictures.has(id)),
+  );
   return { tokens, components, assets };
 }
 

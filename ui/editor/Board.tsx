@@ -21,6 +21,7 @@ import { Art } from "../art/Art.js";
 import { Arrows, useArrowPaths } from "./Arrows.js";
 import { type Drop, dropAt } from "./board-drop.js";
 import {
+  anyInView,
   type FitHold,
   pageArea,
   refitArea,
@@ -387,8 +388,17 @@ export const Board = forwardRef<BoardHandle, Props>(function Board(props, ref) {
     return () => watch.disconnect();
   }, [single]);
 
+  // An old Version may have nothing where the person left the view.
+  const lost = useRef<() => boolean>(() => false);
+  lost.current = () => {
+    const el = room.current;
+    if (!props.still || !el || !page.screens.length) return false;
+    return !anyInView(page.screens, camera, el.clientWidth, el.clientHeight);
+  };
+
   // While the person hasn't moved the view, keep it fitted as screens are added, replaced or resized.
   useLayoutEffect(() => {
+    if (!hold.current && lost.current()) hold.current = { kind: "page" };
     const held = hold.current;
     if (single || !held) return;
     if (held.kind === "screen" && !page.screens.some((item) => item.id === held.id))

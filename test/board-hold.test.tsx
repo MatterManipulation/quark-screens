@@ -63,11 +63,17 @@ afterEach(() => {
   room.h = 1000;
 });
 
-function draw(extra: Partial<Parameters<typeof Board>[0]> = {}) {
-  const ref = createRef<BoardHandle>();
-  host = document.createElement("div");
-  document.body.append(host);
-  root = createRoot(host);
+/** A board, or `again`, one drawn before, with other props. */
+function draw(
+  extra: Partial<Parameters<typeof Board>[0]> = {},
+  again?: ReturnType<typeof createRef<BoardHandle>>,
+) {
+  const ref = again ?? createRef<BoardHandle>();
+  if (!again) {
+    host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+  }
   const nothing = () => undefined;
   act(() =>
     root?.render(
@@ -110,6 +116,22 @@ const resize = (w: number) =>
   });
 
 describe("the board keeps what it fitted", () => {
+  test("old Versions stay where the person put them, unless one has nothing there", () => {
+    const [welcome, done] = page.screens as [Screen, Screen];
+    const board = draw({ still: true });
+    const shows = (...screens: Screen[]) =>
+      draw({ still: true, page: { ...page, screens } }, board);
+    act(() => board.current?.goTo("done"));
+    act(() => board.current?.zoomBy(1.5));
+    const moved = camera();
+
+    shows({ ...done, y: 40 }, welcome);
+    expect(camera()).toEqual(moved);
+
+    shows(welcome);
+    expect(middleOf(welcome)).toBeCloseTo(800, 0);
+  });
+
   test("a picked screen is fitted again when the window snaps to half width", () => {
     const board = draw();
     const done = page.screens[1] as Screen;

@@ -156,4 +156,63 @@ describe("token uses after an edit", () => {
       "color.ink": 5,
     });
   });
+
+  test("a changed component's, on the screens it reaches and no other", () => {
+    const box = (id: string, children: Node[], fill?: string): Component => ({
+      name: id,
+      root: { id, type: "frame", ...(fill && { fill }), children } as Node,
+    });
+    const place = (of: string): Node => ({ id: `a-${of}`, type: "instance", of }) as Node;
+    // "row" holds a dot; "menu" holds one only in a variant whose names are a layer's own fields.
+    const menu: Component = {
+      ...box("menu", []),
+      props: {
+        props: {
+          kind: "variant",
+          options: ["none", "over"],
+          default: "over",
+          deltas: { over: { add: [place("dot")] } },
+        },
+      },
+    };
+    const doc = file(
+      [
+        screen("straight", [place("dot")]),
+        screen("nested", [place("row")]),
+        screen("variant", [place("menu")]),
+        screen("state", [], [{ id: "on", name: "On", delta: { add: [place("dot")] } }]),
+        screen("library", [place("kit.dot")]),
+        screen("missing", [place("late")]),
+      ],
+      {
+        components: { dot: box("dot", [], "{color.ink}"), row: box("row", [place("dot")]), menu },
+        libraries: {
+          kit: { file: "kit", title: "Kit", rev: 1, components: { dot: box("dot", []) } },
+        },
+      },
+    );
+    const uses = (from: DesignFile, name: string) => layerUses(from).get(name) ?? 0;
+    // The dot itself, the four screens that draw it, and the menu's variant doesn't expand.
+    expect(uses(doc, "color.ink")).toBe(5);
+    // As an agent's edit arrives: every component a new object, the screens the same ones.
+    const components = structuredClone(doc.components ?? {});
+    const loud = { ...components, dot: box("dot", [], "{color.loud}") };
+    const changed = { ...doc, components: loud };
+    expect(uses(changed, "color.loud")).toBe(5);
+    expect(uses(changed, "color.ink")).toBe(0);
+    // A component that was missing, one taken out, and a library's.
+    const late = { ...changed, components: { ...loud, late: box("late", [], "{color.ink}") } };
+    expect(uses(late, "color.ink")).toBe(2);
+    const { dot: _, ...rest } = loud;
+    expect(uses({ ...changed, components: rest }, "color.loud")).toBe(0);
+    const kit = {
+      file: "kit",
+      title: "Kit",
+      rev: 2,
+      components: { dot: box("dot", [], "{color.ink}") },
+    };
+    expect(uses({ ...changed, libraries: { kit } }, "color.ink")).toBe(2);
+    // Undone: the first file's own counts again.
+    expect(uses(doc, "color.ink")).toBe(5);
+  });
 });

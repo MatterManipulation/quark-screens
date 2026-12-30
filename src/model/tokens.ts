@@ -134,10 +134,13 @@ export function makeResolver(tokens: Tokens, mode: string): Resolver {
 /** Where each token is used, by screen and layer, for the token table and safe renames. */
 export function tokenUses(
   roots: readonly { readonly screen: string; readonly root: unknown }[],
+  /** Layers already read, passed over: states share most of a screen's. */
+  seen?: Set<unknown>,
 ): Map<string, { screen: string; layer: string }[]> {
   const uses = new Map<string, { screen: string; layer: string }[]>();
   const visit = (screen: string, node: unknown) => {
-    if (typeof node !== "object" || node === null) return;
+    if (typeof node !== "object" || node === null || seen?.has(node)) return;
+    seen?.add(node);
     const record = node as Record<string, unknown>;
     for (const [key, field] of Object.entries(record)) {
       if (key === "children") continue;

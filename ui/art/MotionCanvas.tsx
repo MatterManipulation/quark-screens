@@ -15,6 +15,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import { hashMotionCode, motionLimits } from "../../src/model/motions.js";
 import type { Motion, MotionParamValue } from "../../src/model/types.js";
@@ -76,6 +77,22 @@ function useReducedMotion(): boolean {
 
   return reduced;
 }
+
+const watchPage = (changed: () => void) => {
+  document.addEventListener("visibilitychange", changed);
+  return () => document.removeEventListener("visibilitychange", changed);
+};
+/**
+ * Whether the page shows at all: a worker goes on drawing while Matter is minimised or behind
+ * another app. Not `useWindowInSight`, which knows only Matter's own windows and is false once
+ * one overlaps a corner of this: a motion still half seen would stop.
+ */
+const usePageShown = () =>
+  useSyncExternalStore(
+    watchPage,
+    () => document.visibilityState !== "hidden",
+    () => true,
+  );
 
 // `contain`: a worker's canvas.style is a stand-in, so a motion that sizes its own canvas (Matter
 // Nucleus draws 2:1) can't ask for it; one that fills its box looks the same either way.
@@ -156,6 +173,7 @@ export function MotionCanvas({
   const liveCanvasRef = useRef<HTMLCanvasElement>(null);
   const workerRef = useRef<MotionWorkerHandle | null>(null);
   const reducedMotion = useReducedMotion();
+  const pageShown = usePageShown();
   const effectiveStillAt = stillAt ?? motion.stillAt ?? 0;
   const effectiveFps = motion.fps ?? motionLimits.defaultFps;
   const codeHash = useMemo(() => hashMotionCode(motion.code), [motion.code]);
@@ -284,7 +302,7 @@ export function MotionCanvas({
       light,
       tokens,
       params,
-      playing: mountedLive && inView,
+      playing: mountedLive && inView && pageShown,
       still: false,
       t: effectiveStillAt,
       fps: effectiveFps,
@@ -299,6 +317,7 @@ export function MotionCanvas({
       params,
       mountedLive,
       inView,
+      pageShown,
       effectiveStillAt,
       effectiveFps,
     ],

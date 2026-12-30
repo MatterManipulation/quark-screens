@@ -1,7 +1,7 @@
 // Opening Screens' database the kit's way (quark contract, "A database of its own"): its
 // version is read without write access; a newer or unknown one is refused untouched; an older
-// one is copied whole into a safety copy before any step (but see WITHOUT_COPY); then each
-// step runs in its own transaction with its version.
+// one is copied whole into a safety copy before any step; then each step runs in its own
+// transaction with its version (the last may wait for the hourly check: `waits`).
 import { statSync } from "node:fs";
 import { join } from "node:path";
 import Database from "better-sqlite3";
@@ -91,19 +91,13 @@ const STEPS: readonly string[] = [
   ) STRICT;`,
 ];
 export const STORE_VERSION = STEPS.length;
-/** Steps taken without the copy the quark contract asks for before any step (rule 3 of "A
- * database of its own"). Step 7 only creates an empty table, in one transaction with its
- * version: it reads and changes no row, so failing or cut short it leaves version 6 as it was.
- * A copy here could cost the start itself: Matter gives it ten seconds, the designs alone take
- * six of them on a large store, and copying its 1.9 GB took two to six more. What is given up
- * is a copy an older Screens opens. That is so of the "update" copies other steps take too: the
- * hourly check packs them like the rest (pack-copies.ts), and only a Screens that knows step 7
- * opens them then. It is meant: each would hold the disk for as long as it is kept. The first
- * change to a Version (packing) still waits for a whole safety copy (packVersions). A step that
- * touches what is stored never belongs here. */
-const WITHOUT_COPY: ReadonlySet<number> = new Set([7]);
-const copyFirst = (at: number) =>
-  STEPS.some((_step, index) => index >= at && !WITHOUT_COPY.has(index + 1));
+/** Whether a store at this version opens as it is, its last step left to the hourly check. Step 7
+ * is there to rewrite every Version, so the store is copied whole before it (rule 3 of "A
+ * database of its own"); that copy takes too long for a start on a large store (1.9 GB), so
+ * packVersions makes it while Screens runs, then packOld takes the step. Until then, or while the
+ * disk has no room for the copy, all stays as an older Screens reads it. A step after 7 runs at
+ * the start again, behind a copy made there. */
+const waits = (at: number) => at === 6 && STORE_VERSION === 7;
 
 /** The version the database holds, read without write access; "new" where there is none. */
 export function versionOf(file: string): number | "new" {
@@ -128,8 +122,8 @@ export function upgrade(db: Database.Database, at: number) {
       })();
 }
 
-/** Opens the database at STORE_VERSION: newer or unknown refused untouched, older copied first
- * (but see WITHOUT_COPY). */
+/** Opens the database at STORE_VERSION (or one step before it: `waits`): newer or unknown refused
+ * untouched, older copied first. */
 export function openDatabase(dataDir: string): Database.Database {
   const file = join(dataDir, DB_NAME);
   const stat = statSync(file, { throwIfNoEntry: false });
@@ -140,7 +134,8 @@ export function openDatabase(dataDir: string): Database.Database {
       `This Screens database (version ${at}) was written by a newer Screens (this one reads ${STORE_VERSION}). Update Screens to open it.`,
     );
   if (at !== "new" && at < 1) throw new Error("This database isn't one Screens keeps.");
-  if (at !== "new" && copyFirst(at))
+  const asItIs = at !== "new" && (at === STORE_VERSION || waits(at));
+  if (at !== "new" && !asItIs)
     takeCopySync(dataDir, "update", (target) => {
       const source = new Database(file, { readonly: true, fileMustExist: true });
       try {
@@ -153,7 +148,7 @@ export function openDatabase(dataDir: string): Database.Database {
   try {
     db.pragma("journal_mode = WAL");
     db.pragma("foreign_keys = ON");
-    upgrade(db, at === "new" ? 0 : at);
+    if (!asItIs) upgrade(db, at === "new" ? 0 : at);
   } catch (error) {
     db.close();
     throw error;

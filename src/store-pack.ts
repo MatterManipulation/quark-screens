@@ -20,8 +20,10 @@ type Pack = { readonly key: number | null; readonly bytes: Buffer };
 
 /** Reads one file's Versions as stored; the last key stays unpacked for the next. */
 export function versionReader(db: Database.Database, file: string) {
-  const packed = db.prepare("SELECT key, bytes FROM packs WHERE file = ? AND rev = ?");
+  // Asked only of a packed Version: a store that waits for its last step has no packs table.
+  let packed: Database.Statement | undefined;
   const packAt = (rev: number) => {
+    packed ??= db.prepare("SELECT key, bytes FROM packs WHERE file = ? AND rev = ?");
     const pack = packed.get(file, rev) as Pack | undefined;
     if (!pack) throw new Error(`Version ${rev} of file ${file} is damaged: its pack is missing.`);
     return pack;
@@ -57,14 +59,16 @@ function textVersions(db: Database.Database) {
   const kept = db.prepare(
     `SELECT file, rev FROM versions WHERE octet_length(doc) > ${PACKED.length} ORDER BY file, rev`,
   );
-  const text = db.prepare("SELECT doc FROM versions WHERE file = ? AND rev = ?").pluck();
+  const text = db
+    .prepare("SELECT CAST(doc AS BLOB) FROM versions WHERE file = ? AND rev = ?")
+    .pluck();
   return {
     any: () => kept.get() !== undefined,
     all: () => kept.all() as { file: string; rev: number }[],
-    /** None once it is packed or its file is gone. */
+    /** Its bytes; none once it is packed or its file is gone. */
     textOf(file: string, rev: number) {
-      const doc = text.get(file, rev) as string | undefined;
-      return doc === PACKED ? undefined : doc;
+      const doc = text.get(file, rev) as Buffer | undefined;
+      return doc?.equals(PACKED_BYTES) ? undefined : doc;
     },
   };
 }
@@ -81,7 +85,7 @@ export function versionPacks(db: Database.Database) {
   };
   const put = db.prepare("INSERT INTO packs (file, rev, key, bytes) VALUES (?, ?, ?, ?)");
   const drop = db.prepare("DELETE FROM packs WHERE file = ? AND rev = ?");
-  const hold = db.prepare("UPDATE versions SET doc = ? WHERE file = ? AND rev = ?");
+  const hold = db.prepare("UPDATE versions SET doc = CAST(? AS TEXT) WHERE file = ? AND rev = ?");
   /** A damaged key takes no more Versions, so its file can still be edited: the next is a key. */
   const keyOrNone = (file: string, rev: number) => {
     try {
@@ -101,10 +105,11 @@ export function versionPacks(db: Database.Database) {
     reading = undefined;
     return { key: null, bytes: zstdCompressSync(bytes, { params }) };
   };
-  const packRow = db.transaction((file: string, rev: number, doc: string) => {
+  /** One transaction: a Version's text goes only as its pack, read back, gives the same bytes. */
+  const packRow = db.transaction((file: string, rev: number, doc: Buffer) => {
     const { key, bytes } = packed(file, rev, doc);
     put.run(file, rev, key, bytes);
-    const same = readerOf(file).at(rev, PACKED) === doc;
+    const same = readerOf(file).bytesAt(rev, PACKED_BYTES).equals(doc);
     if (!same) drop.run(file, rev);
     hold.run(same ? PACKED : doc, file, rev);
   });

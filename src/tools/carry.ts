@@ -50,13 +50,16 @@ export function makeCarry(core: Core) {
 
   /** A safety copy of the whole store. The timer and imports skip it when the newest copy
    * already holds the store as it is; before deleting for good a fresh copy is always made,
-   * so the file outlives the copy it is in by SAFETY_DAYS. */
+   * so the file outlives the copy it is in by SAFETY_DAYS. Before the store's last step only
+   * another copy made for it will do: a timer's may be packed already. */
   const safetyCopy = (reason: CopyReason, about?: string) =>
     Effect.gen(function* () {
       // Copies past their days go even when nothing changed since (the newest always stays).
       yield* kept(() => pruneCopies(dataDir, Date.now()));
       const fingerprint = yield* kept(() => db.fingerprint());
-      const newest = yield* kept(() => listCopies(dataDir)[0]);
+      const newest = yield* kept(() =>
+        listCopies(dataDir).find((copy) => reason !== "update" || copy.reason === "update"),
+      );
       const fresh = reason === "delete" || reason === "cleanup";
       if (!fresh && newest?.fingerprint === fingerprint) return newest;
       const made = yield* Effect.tryPromise({

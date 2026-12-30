@@ -1,7 +1,7 @@
 // Versions kept packed (src/store-pack.ts): each reads back as written whatever happens
 // between, and a damaged one is an error, never another design.
 import { createHash } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
+import { copyFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Database from "better-sqlite3";
@@ -9,7 +9,7 @@ import { afterEach, describe, expect, test } from "vitest";
 import { listCopies } from "../src/archive/safety.js";
 import { atOnce } from "../src/archive/steps.js";
 import { openStore } from "../src/store.js";
-import { STORE_VERSION } from "../src/store-open.js";
+import { STORE_VERSION, upgrade } from "../src/store-open.js";
 import { versionPacks, versionReader } from "../src/store-pack.js";
 import { backToText, DB, textLeft } from "./packs-fixture.js";
 
@@ -136,18 +136,81 @@ describe("a key other Versions are packed against", () => {
 });
 
 describe("a store from before Versions were packed", () => {
-  test("opens without a copy, its Versions untouched and readable", () => {
+  test("opens and works as it was left, until its Versions are packed", () => {
+    const dir = fresh();
+    filled(dir, 12).close();
+    backToText(dir);
+    const version = () => {
+      const raw = new Database(join(dir, DB), { readonly: true });
+      const at = raw.pragma("user_version", { simple: true });
+      raw.close();
+      return at;
+    };
+    const store = openStore(dir);
+    expect(store.waiting()).toBe(true);
+    // Every way a Version comes in keeps it as an older Screens reads it.
+    store.write("f1", 13, design(13), false, made);
+    store.create({ ...file, id: "f2", doc: design(2) });
+    const carried = { ...made, rev: 4, at: 4, doc: Buffer.from(design(4)) };
+    const row = { id: "f3", title: "f3", rev: 4, touched: false, doc: design(4) };
+    store.importFile({ ...row, versions: [carried], notes: [], assets: [] });
+    store.shrink();
+    const same = () => {
+      expect(docs(store)).toEqual(designs(13));
+      expect(store.version("f1", 13)).toBe(design(13));
+      expect(docs(store, "f2")).toEqual([design(2)]);
+      expect(docs(store, "f3")).toEqual([design(4)]);
+    };
+    same();
+    expect(listCopies(dir)).toEqual([]);
+    expect(version()).toBe(STORE_VERSION - 1);
+    expect(textLeft(join(dir, DB))).toBe(15);
+    atOnce(store.packOld());
+    expect(store.waiting()).toBe(false);
+    same();
+    store.close();
+    expect(version()).toBe(STORE_VERSION);
+    expect(textLeft(join(dir, DB))).toBe(0);
+  });
+
+  test("cut short after any step holds every Version whole, and is packed from there", () => {
     const dir = fresh();
     filled(dir, 12).close();
     backToText(dir);
     const store = openStore(dir);
-    expect(listCopies(dir)).toEqual([]);
-    expect(docs(store)).toEqual(designs(12));
-    expect(store.anyOld()).toBe(true);
+    const steps = store.packOld();
+    const left: number[] = [];
+    for (let done = false; !done; ) {
+      // What a kill leaves: the files as they are, the log never played in.
+      const cut = fresh();
+      for (const end of ["", "-wal"]) copyFileSync(join(dir, DB + end), join(cut, DB + end));
+      left.push(textLeft(join(cut, DB)));
+      const again = openStore(cut);
+      expect(docs(again)).toEqual(designs(12));
+      atOnce(again.packOld());
+      again.shrink();
+      expect(docs(again)).toEqual(designs(12));
+      again.close();
+      expect(textLeft(join(cut, DB))).toBe(0);
+      done = steps.next().done === true;
+    }
+    expect(left).toEqual(Array.from({ length: 13 }, (_, n) => 12 - n));
     store.close();
-    expect(textLeft(join(dir, DB))).toBe(12);
-    const raw = new Database(join(dir, DB), { readonly: true });
-    expect(raw.pragma("user_version", { simple: true })).toBe(STORE_VERSION);
+  });
+
+  test("keeps the text of a Version whose pack reads back otherwise by a single byte", () => {
+    const dir = fresh();
+    filled(dir, 3).close();
+    backToText(dir);
+    const raw = new Database(join(dir, DB));
+    // Bytes that are no UTF-8 read as the same words as others do: only the bytes tell.
+    const odd = Buffer.concat([Buffer.from('{"a":"'), Buffer.from([0xff]), Buffer.from('"}')]);
+    raw.prepare("UPDATE versions SET doc = CAST(? AS TEXT) WHERE rev = 2").run(odd);
+    upgrade(raw, STORE_VERSION - 1);
+    atOnce(versionPacks(raw).packOld());
+    const read = versionReader(raw, "f1").bytesAt;
+    const at = raw.prepare("SELECT CAST(doc AS BLOB) FROM versions WHERE rev = ?").pluck();
+    expect(read(2, at.get(2) as Buffer)).toEqual(odd);
     raw.close();
   });
 
@@ -171,7 +234,6 @@ describe("a store from before Versions were packed", () => {
     again.remove("f2");
     expect(docs(again)).toEqual(designs(13));
     atOnce(rest);
-    expect(again.anyOld()).toBe(false);
     again.shrink();
     expect(docs(again)).toEqual(designs(13));
     expect(docs(again, "f0")).toEqual([design(3)]);
@@ -209,8 +271,8 @@ describe("a store from before Versions were packed", () => {
     const dir = fresh();
     filled(dir, 12).close();
     backToText(dir);
-    openStore(dir).close();
     const db = new Database(join(dir, DB));
+    upgrade(db, STORE_VERSION - 1);
     const all = () => {
       const read = versionReader(db, "f1").at;
       const rows = db.prepare("SELECT rev, doc FROM versions ORDER BY rev").all();
@@ -294,8 +356,6 @@ describe("a damaged pack", () => {
     expect(() => store.version("f1", 12)).toThrow(/Version 12 .* damaged/);
     expect(() => store.allVersions("f1")).toThrow(/Version 12 .* damaged/);
     expect(store.version("f1", 11)).toBe(design(11));
-    // Nothing is left to pack of it, so no check copies or packs again for it.
-    expect(store.anyOld()).toBe(false);
     store.close();
   });
 });

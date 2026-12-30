@@ -213,6 +213,11 @@ export function copiesToDrop(copies: readonly CopyInfo[], now: number): string[]
   });
 }
 
+/** A copy made before Screens changed how it keeps files: an older Screens opens it in the
+ * store's place, so it stays as it is for its days. */
+export const isWayBack = (copy: CopyInfo, now: number): boolean =>
+  copy.reason === "update" && now - copy.at <= SAFETY_DAYS * DAY;
+
 /** A copy cut short (a crash mid-copy) leaves a hidden folder; one over an hour old goes. */
 const PART_STALE_MS = 60 * 60 * 1000;
 

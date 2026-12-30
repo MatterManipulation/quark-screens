@@ -159,12 +159,13 @@ export function libraryTrash(core: Core, carry: Carry) {
   };
 }
 
-/** Packs what is still text, never before a whole copy holds it, and gives the disk back. Cut
- * short or without room, each Version stays readable as it is and the next check goes on; the
- * rest of this one still runs. */
+/** Packs what is still text and gives the disk back. Before the first of it the store is copied
+ * whole, as an older Screens opens it; without room for that copy nothing is changed. Cut short,
+ * each Version stays readable as it is and the next check goes on; the rest of this one still
+ * runs. */
 const packVersions = (core: Core, carry: Carry) =>
   Effect.gen(function* () {
-    if (yield* kept(core.db.anyOld)) yield* carry.safetyCopy("timer");
+    if (yield* kept(core.db.waiting)) yield* carry.safetyCopy("update");
     yield* inTurns(core.db.packOld(), kept);
     yield* core.lane.withPermit(kept(core.db.shrink));
   }).pipe(

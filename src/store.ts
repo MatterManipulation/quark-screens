@@ -12,7 +12,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { openDatabase } from "./store-open.js";
+import { openDatabase, STORE_VERSION, upgrade } from "./store-open.js";
 import { versionPacks, versionReader } from "./store-pack.js";
 
 export type Author = {
@@ -123,7 +123,13 @@ export function openStore(dataDir: string) {
   const assetsDir = join(dataDir, "assets");
   mkdirSync(assetsDir, { recursive: true, mode: 0o700 });
   const db = openDatabase(dataDir);
-  const packs = versionPacks(db);
+  let packing: ReturnType<typeof versionPacks> | undefined;
+  /** None while the store waits for its last step (store-open.ts): Versions are kept as text. */
+  const packs = () => {
+    if (!packing && db.pragma("user_version", { simple: true }) === STORE_VERSION)
+      packing = versionPacks(db);
+    return packing;
+  };
 
   const q = {
     files: db.prepare(
@@ -216,6 +222,7 @@ export function openStore(dataDir: string) {
     id: string,
     v: { rev: number; at: number; doc: string | Buffer } & VersionMeta,
   ) => {
+    const packed = packs();
     q.insertVersion.run(
       id,
       v.rev,
@@ -223,10 +230,10 @@ export function openStore(dataDir: string) {
       v.by && JSON.stringify(v.by),
       v.note,
       v.kind,
-      packs.held,
+      packed ? packed.held : v.doc.toString(),
       savedFlag(v),
     );
-    packs.add(id, v.rev, v.doc);
+    packed?.add(id, v.rev, v.doc);
   };
   const insertFile = (row: ImportedFile, now: number) => {
     q.insertImported.run(row.id, row.title, now, now, row.rev, row.touched ? 1 : 0, row.doc);
@@ -362,10 +369,15 @@ export function openStore(dataDir: string) {
       const row = q.version.get(id, rev) as { doc: string } | undefined;
       return row && versionReader(db, id).at(rev, row.doc);
     },
-    /** Packs the Versions an older Screens kept as text, one a step (store-pack.ts). */
-    packOld: packs.packOld,
-    anyOld: packs.anyOld,
-    shrink: packs.shrink,
+    /** Whether it is still as an older Screens left it: a whole copy comes before packOld. */
+    waiting: () => packs() === undefined,
+    /** Packs the Versions an older Screens kept as text, one a step (store-pack.ts), after the
+     * store's last step if that waited. */
+    *packOld() {
+      if (!packs()) upgrade(db, STORE_VERSION - 1);
+      yield* packs()?.packOld() ?? [];
+    },
+    shrink: () => packs()?.shrink(),
     proposals(file: string): ProposalRow[] {
       return (q.proposals.all(file) as RawProposal[]).map((row) => ({
         ...row,

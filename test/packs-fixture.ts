@@ -17,7 +17,7 @@ export function backToText(dir: string) {
   const raw = new Database(join(dir, DB));
   const put = raw.prepare("UPDATE versions SET doc = ? WHERE file = ? AND rev = ?");
   for (const { id, rev, doc } of texts) put.run(doc, id, rev);
-  raw.exec("DROP TABLE packs");
+  raw.exec("DROP TABLE IF EXISTS packs");
   raw.pragma("user_version = 6");
   raw.close();
 }

@@ -9,16 +9,19 @@ import * as Effect from "effect/Effect";
 import { StoreFailed } from "../service.js";
 import { STORE_VERSION, upgrade, versionOf } from "../store-open.js";
 import { PACKED, versionPacks } from "../store-pack.js";
-import { copyDbName, listCopies, SAFETY_FOLDER } from "./safety.js";
+import { copyDbName, isWayBack, listCopies, SAFETY_FOLDER } from "./safety.js";
 import { inTurns, type Steps } from "./steps.js";
 
 const kept = <A>(action: () => A) =>
   Effect.try({ try: action, catch: (cause) => new StoreFailed({ cause }) });
 
-/** Packs each copy still kept whole, the newest first; one that can't be packed stays as it is. */
+/** Packs each copy still kept whole, the newest first, but the one to go back with; one that
+ * can't be packed stays as it is. */
 export const packCopies = (dataDir: string) =>
   Effect.gen(function* () {
-    for (const { name } of listCopies(dataDir)) {
+    for (const copy of listCopies(dataDir)) {
+      if (isWayBack(copy, Date.now())) continue;
+      const { name } = copy;
       const file = join(dataDir, SAFETY_FOLDER, name, copyDbName);
       yield* packCopy(file).pipe(
         Effect.catch((failure) =>

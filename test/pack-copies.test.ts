@@ -174,7 +174,7 @@ test.each([1, 2, 3, 4, 5, 6])("a copy from version %i keeps every row and column
   backToText(dir);
   backToVersion(join(dir, DB), at);
   const raw = new Database(join(dir, DB));
-  await takeCopy(dir, "update", (target) => raw.backup(target));
+  await takeCopy(dir, "timer", (target) => raw.backup(target));
   raw.close();
   const [path = ""] = copyDbs(dir);
   const before = contents(path);
@@ -296,31 +296,101 @@ test("a copy that can't be packed stays as it was, and the next is still packed"
   expect(held(dir, other).versions).toEqual(before.versions);
 });
 
-test("the first check copies the text once, packs all, and the next finds nothing to do", async () => {
-  const dir = await older(0);
+/** The version the database at `path` is at. */
+const versionAt = (path: string) => {
+  const db = new Database(path, { readonly: true });
+  const at = db.pragma("user_version", { simple: true });
+  db.close();
+  return at;
+};
+const DAY = 24 * 60 * 60 * 1000;
+
+test("the first check keeps the store whole as an older Screens opens it, then packs the rest", async () => {
+  const dir = await older(1);
+  const before = contents(join(dir, DB));
   const store = openStore(dir);
-  const heldFirst: number[] = [];
+  const heldFirst: unknown[] = [];
   const packOld = function* () {
-    heldFirst.push(...copyDbs(dir).map(textLeft));
+    heldFirst.push(...listCopies(dir).map(({ reason }) => reason), versionAt(join(dir, DB)));
     yield* store.packOld();
   };
   const core = await coreOn(dir, { ...store, packOld });
   const carry = makeCarry(core);
   await run(safetyCheck(core, carry));
-  expect(heldFirst).toEqual([COUNT]);
+  expect(heldFirst).toEqual(["update", "timer", STORE_VERSION - 1]);
   const copies = listCopies(dir);
-  expect(copies).toHaveLength(1);
-  expect(textLeft(copyDbs(dir)[0] as string)).toBe(0);
+  const [back = "", packed = ""] = copyDbs(dir);
+  const asLeft = () => {
+    expect(versionAt(back)).toBe(STORE_VERSION - 1);
+    expect(textLeft(back)).toBe(COUNT);
+    expect(contents(back)).toEqual(before);
+  };
+  asLeft();
+  expect(textLeft(packed)).toBe(0);
   expect(textLeft(join(dir, DB))).toBe(0);
-  expect(store.allVersions("f1").map((version) => version.doc.toString())).toEqual(expected);
-  const at = copyDbs(dir).map((path) => statSync(path).ino);
+  expect(contents(join(dir, DB))).toEqual(before);
+  // The next finds nothing to do; after an edit, the copy it takes is a packed one.
   await run(safetyCheck(core, carry));
   expect(listCopies(dir)).toEqual(copies);
-  expect(copyDbs(dir).map((path) => statSync(path).ino)).toEqual(at);
+  store.write("f1", COUNT + 1, design(1), true, { by: null, note: "", kind: "agent" });
+  await run(safetyCheck(core, carry));
+  expect(listCopies(dir).map(({ reason }) => reason)).toEqual(["timer", "update", "timer"]);
+  expect(copyDbs(dir).map(textLeft)).toEqual([0, COUNT, 0]);
+  asLeft();
+  // Put in the store's place, it is the store as it was, and is taken up again from there.
+  store.close();
+  copyFileSync(back, join(dir, DB));
+  const again = openStore(dir);
+  expect(again.waiting()).toBe(true);
+  expect(again.allVersions("f1").map((version) => version.doc.toString())).toEqual(expected);
+  again.close();
+});
+
+test("the copy to go back with goes after its days, or is packed while it is the newest", async () => {
+  const dir = await older(0);
+  const store = openStore(dir);
+  const core = await coreOn(dir, store);
+  const carry = makeCarry(core);
+  await run(safetyCheck(core, carry));
+  const [copy] = listCopies(dir);
+  if (!copy) throw new Error("no copy");
+  const aged = (days: number) =>
+    writeFileSync(
+      join(dir, "safety", copy.name, "copy.json"),
+      JSON.stringify({ ...copy, at: Date.now() - days * DAY }),
+    );
+  aged(13.9);
+  await run(safetyCheck(core, carry));
+  expect(copyDbs(dir).map(textLeft)).toEqual([COUNT]);
+  aged(14.1);
+  await run(safetyCheck(core, carry));
+  expect(copyDbs(dir).map(textLeft)).toEqual([0]);
+  store.write("f1", COUNT + 1, design(1), true, { by: null, note: "", kind: "agent" });
+  await run(safetyCheck(core, carry));
+  expect(listCopies(dir).map(({ reason }) => reason)).toEqual(["timer"]);
   store.close();
 });
 
-test("without room for the copy that comes first only the packing waits, and old copies make room", async () => {
+test("a check stopped between its copy and the packing uses that copy the next time", async () => {
+  const dir = await older(0);
+  const store = openStore(dir);
+  const packOld = function* () {
+    yield* [];
+    throw new Error("stopped");
+  };
+  const stopped = await coreOn(dir, { ...store, packOld } as Store);
+  await run(safetyCheck(stopped, makeCarry(stopped)));
+  expect(store.waiting()).toBe(true);
+  const made = listCopies(dir);
+  expect(made.map(({ reason }) => reason)).toEqual(["update"]);
+  const core = await coreOn(dir, store);
+  await run(safetyCheck(core, makeCarry(core)));
+  expect(listCopies(dir)).toEqual(made);
+  expect(textLeft(join(dir, DB))).toBe(0);
+  store.close();
+});
+
+test("without room for the copy that comes first the store stays as it was, and old copies make room", async () => {
   const dir = await older(1);
   const store = openStore(dir);
   store.create({ id: "old", title: "Old", doc: design(1), by: null, touched: false, note: "Made" });
@@ -337,10 +407,12 @@ test("without room for the copy that comes first only the packing waits, and old
   await run(safetyCheck(core, makeCarry(core)));
   // The older copy was packed before the first full one was tried.
   expect(leftThen[0]).toBe(0);
+  expect(versionAt(join(dir, DB))).toBe(STORE_VERSION - 1);
   expect(textLeft(join(dir, DB))).toBe(COUNT);
   expect(store.row("old")).toBeUndefined();
   expect(store.allVersions("f1").map((version) => version.doc.toString())).toEqual(expected);
   await run(safetyCheck(core, makeCarry(core)));
+  expect(listCopies(dir)[0]?.reason).toBe("update");
   expect(textLeft(join(dir, DB))).toBe(0);
   expect(store.allVersions("f1").map((version) => version.doc.toString())).toEqual(expected);
   store.close();
@@ -363,7 +435,8 @@ test("without room to pack or to shrink, the store reads on and the check does t
     expect(store.allVersions("f1").map((version) => version.doc.toString())).toEqual(expected);
     // The deleted file past its days went, after a copy; the copies were packed.
     expect(store.row("old")).toBeUndefined();
-    for (const path of copyDbs(dir)) expect(textLeft(path)).toBe(0);
+    for (const { name, reason } of listCopies(dir))
+      if (reason !== "update") expect(textLeft(join(dir, "safety", name, DB))).toBe(0);
   }
   store.close();
 });

@@ -262,6 +262,14 @@ export const OpenFile = Schema.Struct({
 });
 export type OpenFile = typeof OpenFile.Type;
 
+/** What a card at rest draws (src/model/still.ts). */
+const StillFile = Schema.Struct({
+  drawn: Parts,
+  /** The names of all the file's screens, as JSON text. */
+  names: Schema.String,
+});
+export type StillFile = typeof StillFile.Type;
+
 export const VersionWire = Schema.Struct({
   rev,
   at: Schema.Finite,
@@ -293,6 +301,8 @@ export const Library = defineService("library", {
     trash: Schema.Array(DeletedSummary),
   }),
   file: { input: { file: id }, state: Schema.NullOr(OpenFile) },
+  /** One screen of a file to look at (its first without `screen`), not to change. */
+  still: { input: { file: id, screen: optional(id) }, state: Schema.NullOr(StillFile) },
   /** A file once, its design whole as JSON text. */
   open: {
     input: { file: id },

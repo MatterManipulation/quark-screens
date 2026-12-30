@@ -17,7 +17,7 @@ export function useParts(parts: Parts | undefined): DesignFile | undefined {
 }
 
 /** What Keep would make of the option, over the file as it is saved now. */
-export function useOptionDoc(open: OpenFile, option: OptionWire | undefined) {
-  const patch = option?.patch;
-  return useMemo(() => patch && readParts({ ...open.doc, ...patch }, open.doc), [open.doc, patch]);
+export function useOptionDoc(open: OpenFile | undefined, option: OptionWire | undefined) {
+  const [doc, patch] = [open?.doc, option?.patch];
+  return useMemo(() => doc && patch && readParts({ ...doc, ...patch }, doc), [doc, patch]);
 }

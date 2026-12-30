@@ -37,7 +37,7 @@ export function registerFonts(): Promise<void> {
 
 /** Register any project-uploaded WOFF2 fonts in `doc.assets` so live views and captures use them. */
 export function registerDocFonts(
-  doc: DesignFile | undefined,
+  doc: Pick<DesignFile, "assets"> | undefined,
   assetUrl: (id: string) => string | undefined,
 ): Promise<void> {
   if (typeof FontFace === "undefined" || typeof document === "undefined" || !doc?.assets)

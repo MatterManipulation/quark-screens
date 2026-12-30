@@ -4,6 +4,7 @@
 // the components' IDs in order. A part none of them names is not in the design, so taking a
 // screen, a component or a key out sends no more than that.
 import { like } from "./like.js";
+import type { Drawn } from "./still.js";
 import type { DesignFile, Page } from "./types.js";
 
 /** JSON texts by part: `keys`, `pages`, `tokens`…, `screen:<id>` and `component:<id>`. */
@@ -14,7 +15,7 @@ type PageOrder = Omit<Page, "screens"> & { readonly screens: readonly string[] }
 const screenPart = (id: string) => `screen:${id}`;
 const componentPart = (id: string) => `component:${id}`;
 
-function split(doc: DesignFile): Values {
+function split(doc: Drawn): Values {
   const own = Object.entries(doc).filter(([, value]) => value !== undefined);
   return {
     ...Object.fromEntries(own),
@@ -51,8 +52,7 @@ function join(values: Values, held?: DesignFile): DesignFile {
 const each = <A, B>(from: Readonly<Record<string, A>>, to: (value: A, part: string) => B) =>
   Object.fromEntries(Object.entries(from).map(([part, value]) => [part, to(value, part)]));
 
-export const partsOf = (doc: DesignFile): Parts =>
-  each(split(doc), (value) => JSON.stringify(value));
+export const partsOf = (doc: Drawn): Parts => each(split(doc), (value) => JSON.stringify(value));
 
 /** The parts of `next` that `base` doesn't have the same. */
 export function patchOf(base: DesignFile, next: DesignFile): Parts {

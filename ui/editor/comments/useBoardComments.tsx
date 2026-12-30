@@ -33,7 +33,11 @@ const spoken = (id: string) => {
 
 /** Where a pointed spot is, in words: the layer's, or the region's screen. `place` names
  * the screen when the caller already has its words (Try it's title). */
-export function draftWords(doc: DesignFile | undefined, at: Pointed, place?: string): string {
+export function draftWords(
+  doc: Pick<DesignFile, "pages"> | undefined,
+  at: Pointed,
+  place?: string,
+): string {
   const screen = doc ? screenById(doc, at.screen) : undefined;
   const state = at.state ? screen?.states?.find((item) => item.id === at.state)?.name : undefined;
   const where = place ?? [screen?.name, state].filter(Boolean).join(" · ");

@@ -21,7 +21,7 @@ export type Kept = {
 
 type Problem = { readonly message?: string };
 
-export function useKept({ id: file, rev, doc }: OpenFile) {
+export function useKept(open: OpenFile | undefined) {
   const [kept, setKept] = useState<Kept>();
   const [problem, setProblem] = useState<string>();
   const save = useCall(Library.save);
@@ -41,11 +41,11 @@ export function useKept({ id: file, rev, doc }: OpenFile) {
   }, []);
 
   const undo = useCallback(async () => {
-    if (!kept) return;
+    if (!kept || !open) return;
     const result = await save.run({
-      file,
+      file: open.id,
       base: kept.rev,
-      patch: patchOf(readParts(doc), readParts(kept.before)),
+      patch: patchOf(readParts(open.doc), readParts(kept.before)),
       note: `Undid ${kept.by}'s change`,
     });
     if (result.ok) {
@@ -55,11 +55,11 @@ export function useKept({ id: file, rev, doc }: OpenFile) {
     }
     const failed = (result as { problem?: Problem }).problem;
     setProblem(failed?.message ?? "Screens couldn't undo that.");
-  }, [file, doc, kept, save]);
+  }, [open, kept, save]);
 
   return {
     /** Offered only while the file is still at the revision Keep made. */
-    kept: canUndoKeep(kept, rev) ? kept : undefined,
+    kept: canUndoKeep(kept, open?.rev) ? kept : undefined,
     remember,
     undo,
     busy: save.busy,

@@ -53,7 +53,7 @@ function reading(
         { row: { id, rev }, doc: decodeDoc(text(id, rev) ?? "") },
       ]),
     ),
-    held: new Map(open.map((file) => [file, new Set([{}])])),
+    followed: new Map(open.map((file) => [file, new Set([{}])])),
     versionRead,
     lastAct: new Map(),
     commit: (_entry: unknown, doc: DesignFile) => Effect.sync(() => committed.push(doc)),

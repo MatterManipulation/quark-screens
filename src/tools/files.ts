@@ -10,6 +10,7 @@ import { assetExtensions } from "../model/files.js";
 import { isIcon } from "../model/icons.js";
 import { withPatch } from "../model/parts.js";
 import { blankFile, type StarterName } from "../model/starters.js";
+import { stillOf } from "../model/still.js";
 import { checkFile } from "../model/validate.js";
 import {
   AssetRefused,
@@ -22,7 +23,16 @@ import {
 import { fallbackFontFamily } from "../woff2.js";
 import type { Carry } from "./carry.js";
 import type { Core } from "./core.js";
-import { authorOf, encode, type InputOf, json, oneLine, readPicture, store } from "./shared.js";
+import {
+  authorOf,
+  type Entry,
+  encode,
+  type InputOf,
+  json,
+  oneLine,
+  readPicture,
+  store,
+} from "./shared.js";
 import { daysLeft } from "./trash.js";
 
 type LibraryIn<K extends keyof Handlers<typeof Library>> = InputOf<Handlers<typeof Library>, K>;
@@ -31,7 +41,7 @@ type DesignIn<K extends keyof Handlers<typeof Design>> = InputOf<Handlers<typeof
 /** The window's files: open, follow, save, rename, copy, archive, and pictures (Delete and
  * Deleted are in trash.ts). */
 export function libraryFiles(core: Core) {
-  const { db, lane, library, held, aboutOf, openOf, announce, commit, personVersion, titled } =
+  const { db, lane, library, follow, aboutOf, openOf, announce, commit, personVersion, titled } =
     core;
   const freeTitle = (stem: string) => {
     for (let n = 1; ; n++) {
@@ -42,18 +52,14 @@ export function libraryFiles(core: Core) {
   };
   return {
     file: Effect.fn(function* ({ file }: LibraryIn<"file">) {
-      const entry = library.get(file);
-      const state = yield* State.memory(Library.file, entry ? openOf(entry) : null);
-      const set = held.get(file) ?? new Set();
-      set.add(state);
-      held.set(file, set);
-      yield* Effect.addFinalizer(() =>
-        Effect.sync(() => {
-          set.delete(state);
-          if (!set.size) core.versionRead.delete(file);
-        }),
-      );
-      return { state };
+      const read = (entry: Entry | undefined) => (entry ? openOf(entry) : null);
+      const state = yield* State.memory(Library.file, read(library.get(file)));
+      return yield* follow(file, state, read);
+    }),
+    still: Effect.fn(function* ({ file, screen }: LibraryIn<"still">) {
+      const read = (entry: Entry | undefined) => (entry ? stillOf(entry.doc, screen) : null);
+      const state = yield* State.memory(Library.still, read(library.get(file)));
+      return yield* follow(file, state, read);
     }),
     open: Effect.fn(function* ({ file }: LibraryIn<"open">) {
       const entry = library.get(file);

@@ -1,4 +1,4 @@
-import { Call, Gluons, Quark, type QuarkState, State } from "@matter/sdk/backend";
+import { Call, Gluons, Quark, State } from "@matter/sdk/backend";
 import * as Effect from "effect/Effect";
 import * as Semaphore from "effect/Semaphore";
 import { makeNotes } from "../comments.js";
@@ -22,6 +22,13 @@ import {
 import { type Author, openStore, type VersionMeta, type VersionRow } from "../store.js";
 import { mend, mendRows } from "./live.js";
 import { decodeDoc, type Entry, encode, gluonId, sameAuthor, store } from "./shared.js";
+
+/** What `follow` uses of a file's live state. */
+type Following<A> = {
+  readonly get: Effect.Effect<unknown>;
+  readonly set: (value: A | null) => Effect.Effect<void>;
+  readonly change: (change: (draft: object) => void) => Effect.Effect<void>;
+};
 
 /** What every tool shares: the store, the files and proposals held in memory, and the
  * helpers that change them. Built once as the quark starts. */
@@ -142,9 +149,33 @@ export const makeCore = Effect.gen(function* () {
     };
   };
   const files = yield* State.memory(Library.files, summaries());
-  const held = new Map<string, Set<QuarkState<typeof Library.file>>>();
-  /** The saved Version read last of each file a window has open: the next is mostly the same. */
+  /** What brings each live state of a file up to date with it. */
+  const followed = new Map<string, Set<(entry: Entry | undefined) => Effect.Effect<void>>>();
+  /** The saved Version read last of each file a window or a card follows: the next is mostly the same. */
   const versionRead = new Map<string, { readonly rev: number; readonly doc: DesignFile }>();
+  /** Keeps `state` at what `read` makes of the file, or of its being gone, while it is followed. */
+  const follow = <A extends object, S extends Following<A>>(
+    file: string,
+    state: S,
+    read: (entry: Entry | undefined) => A | null,
+  ) => {
+    const update = (entry: Entry | undefined) =>
+      Effect.gen(function* () {
+        const next = read(entry);
+        if (next && (yield* state.get)) yield* state.change((draft) => mend(draft, next));
+        else yield* state.set(next);
+      });
+    const updates = followed.get(file) ?? new Set();
+    updates.add(update);
+    followed.set(file, updates);
+    const stop = Effect.addFinalizer(() =>
+      Effect.sync(() => {
+        updates.delete(update);
+        if (!updates.size) versionRead.delete(file);
+      }),
+    );
+    return Effect.as(stop, { state });
+  };
 
   const aboutOf = (entry: Entry): Omit<OpenFile, "doc"> => ({
     id: entry.row.id,
@@ -169,11 +200,7 @@ export const makeCore = Effect.gen(function* () {
         mendRows(draft.files, listed.files);
         mendRows(draft.trash, listed.trash);
       });
-      for (const state of held.get(id) ?? []) {
-        const open = entry ? openOf(entry) : null;
-        if (open && (yield* state.get)) yield* state.change((draft) => mend(draft, open));
-        else yield* state.set(open);
-      }
+      for (const update of followed.get(id) ?? []) yield* update(entry);
       yield* Gluons.changed("design");
     });
 
@@ -352,7 +379,8 @@ export const makeCore = Effect.gen(function* () {
     tookBack,
     summaries,
     files,
-    held,
+    followed,
+    follow,
     versionRead,
     aboutOf,
     openOf,

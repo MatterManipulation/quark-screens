@@ -25,13 +25,13 @@ const fits = (answer: unknown) => Buffer.byteLength(encode(answer)) <= answerRoo
 /** The window's Versions: list, read, restore and save one. */
 export function libraryVersions(core: Core) {
   const { db, lane, library, sinceVersion, commit, cutVersion, lastAct, announce } = core;
-  const { held, versionRead } = core;
+  const { followed, versionRead } = core;
   /** The Version at `rev`, read as the one before it, or the file, but for what differs. */
   const versionAt = ({ row, doc: now }: Entry, rev: number) => {
     const text = db.version(row.id, rev);
     const doc = text && decodeDoc(text, versionRead.get(row.id)?.doc ?? now);
     if (!doc) return undefined;
-    if (held.get(row.id)?.size) versionRead.set(row.id, { rev, doc });
+    if (followed.get(row.id)?.size) versionRead.set(row.id, { rev, doc });
     return doc;
   };
   return {

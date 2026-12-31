@@ -31,6 +31,7 @@
     "height": 760
   },
   "files": [
+    "assets/measured-worker.js",
     "assets/fonts/instrument-sans.woff2",
     "assets/fonts/instrument-sans-italic.woff2",
     "assets/fonts/inter.woff2",

@@ -16,6 +16,7 @@ import { layerBoxes, listedBoxes } from "./boxes.js";
 import { compare, setFileUrl } from "./compare.js";
 import { registerDocFonts, registerFonts } from "./fonts.js";
 import { measure } from "./measure.js";
+import { lanes } from "./measured-host.js";
 import { settleMotions } from "./motion-capture.js";
 import { dataUrl, freeze, rasterize, settlePictures } from "./raster.js";
 import { placeForPicture } from "./scroll.js";
@@ -65,6 +66,8 @@ async function draw(
   job: Job,
   surfaces: HTMLElement[],
   assetUrl: (id: string) => string | undefined,
+  /** Aborted once nobody waits for the picture: it ran out of time, or a case failed. */
+  signal: AbortSignal,
 ): Promise<{ png: string; report: PictureReport }> {
   const file = job.file as DesignFile;
   await registerFonts();
@@ -133,12 +136,11 @@ async function draw(
     context.fillStyle = pictureSheet.ground;
     context.fillRect(0, 0, canvas.width, canvas.height);
   }
+  const images: HTMLImageElement[] = [];
   const diffs: (CaseDiff | undefined)[] = [];
   let picture = canvas;
-  for (const [index, frame] of frames.entries()) {
+  const drawCase = async (index: number, frame: (typeof frames)[number]) => {
     const c = cell[index] as DOMRect;
-    const x = single ? 0 : (index % columns) * (cellW + gap);
-    const y = single ? 0 : Math.floor(index / columns) * (cellH + label + gap);
     const image = await rasterize(
       frame.frozen.markup,
       frame.rect.width,
@@ -146,6 +148,7 @@ async function draw(
       scale,
       frame.crop,
     );
+    signal.throwIfAborted();
     // Each case against its own reference; one case alone shows ours, the reference and
     // the difference side by side.
     const own = document.createElement("canvas");
@@ -162,6 +165,7 @@ async function draw(
           file,
           layers: frame.boxes ?? [],
           tolerance: job.tolerance ?? 1,
+          signal,
           ...(frame.item.declared && { declared: frame.item.declared }),
           ...(frame.crop && {
             view: {
@@ -175,20 +179,39 @@ async function draw(
           ...(job.maxPixels !== undefined && { maxPixels: job.maxPixels }),
         })
       : undefined;
-    diffs.push(compared?.report);
+    images[index] = image;
+    diffs[index] = compared?.report;
     if (single && compared) picture = compared.canvas;
+  };
+  // Comparisons run in workers, so several at once; plain cases gain nothing from it.
+  const left = [...frames.entries()];
+  const lane = async () => {
+    for (let next = left.shift(); next; next = left.shift()) {
+      signal.throwIfAborted();
+      await drawCase(...next);
+    }
+  };
+  await Promise.all(
+    Array.from({ length: frames.some((frame) => frame.item.ref) ? lanes : 1 }, lane),
+  );
+  // Painted in order: a long label reaches into the next cell.
+  for (const [index, frame] of frames.entries()) {
+    const c = cell[index] as DOMRect;
+    const x = single ? 0 : (index % columns) * (cellW + gap);
+    const y = single ? 0 : Math.floor(index / columns) * (cellH + label + gap);
+    const diff = diffs[index];
     if (!single) {
       context.fillStyle = pictureSheet.ink;
       context.font = `500 ${13 * scale}px "Instrument Sans", sans-serif`;
       const words = caseLabel(file, frame.item);
       context.fillText(
-        compared ? `${words} · ${compared.report.verdict} (${compared.report.mismatch}%)` : words,
+        diff ? `${words} · ${diff.verdict} (${diff.mismatch}%)` : words,
         x * scale,
         (y + 18) * scale,
       );
     }
     context.drawImage(
-      image,
+      images[index] as HTMLImageElement,
       x * scale,
       (y + (single ? 0 : label)) * scale,
       c.width * scale,
@@ -246,22 +269,24 @@ function Drawing({ job, fileUrl }: { job: Job; fileUrl: (path: string) => string
     [file, job.assets, fileUrl],
   );
   useLayoutEffect(() => {
-    let live = true;
+    const stop = new AbortController();
+    const { signal } = stop;
     const surfaces = [
       ...(holder.current?.querySelectorAll<HTMLElement>(":scope > .screens-art") ?? []),
     ];
-    draw(job, surfaces, assetUrl).then(
-      ({ png, report }) => live && void run({ id: job.id, png, report: report as never }),
-      (error: unknown) =>
-        live &&
+    draw(job, surfaces, assetUrl, signal).then(
+      ({ png, report }) => signal.aborted || void run({ id: job.id, png, report: report as never }),
+      (error: unknown) => {
+        if (signal.aborted) return;
+        // One case failed: the others stop too.
+        stop.abort();
         void run({
           id: job.id,
           failed: (error instanceof Error ? error.message : "drawing stopped.").slice(0, 300),
-        }),
+        });
+      },
     );
-    return () => {
-      live = false;
-    };
+    return () => stop.abort();
   }, [job, run, assetUrl]);
   // Laid out at exactly 1×, whatever Matter's zoom, density or screen: the picture lays the
   // frozen copy out again at 1×, so a layout made at another zoom wraps words differently.

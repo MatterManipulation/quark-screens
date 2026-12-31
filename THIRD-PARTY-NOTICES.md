@@ -106,7 +106,7 @@ SOFTWARE.
 
 ## pixelmatch (ISC)
 
-`look` compares a design with its reference picture using pixelmatch 8.0.0 (https://github.com/mapbox/pixelmatch), ISC licence, Copyright (c) 2025, Mapbox.
+`look` compares a design with its reference picture using pixelmatch 8.0.0 (https://github.com/mapbox/pixelmatch), ISC licence, Copyright (c) 2025, Mapbox. It is built into `assets/measured-worker.js`, which carries the licence text at its top.
 
 ## SQLite
 

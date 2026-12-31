@@ -6,7 +6,7 @@ import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Ref from "effect/Ref";
 import * as TestClock from "effect/testing/TestClock";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { answerBudget, sizeOf } from "../src/answer-budget.js";
 import { componentBoxes } from "../src/look.js";
 import { boxesPage, boxWords, factsPage, firstPage } from "../src/look-pages.js";
@@ -16,6 +16,11 @@ import type { Core } from "../src/tools/core.js";
 import { designLook } from "../src/tools/look.js";
 import { captureScale } from "../ui/art/capture.js";
 import { compare, sheetLayout } from "../ui/art/compare.js";
+
+// Node has no Worker: the same work, in this thread.
+vi.mock("../ui/art/measured-host.js", async () => ({
+  measuredApart: (await import("../ui/art/measured.js")).measured,
+}));
 
 const doc = {
   format: 2,
@@ -623,6 +628,7 @@ describe("look picture scale budget", () => {
         file: refFile,
         layers: [{ id: "card", x: 10, y: 10, w: 40, h: 30, kind: "shape" as const }],
         tolerance: 1,
+        signal: new AbortController().signal,
       };
       const withDetail = await compare(baseJob);
       const budgeted = await compare({ ...baseJob, maxPixels: 20_000 });

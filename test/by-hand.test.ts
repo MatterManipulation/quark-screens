@@ -312,6 +312,56 @@ describe("copy and paste", () => {
     expect(findNode(screenOf(after, "home").root, "tag")?.type).toBe("instance");
   });
 
+  test("a pasted component brings what only its variants draw", () => {
+    const from: DesignFile = {
+      ...file(),
+      assets: {
+        mark: { name: "Mark.png", type: "image/png", w: 24, h: 24, bytes: 64 },
+        studio: {
+          name: "Studio.woff2",
+          type: "font/woff2",
+          w: 0,
+          h: 0,
+          bytes: 64,
+          family: "Studio",
+        },
+      },
+      components: {
+        chip: { name: "Chip", root: card("root", "New") },
+        row: {
+          name: "Row",
+          root: { id: "root", type: "frame", children: [] },
+          props: {
+            state: {
+              kind: "variant",
+              options: ["rest", "unread"],
+              default: "rest",
+              deltas: {
+                unread: {
+                  add: [
+                    { id: "chip", type: "instance", of: "chip" },
+                    { id: "mark", type: "image", src: "mark", w: 24, h: 24 },
+                    { id: "words", type: "text", text: "Mira", family: "Studio" },
+                  ],
+                },
+              },
+            },
+          },
+        },
+      },
+    };
+    const row: Node = { id: "row", type: "instance", of: "row" };
+    const tree: Node = { id: "root", type: "frame", children: [row] };
+    const clip = copyLayers(from, "f1", "home", tree, ["row"], "s5");
+    expect(Object.keys(clip?.components ?? {})).toEqual(["row", "chip"]);
+    expect(Object.keys(clip?.assets ?? {}).sort()).toEqual(["mark", "studio"]);
+    expect(Object.keys(clip?.tokens ?? {}).sort()).toEqual([
+      "color.card",
+      "color.ink",
+      "color.text",
+    ]);
+  });
+
   test("a paste and a duplicate are one undo step each: one batch", () => {
     const doc = file();
     const tree = screenOf(doc, "home").root;

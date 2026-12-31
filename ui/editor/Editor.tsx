@@ -380,7 +380,10 @@ export function EditorPlace({ params, client }: PlaceProps<typeof views, "main">
     [computerOn, navigate],
   );
   // Versions beside the work: a saved Version picked there shows on the board, read only.
-  const versions = useVersionView(fileId, doc ? { rev: design.rev, doc } : undefined);
+  const versions = useVersionView(
+    fileId,
+    doc ? { rev: design.rev, doc, ...(design.open && { saved: design.open }) } : undefined,
+  );
   const onVersion = design.open !== null && versions.showing !== undefined;
   const [versionsAsk, setVersionsAsk] = useState(0);
   const closeVersions = versions.close;
@@ -952,7 +955,7 @@ export function EditorPlace({ params, client }: PlaceProps<typeof views, "main">
           ? `design-${designAsk}`
           : undefined;
   // A saved Version on the board in the file's place, at the page the file shows.
-  const versionDoc = onVersion && versions.doc.kind === "ready" ? versions.doc.doc : undefined;
+  const versionDoc = onVersion ? versions.board?.doc : undefined;
   const versionPage = versionDoc
     ? (versionDoc.pages.find((item) => item.id === page?.id) ?? versionDoc.pages[0])
     : undefined;

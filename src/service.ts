@@ -262,6 +262,14 @@ export const OpenFile = Schema.Struct({
 });
 export type OpenFile = typeof OpenFile.Type;
 
+/** What a card at rest draws (src/model/still.ts). */
+const StillFile = Schema.Struct({
+  drawn: Parts,
+  /** The names of all the file's screens, as JSON text. */
+  names: Schema.String,
+});
+export type StillFile = typeof StillFile.Type;
+
 export const VersionWire = Schema.Struct({
   rev,
   at: Schema.Finite,
@@ -293,6 +301,8 @@ export const Library = defineService("library", {
     trash: Schema.Array(DeletedSummary),
   }),
   file: { input: { file: id }, state: Schema.NullOr(OpenFile) },
+  /** One screen of a file to look at (its first without `screen`), not to change. */
+  still: { input: { file: id, screen: optional(id) }, state: Schema.NullOr(StillFile) },
   /** A file once, its design whole as JSON text. */
   open: {
     input: { file: id },
@@ -343,7 +353,16 @@ export const Library = defineService("library", {
     output: Schema.Struct({ versions: Schema.Array(VersionWire), more: Schema.Boolean }),
     errors: [FileGone],
   },
-  version: { input: { file: id, rev }, output: Schema.Json, errors: [FileGone, VersionGone] },
+  /**
+   * A saved Version, in parts. `over` is a revision the window holds: when the backend still has
+   * it, only the parts unlike it are sent, and the answer names it. One whose texts would be too
+   * large to send comes as the plain design, which takes fewer bytes.
+   */
+  version: {
+    input: { file: id, rev, over: optional(rev) },
+    output: Schema.Union([Schema.Struct({ parts: Parts, over: optional(rev) }), Schema.Json]),
+    errors: [FileGone, VersionGone],
+  },
   restore: {
     input: { file: id, rev, base: rev },
     output: Schema.Struct({ rev }),

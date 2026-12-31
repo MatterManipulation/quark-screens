@@ -23,7 +23,9 @@ export function VersionBar({ file, view, onList, onRestored }: Props) {
   const bar = useBarHeight();
   const rev = view.showing;
   if (rev === undefined) return null;
-  const line = view.facts ? versionOnBoard(view.facts) : `Version ${rev} · read only`;
+  const line = view.facts
+    ? versionOnBoard(view.facts)
+    : `Version ${view.board?.rev ?? rev} · read only`;
   return (
     <section ref={bar} className="screens-version-bar" aria-label="Version on the board">
       <p className="screens-version-bar-line">{line}</p>

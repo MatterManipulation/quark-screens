@@ -10,6 +10,7 @@ const idOf = (value: unknown) => (isFields(value) ? value.id : undefined);
  * checks bounds both how deep this goes and how much it compares, whatever `now` is.
  */
 export function like<T>(held: unknown, now: T): T {
+  if (Object.is(held, now)) return now;
   if (Array.isArray(now)) return Array.isArray(held) ? (likeList(held, now) as T) : now;
   return isFields(now) && isFields(held) ? (likeFields(held, now) as T) : now;
 }

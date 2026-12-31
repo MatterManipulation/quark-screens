@@ -462,7 +462,7 @@ export function useDesign(file: string | undefined, computer?: string): Design {
     if (active.lastError) return;
     active.adopt(incoming, readyValue.rev, true);
     const shown = current.current;
-    if (shown && shown.key === key && JSON.stringify(shown.doc) !== JSON.stringify(incoming)) {
+    if (shown && shown.key === key && Object.keys(patchOf(shown.doc, incoming)).length) {
       setPast((items) => [...items.slice(-99), { doc: shown.doc, ...incomingStep(readyValue) }]);
       setFuture([]);
     }

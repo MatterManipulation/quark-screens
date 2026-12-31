@@ -14,12 +14,14 @@ import { shownTree, templateOf } from "../../src/model/data.js";
 import { applyOps, type Op, screenById } from "../../src/model/edit.js";
 import { effectiveTokens } from "../../src/model/library-view.js";
 import { findNode, stateTree } from "../../src/model/states.js";
+import { drawnFrom } from "../../src/model/still.js";
 import { makeResolver } from "../../src/model/tokens.js";
 import type { DesignFile, Node, Page, Screen } from "../../src/model/types.js";
-import { Art, drawnFrom } from "../art/Art.js";
+import { Art } from "../art/Art.js";
 import { Arrows, useArrowPaths } from "./Arrows.js";
 import { type Drop, dropAt } from "./board-drop.js";
 import {
+  anyInView,
   type FitHold,
   pageArea,
   refitArea,
@@ -386,16 +388,27 @@ export const Board = forwardRef<BoardHandle, Props>(function Board(props, ref) {
     return () => watch.disconnect();
   }, [single]);
 
+  // An old Version may have nothing where the person left the view.
+  const lost = useRef<() => boolean>(() => false);
+  lost.current = () => {
+    const el = room.current;
+    if (!props.still || !el || !page.screens.length) return false;
+    return !anyInView(page.screens, camera, el.clientWidth, el.clientHeight);
+  };
+
   // While the person hasn't moved the view, keep it fitted as screens are added, replaced or resized.
   useLayoutEffect(() => {
+    if (single) return;
+    const nothingSeen = !hold.current && lost.current();
+    if (nothingSeen) hold.current = { kind: "page" };
     const held = hold.current;
-    if (single || !held) return;
+    if (!held) return;
     if (held.kind === "screen" && !page.screens.some((item) => item.id === held.id))
       hold.current = { kind: "page" };
     const target = refitArea(hold.current, page.screens);
     if (!target) return;
     const key = `${target.area.x},${target.area.y},${target.area.w},${target.area.h}`;
-    if (key === fittedArea.current) return;
+    if (key === fittedArea.current && !nothingSeen) return;
     fitTo(target.area, false, target.most);
   }, [single, page.screens, fitTo]);
 

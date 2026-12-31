@@ -1,15 +1,39 @@
+import { QUARK_LIMITS } from "@matter/sdk";
 import { Call, callLine, type Handlers } from "@matter/sdk/backend";
 import * as Effect from "effect/Effect";
+import { partsOf, patchOf } from "../model/parts.js";
 import { type Design, FileChanged, FileGone, type Library, VersionGone } from "../service.js";
 import type { Core } from "./core.js";
-import { authorOf, decodeDoc, type InputOf, json, oneLine, store } from "./shared.js";
+import {
+  authorOf,
+  decodeDoc,
+  type Entry,
+  encode,
+  type InputOf,
+  json,
+  oneLine,
+  store,
+} from "./shared.js";
 
 type LibraryIn<K extends keyof Handlers<typeof Library>> = InputOf<Handlers<typeof Library>, K>;
 type DesignIn<K extends keyof Handlers<typeof Design>> = InputOf<Handlers<typeof Design>, K>;
 
+/** Matter refuses an answer past a size, counted as JSON with a few bytes of its own around it. */
+const answerRoom = QUARK_LIMITS.resultBytes - 1024;
+const fits = (answer: unknown) => Buffer.byteLength(encode(answer)) <= answerRoom;
+
 /** The window's Versions: list, read, restore and save one. */
 export function libraryVersions(core: Core) {
   const { db, lane, library, sinceVersion, commit, cutVersion, lastAct, announce } = core;
+  const { followed, versionRead } = core;
+  /** The Version at `rev`, read as the one before it, or the file, but for what differs. */
+  const versionAt = ({ row, doc: now }: Entry, rev: number) => {
+    const text = db.version(row.id, rev);
+    const doc = text && decodeDoc(text, versionRead.get(row.id)?.doc ?? now);
+    if (!doc) return undefined;
+    if (followed.has(row.id)) versionRead.set(row.id, { rev, doc });
+    return doc;
+  };
   return {
     versions: Effect.fn(function* ({ file, offset }: LibraryIn<"versions">) {
       if (!library.has(file)) return yield* new FileGone();
@@ -22,19 +46,21 @@ export function libraryVersions(core: Core) {
         more: rows.length > 30,
       };
     }),
-    version: Effect.fn(function* ({ file, rev }: LibraryIn<"version">) {
-      if (!library.has(file)) return yield* new FileGone();
-      const text = db.version(file, rev);
-      const doc = text && decodeDoc(text);
+    version: Effect.fn(function* ({ file, rev, over }: LibraryIn<"version">) {
+      const entry = library.get(file);
+      if (!entry) return yield* new FileGone();
+      const last = versionRead.get(file);
+      const base = over === entry.row.rev ? entry.doc : over === last?.rev ? last?.doc : undefined;
+      const doc = versionAt(entry, rev);
       if (!doc) return yield* new VersionGone();
-      return doc as never;
+      const answer = base ? { parts: patchOf(base, doc), over } : { parts: partsOf(doc) };
+      return fits(answer) ? answer : json(doc);
     }),
     restore: Effect.fn(function* ({ file, rev, base }: LibraryIn<"restore">) {
       const entry = library.get(file);
       if (!entry) return yield* new FileGone();
       if (entry.row.rev !== base) return yield* new FileChanged({ rev: entry.row.rev });
-      const text = db.version(file, rev);
-      const doc = text && decodeDoc(text);
+      const doc = versionAt(entry, rev);
       if (!doc) return yield* new VersionGone();
       // A new revision on top: nothing in the history goes, and Undo names the restore.
       lastAct.set(file, { rev: entry.row.rev + 1, kind: "restore", by: "You", version: rev });

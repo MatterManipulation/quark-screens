@@ -19,7 +19,7 @@ export function assetPath(dir: string, id: string, type: Asset["type"]): string 
 
 /** A picture's address for a window, or undefined when the file doesn't hold it. */
 export function assetUrlIn(
-  doc: DesignFile,
+  doc: Pick<DesignFile, "assets">,
   dir: string,
   fileUrl: (path: string) => string,
 ): (id: string) => string | undefined {

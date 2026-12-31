@@ -4,7 +4,7 @@
 import { testFailure, testWindowPort } from "@matter/testing";
 import { act, Suspense, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { screenById } from "../src/model/edit.js";
 import { partsOf, withPatch } from "../src/model/parts.js";
 import type { DesignFile } from "../src/model/types.js";
@@ -229,6 +229,22 @@ test("a change from elsewhere leaves the screens it didn't touch as they were re
   if (!read || !now) throw new Error("no design");
   expect(textOf(now, "pair")).toBe("Tomas");
   expect(screenById(now, "other")).toBe(screenById(read, "other"));
+});
+
+test("a change from elsewhere is told from none without writing the whole design out", async () => {
+  const run = start();
+  const editor = await mount(run);
+  const stringify = vi.spyOn(JSON, "stringify");
+  await arrive(run, fileAt(5, design("Matter", "Kept from Tomas")));
+  const designs = stringify.mock.calls.filter(([value]) => value && Object.hasOwn(value, "pages"));
+  stringify.mockRestore();
+  expect(designs).toEqual([]);
+  expect(textOf(editor.now().doc, "other")).toBe("Kept from Tomas");
+  expect(editor.now().canUndo).toBeDefined();
+  await arrive(run, fileAt(6, design("Matter", "Kept from Tomas")));
+  await act(async () => editor.now().undo());
+  // The revision that changed nothing made no step of its own.
+  expect(textOf(editor.now().doc, "other")).toBe("Desk");
 });
 
 test("opening another file during a clash leaves no question behind", async () => {

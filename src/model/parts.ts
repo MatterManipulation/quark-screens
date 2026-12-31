@@ -2,6 +2,7 @@
 // top-level key, so a change sends only the parts it touched. Two parts say what goes where:
 // `keys`, the file's own keys in order, and `pages`, each page with its screens' IDs. A part
 // neither names is not in the design, so taking a screen or a key out sends no more than that.
+import { like } from "./like.js";
 import type { DesignFile, Page } from "./types.js";
 
 /** JSON texts by part: `keys`, `pages`, `tokens`…, and `screen:<id>`. */
@@ -50,30 +51,6 @@ export function patchOf(base: DesignFile, next: DesignFile): Parts {
     if (text !== JSON.stringify(before[part])) changed[part] = text;
   }
   return changed;
-}
-
-const isFields = (value: unknown): value is Values =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
-
-/**
- * `now`, with everything in it that reads the same in `held` as that very object. One part
- * holds every component, and those an edit left alone needn't be checked or drawn again.
- */
-export function like(held: unknown, now: unknown): unknown {
-  if (held === undefined) return now;
-  if (!isFields(held) || !isFields(now))
-    return JSON.stringify(held) === JSON.stringify(now) ? held : now;
-  const next = Object.fromEntries(
-    Object.entries(now).map(([key, value]) => [
-      key,
-      Object.hasOwn(held, key) ? like(held[key], value) : value,
-    ]),
-  );
-  const [keys, before] = [Object.keys(next), Object.keys(held)];
-  const same =
-    keys.length === before.length &&
-    keys.every((key, index) => key === before[index] && next[key] === held[key]);
-  return same ? held : next;
 }
 
 /** `base` with a patch's parts in place of its own. */

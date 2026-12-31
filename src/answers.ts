@@ -44,7 +44,8 @@ type OutlineRow = { readonly page: string; readonly screen: OutlineScreen };
 type OutlineScreen = {
   readonly id: string;
   readonly name: string;
-  readonly size: string;
+  /** Left out when every screen has the same, said once at the head. */
+  readonly size?: string;
   /** Every layer in its stored tree, hidden ones too (a read trims those). */
   readonly layers: number;
   readonly states?: readonly string[];
@@ -142,6 +143,26 @@ export function readMotion(
   };
 }
 
+/** Bytes of component signatures an answer shows unasked; past it components are named only. */
+const signatureRoom = 4 * 1024;
+/** Component names an answer lists at most. */
+const namesMost = 400;
+
+/** Component IDs by the library they come from. A library's ID has no spaces, so "this file"
+ * and "not named" are never one. */
+function componentNames(ids: readonly string[]): Record<string, string> {
+  const kits = new Map<string, string[]>();
+  for (const id of ids.slice(0, namesMost)) {
+    const at = id.indexOf(".");
+    const kit = at < 0 ? "this file" : id.slice(0, at);
+    kits.set(kit, [...(kits.get(kit) ?? []), id.slice(at + 1)]);
+  }
+  return {
+    ...Object.fromEntries([...kits].map(([kit, names]) => [kit, names.join(", ")])),
+    ...(ids.length > namesMost && { "not named": `${ids.length - namesMost} more` }),
+  };
+}
+
 export function outline(
   file: DesignFile,
   rev: number,
@@ -154,7 +175,10 @@ export function outline(
   const all = effectiveComponents(file) ?? {};
   const placed = placedComponents(file);
   const listed = Object.entries(all).filter(([id]) => placed.has(id));
-  const signs = Object.entries(componentsOutline(Object.fromEntries(listed)).components ?? {});
+  const signed = componentsOutline(Object.fromEntries(listed)).components ?? {};
+  // Many components are named only: a task needs the properties of a few.
+  const named = sizeOf(signed) > signatureRoom;
+  const signs = named ? [] : Object.entries(signed);
   const unlisted = Object.keys(all).length - listed.length;
   const unlistedNote =
     unlisted > 0
@@ -163,6 +187,8 @@ export function outline(
   const links = file.links ?? [];
   const count = (screen: string) => links.filter((link) => link.from.screen === screen).length;
   const libraries = librariesOutline(file, latest);
+  const sizes = new Set(allScreens(file).map((screen) => `${screen.w}×${screen.h}`));
+  const oneSize = sizes.size === 1 && allScreens(file).length > 1 ? [...sizes][0] : undefined;
   const head = {
     rev,
     screens: `${allScreens(file).length} of ${limits.screens}`,
@@ -181,6 +207,12 @@ export function outline(
     ...(file.start && {
       start: file.start.state ? `${file.start.screen}:${file.start.state}` : file.start.screen,
     }),
+    ...(oneSize && { size: `every screen ${oneSize}` }),
+    ...(named &&
+      cursor === 0 && {
+        components: componentNames(Object.keys(signed)),
+        properties: "Components are named only; outline with components: true and find gives some.",
+      }),
   };
   const pages = file.pages.filter(
     (item) =>
@@ -194,7 +226,7 @@ export function outline(
       screen: {
         id: screen.id,
         name: screen.name,
-        size: `${screen.w}×${screen.h}`,
+        ...(!oneSize && { size: `${screen.w}×${screen.h}` }),
         layers: countNodes(screen.root),
         ...(screen.states?.length && {
           states: screen.states.map(
@@ -247,15 +279,39 @@ export function outline(
   };
 }
 
-/** Every component, linked ones too, one signature each, paged by `cursor`. */
-export function componentsList(file: DesignFile, rev: number, cursor = 0) {
-  const signs = Object.entries(componentsOutline(effectiveComponents(file)).components ?? {});
-  const { taken, next } = fitting(signs, cursor, answerBudget - pageNote, sizeOf);
+/**
+ * Every component, linked ones too, one signature each, paged by `cursor`; with `find`, those
+ * whose ID or name has any of its words. Many are named only, until a find or a cursor asks.
+ */
+export function componentsList(file: DesignFile, rev: number, from?: number, find?: string) {
+  const words = (find ?? "")
+    .toLowerCase()
+    .split(/[\s,]+/)
+    .filter(Boolean);
+  const wanted = Object.entries(effectiveComponents(file) ?? {}).filter(([id, item]) => {
+    const said = `${id} ${item.name}`.toLowerCase();
+    return !words.length || words.some((word) => said.includes(word));
+  });
+  if (words.length && !wanted.length)
+    return { rev, components: {}, none: `No component's name has "${find?.trim()}".` };
+  const signed = componentsOutline(Object.fromEntries(wanted)).components ?? {};
+  if (!words.length && from === undefined && sizeOf(signed) > signatureRoom)
+    return {
+      rev,
+      components: componentNames(Object.keys(signed)),
+      properties: "Named only; add find for the properties of some, or cursor 0 for every one's.",
+    };
+  const { taken, next } = fitting(
+    Object.entries(signed),
+    from ?? 0,
+    answerBudget - pageNote,
+    sizeOf,
+  );
   return {
     rev,
     components: Object.fromEntries(taken),
     ...(next !== undefined && {
-      more: `More components follow; outline again with components: true and cursor ${next}.`,
+      more: `More components follow; outline again with components: true${words.length ? ", the same find" : ""} and cursor ${next}.`,
       cursor: next,
     }),
   };
@@ -340,6 +396,17 @@ export type ReadAnswer = {
   readonly cursor?: number;
 };
 
+/** Bytes a whole screen drawn out as layers takes before it stops at a depth. */
+const drawnRoom = 12 * 1024;
+
+/** The deepest a tree reads within `drawnRoom`; undefined when all of it fits. */
+function depthFor(root: Node): number | undefined {
+  if (sizeOf(root) <= drawnRoom) return undefined;
+  let depth = 2;
+  while (depth < 40 && sizeOf(trim(root, depth + 1, false).shown) <= drawnRoom) depth++;
+  return depth;
+}
+
 /** One screen's tree or a subtree; a wide layer list is paged by `cursor` to stay in budget. */
 export function readScreen(
   file: DesignFile,
@@ -382,7 +449,9 @@ export function readScreen(
   const whole = layer === undefined;
   // A whole screen trims what the tree shown hides (menus another state or width opens); a
   // layer read or an expanded one opens.
-  const trimmed = root ? trim(root, depth, whole && !expand) : undefined;
+  // A whole screen drawn out stops at the depth that fits, unless a depth is asked for.
+  const fits = root && whole && expand && depth === undefined ? depthFor(root) : undefined;
+  const trimmed = root ? trim(root, depth ?? fits, whole && !expand) : undefined;
   const head = {
     rev,
     screen: {
@@ -399,6 +468,9 @@ export function readScreen(
     ...(underOf(screen, state) && { under: underOf(screen, state) }),
     ...(wide && { width }),
     ...(trimmed?.folded && { folded: foldedNote }),
+    ...(fits !== undefined && {
+      folded: `Drawn ${fits} levels deep; deeper layers show a count for children. Read one with layer to open it, or give depth.`,
+    }),
     ...(Object.keys(picksFor(screen, state)).length > 0 && { data: picksFor(screen, state) }),
     ...(screen.states?.length && {
       states: screen.states.map((item) => ({

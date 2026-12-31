@@ -647,7 +647,9 @@ export const Design = defineService("design", {
         }),
       ),
       components: optional(
-        Schema.Boolean.annotate({ description: "Every component, linked ones too, not pages." }),
+        Schema.Boolean.annotate({
+          description: "Every component, linked ones too, not pages; find narrows by name.",
+        }),
       ),
       cursor,
     },

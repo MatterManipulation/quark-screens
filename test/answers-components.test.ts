@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { answerBudget, outline, readScreen } from "../src/answers.js";
+import { answerBudget, componentsList, outline, readScreen } from "../src/answers.js";
 import { readComponent } from "../src/answers-components.js";
 import type { Component, DesignFile, Node, Screen } from "../src/model/types.js";
 
@@ -36,25 +36,52 @@ const doc = (root: Node, components: Record<string, Component>, links: DesignFil
   }) as DesignFile;
 
 describe("component answers stay in budget", () => {
-  test("outline pages components with the cursor, every one reached once", () => {
+  test("outline names many components, and components: true gives their properties", () => {
     const components = Object.fromEntries(
       Array.from({ length: 40 }, (_, n) => [`part${n}`, heavy(n)]),
     );
     const file = doc({ id: "root", type: "frame" }, components);
+    const names = Object.keys(components);
+    const answer = outline(file, 1) as { components?: Record<string, string>; properties?: string };
+    expect(answer.components).toEqual({ "this file": names.join(", ") });
+    expect(answer.properties).toContain("components: true and find");
+    expect(bytes(answer)).toBeLessThan(4 * 1024);
+    expect(componentsList(file, 1)).toMatchObject({
+      components: { "this file": names.join(", ") },
+      properties: expect.stringContaining("cursor 0"),
+    });
     const seen: string[] = [];
     let cursor: number | undefined = 0;
-    let screens = 0;
     for (let guard = 0; cursor !== undefined && guard < 20; guard++) {
-      const answer = outline(file, 1, undefined, cursor) as ReturnType<typeof outline> & {
-        components?: Record<string, string>;
-      };
-      expect(bytes(answer)).toBeLessThanOrEqual(answerBudget);
-      seen.push(...Object.keys(answer.components ?? {}));
-      screens += answer.pages.flatMap((page) => page.screens).length;
-      cursor = answer.cursor;
+      const page: { components: object; cursor?: number } = componentsList(file, 1, cursor);
+      expect(bytes(page)).toBeLessThanOrEqual(answerBudget);
+      seen.push(...Object.keys(page.components));
+      cursor = page.cursor;
     }
-    expect(seen).toEqual(Object.keys(components));
-    expect(screens).toBe(1);
+    expect(seen).toEqual(names);
+  });
+
+  test("a few components keep their properties; find narrows them, and says when none match", () => {
+    const light = (n: number): Component => ({ ...heavy(n), props: {} });
+    const file = doc({ id: "root", type: "frame" }, { one: light(1), two: light(2) });
+    const signed = outline(file, 1) as { components?: Record<string, string>; properties?: string };
+    expect(signed.components?.one).toBe("Studio desk part 1");
+    expect(signed.properties).toBeUndefined();
+    expect(Object.keys(componentsList(file, 1, undefined, "TWO").components)).toEqual(["two"]);
+    expect(componentsList(file, 1, undefined, "nope")).toMatchObject({
+      components: {},
+      none: expect.stringContaining("nope"),
+    });
+  });
+
+  test("more components than an answer names are counted", () => {
+    const many = Object.fromEntries(Array.from({ length: 405 }, (_, n) => [`p${n}`, heavy(n)]));
+    const answer = outline(doc({ id: "root", type: "frame" }, many), 1) as {
+      components?: Record<string, string>;
+    };
+    expect(answer.components?.["not named"]).toBe("5 more");
+    expect(answer.components?.["this file"]?.split(", ")).toHaveLength(400);
+    expect(bytes(answer)).toBeLessThanOrEqual(answerBudget);
   });
 
   test("read component pages a wide tree with the cursor", () => {

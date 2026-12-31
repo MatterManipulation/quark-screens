@@ -1,5 +1,6 @@
 // What `look` draws: the cases (state × mode) of one screen, or of one component alone,
 // and the file subset the window needs to draw them. Pure, so it is tested without a window.
+import { answerBudget, fitting, sizeOf } from "./answer-budget.js";
 import { componentSheet, sheetInner, sheetLayer, sheetOuter } from "./model/component-look.js";
 import { allScreens, screenById } from "./model/edit.js";
 import { refPin } from "./model/states.js";
@@ -11,7 +12,8 @@ import type { PictureCase, PictureReport } from "./pictures.js";
 export const maxCases = 24;
 
 export type LookInput = {
-  readonly screen?: string;
+  /** One screen, several, or all. */
+  readonly screen?: string | readonly string[];
   readonly component?: string;
   readonly state?: string;
   readonly mode?: string;
@@ -33,6 +35,10 @@ export type LookPlan =
       /** Cases asked against a reference that have none. */
       readonly unmatched: readonly string[];
       readonly cut: boolean;
+      /** Of several screens, those `cut` left out in whole or in part. */
+      readonly left?: readonly string[];
+      /** Those of them with more cases of their own than one picture holds. */
+      readonly crowded?: readonly string[];
       /** The layer the picture crops to. */
       readonly layer?: string;
       readonly component?: string;
@@ -40,6 +46,7 @@ export type LookPlan =
       readonly root?: string;
     };
 
+type Left = { readonly left?: readonly string[]; readonly crowded?: readonly string[] };
 type Target =
   | { readonly gone: "screen" | "component"; readonly name: string }
   | {
@@ -50,7 +57,10 @@ type Target =
     };
 type Finder = (name: string) => string | undefined;
 
-function target(doc: DesignFile, input: LookInput): Target {
+/** What one plan draws: a screen, or a component alone. */
+type OneInput = Omit<LookInput, "screen"> & { readonly screen?: string };
+
+function target(doc: DesignFile, input: OneInput): Target {
   if (input.component !== undefined) {
     const width = typeof input.width === "number" ? input.width : undefined;
     const sheet = componentSheet(doc, input.component, width);
@@ -65,7 +75,78 @@ function target(doc: DesignFile, input: LookInput): Target {
   return { screen, find };
 }
 
+/** The screens asked for: a list, or all of them (unless a screen is called that). */
+function screensAsked(doc: DesignFile, input: LookInput): readonly (string | undefined)[] {
+  if (typeof input.screen === "object") return [...new Set(input.screen)];
+  if (input.screen !== "all" || input.component !== undefined || screenById(doc, "all"))
+    return [input.screen];
+  const all = allScreens(doc).map((screen) => screen.id);
+  // Without any, "all" is a screen that isn't there.
+  return all.length ? all : [input.screen];
+}
+
+/** What a look draws: one screen's cases, or several screens' in turn, `maxCases` in all. */
 export function lookPlan(doc: DesignFile, input: LookInput): LookPlan {
+  const plans = screensAsked(doc, input).map((screen) =>
+    onePlan(doc, { ...input, ...(screen === undefined ? { screen: undefined } : { screen }) }),
+  );
+  return plans.length === 1 && plans[0] ? plans[0] : severalPlan(doc, plans);
+}
+
+export type Touched = { readonly screen: string; readonly state?: string };
+
+/** What an edit changed, drawn in every mode: a screen's states it changed, all when Default did. */
+export function changedPlan(doc: DesignFile, touched: readonly Touched[]): LookPlan | undefined {
+  const plans = [...new Set(touched.map((item) => item.screen))].flatMap((screen) => {
+    const states = touched.filter((item) => item.screen === screen).map((item) => item.state);
+    const asked = states.includes(undefined) ? ["all"] : [...new Set(states)];
+    return asked.map((state) => onePlan(doc, { screen, mode: "all", ...(state && { state }) }));
+  });
+  // A screen or state the edit took away has no picture; the answer names it as removed.
+  const drawn = plans.filter((plan) => plan.gone === undefined);
+  return drawn.length ? severalPlan(doc, drawn) : undefined;
+}
+
+/** Several plans as one picture; the first that names something gone is the answer. */
+function severalPlan(doc: DesignFile, plans: readonly LookPlan[]): LookPlan {
+  const gone = plans.find((plan) => plan.gone !== undefined);
+  if (gone) return gone;
+  const drawn = plans.filter((plan) => plan.gone === undefined);
+  const all = drawn.flatMap((plan) => plan.cases);
+  const cases = all.slice(0, maxCases);
+  const shown = new Set(cases.map((item) => item.screen));
+  const screens = [...shown].flatMap((id) => {
+    const screen = screenById(doc, id);
+    return screen ? [screen, ...screensBeneath(doc, screen)] : [];
+  });
+  const left = [
+    ...all.slice(maxCases).map((item) => item.screen),
+    ...drawn.flatMap((plan) => (plan.cut && plan.cases[0] ? [plan.cases[0].screen] : [])),
+  ];
+  return {
+    file: {
+      ...doc,
+      pages: [{ id: "look", name: "look", screens: [...new Set(screens)] }],
+      links: (doc.links ?? []).filter((link) => shown.has(link.from.screen)),
+    },
+    cases,
+    unmatched: drawn.flatMap((plan) =>
+      plan.unmatched.map((item) => `${plan.cases[0]?.screen} ${item}`),
+    ),
+    cut: left.length > 0,
+    ...(left.length > 0 && {
+      left: [...new Set(left)],
+      crowded: [...new Set(left)].filter(
+        (id) =>
+          drawn.some((plan) => plan.cut && plan.cases[0]?.screen === id) ||
+          all.filter((item) => item.screen === id).length > maxCases,
+      ),
+    }),
+    ...(drawn[0]?.layer !== undefined && { layer: drawn[0].layer }),
+  };
+}
+
+function onePlan(doc: DesignFile, input: OneInput): LookPlan {
   const found = target(doc, input);
   if (found.gone !== undefined) return { gone: found.gone, name: found.name };
   const screen: Screen = found.screen;
@@ -186,11 +267,38 @@ const caseName = (item: Case, several: boolean) =>
     ...(several ? [item.size] : []),
   ].join(" ");
 
+/** Below this a phone's small print is a few px tall: enough to see a layout, not its details. */
+const legible = 0.6;
+
+/** What an answer says of a picture drawn too small to judge details from. */
+export const smallNote = ({ scale }: PictureReport) =>
+  scale !== undefined && scale < legible
+    ? {
+        drawn: `at ${scale} of its size: details can't be judged here; look at fewer screens or states, or one layer`,
+      }
+    : {};
+
+/** How to go on to the cases a picture had no room for; `same` repeats what else was asked. */
+export function nextScreens({ left = [], crowded = [] }: Left, same: string): string {
+  const others = left.filter((id) => !crowded.includes(id));
+  const some = JSON.stringify(others.slice(0, maxCases));
+  const more = others.length - maxCases;
+  return [
+    `Only the first ${maxCases} cases are drawn.`,
+    others.length &&
+      `Next, look with screen: ${some} and ${same}${more > 0 ? `, then ${more} more in turn; outline lists every screen` : ""}.`,
+    crowded.length &&
+      `More than ${maxCases} on their own, so ask for one state, mode or width at a time: ${crowded.join(", ")}.`,
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+
 /**
  * A look in words when nothing was compared: each case by name, in the picture's order, what
- * they share said once, and each problem with the cases that have it.
+ * they share said once, and each problem with the cases that have it, within `room` bytes.
  */
-export function lookWords(report: PictureReport) {
+export function lookWords(report: PictureReport, room = answerBudget - 2048) {
   const cases = report.cases ?? [];
   const sizes = new Set(cases.map((item) => item.size));
   const several = sizes.size > 1;
@@ -200,14 +308,16 @@ export function lookWords(report: PictureReport) {
       const key = `${item.screen}\n${problem}`;
       problems.set(key, [...(problems.get(key) ?? []), caseName(item, several)]);
     }
-  return {
+  const says = {
     cases: cases.map((item) => caseName(item, several)),
     ...(!several && cases[0] && { size: cases[0].size }),
+    ...smallNote(report),
     fonts: [...new Set(cases.flatMap((item) => item.fonts ?? []))],
-    problems: problems.size
-      ? [...problems].map(
-          ([key, where]) => `${key.slice(key.indexOf("\n") + 1)} (${where.join(", ")})`,
-        )
-      : "none measured",
   };
+  const lines = [...problems].map(
+    ([key, where]) => `${key.slice(key.indexOf("\n") + 1)} (${where.join(", ")})`,
+  );
+  const { taken, next } = fitting(lines, 0, room - sizeOf(says), sizeOf);
+  const more = next === undefined ? [] : [`${lines.length - next} more: look at fewer screens`];
+  return { ...says, problems: lines.length ? [...taken, ...more] : "none measured" };
 }

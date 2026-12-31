@@ -58,6 +58,8 @@ export type PictureReport = {
     readonly boxes?: readonly string[];
   }[];
   readonly diff?: CaseDiff;
+  /** How much smaller than its design the picture is drawn, when it is. */
+  readonly scale?: number;
 };
 
 /** Against a reference: the verdict and the facts it follows from. matches: every layer within

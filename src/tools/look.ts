@@ -5,11 +5,22 @@ import { answerBudget, pageNote, sizeOf } from "../answer-budget.js";
 import { tryAnswer } from "../answers-try.js";
 import { sniff } from "../assets.js";
 import { journeyIn, journeyList, replayAnswer } from "../journeys.js";
-import { componentBoxes, lookCases, lookPlan, lookWords, maxCases } from "../look.js";
+import {
+  changedPlan,
+  componentBoxes,
+  lookCases,
+  lookPlan,
+  lookWords,
+  maxCases,
+  nextScreens,
+  smallNote,
+  type Touched,
+} from "../look.js";
 import { boxesPage, factsPage, firstPage } from "../look-pages.js";
 import { withSample } from "../model/data.js";
 import { screenById } from "../model/edit.js";
 import { replay } from "../model/journeys.js";
+import type { DesignFile } from "../model/types.js";
 import type { PictureReport } from "../pictures.js";
 import {
   ComponentGone,
@@ -40,7 +51,14 @@ function missingLayerNote(
   if (cases.length === 1) return `Layer ${layer} isn't in this state. Showing the whole screen.`;
   if (missed.length === cases.length)
     return `Layer ${layer} isn't in these states. Showing the whole screen.`;
-  const states = [...new Set(missed.map((item) => item.state ?? "default"))];
+  const several = new Set(cases.map((item) => item.screen)).size > 1;
+  const states = [
+    ...new Set(
+      missed.map((item) =>
+        several ? `${item.screen}${item.state ? `:${item.state}` : ""}` : (item.state ?? "default"),
+      ),
+    ),
+  ];
   return `Layer ${layer} isn't in ${states.slice(0, 6).join(", ")}. Showing the whole screen there.`;
 }
 
@@ -58,6 +76,62 @@ function factKey(
     args,
   ]);
 }
+
+export const noPicture = "No picture: at its own width no screen draws differently.";
+
+/** Said of screens with pinned references when a look didn't compare them. */
+function comparedNote(doc: DesignFile, cases: readonly { readonly screen: string }[]) {
+  const pinned = cases.some((item) => {
+    const shown = screenById(doc, item.screen);
+    return Boolean(shown?.ref || Object.keys(shown?.refs ?? {}).length);
+  });
+  return pinned
+    ? { compared: "not compared: look with against: true sets it beside its pinned pictures" }
+    : {};
+}
+/** Seconds a picture may keep an edit's answer, waiting and drawing: past 30 a call is no longer
+ * answered in place, and the edit it reports is already in. */
+const editPictureSeconds = 20;
+
+/**
+ * The picture an edit's answer carries: what it changed, in every state and mode that shows it.
+ * The edit is in by now, so nothing here fails it: a picture that can't be had is said in words.
+ */
+export const changedLook = ({ db, pictures }: Core) => {
+  const drawn = Effect.fn(function* (doc: DesignFile, touched: readonly Touched[], room: number) {
+    const plan = changedPlan(doc, touched);
+    if (!plan || plan.gone !== undefined) return noPicture;
+    const picture = yield* pictures.draw({
+      file: plan.file,
+      cases: plan.cases,
+      maxScale: 1,
+      maxPixels: lookMaxPixels,
+      assets: db.assetsDir,
+    });
+    const mimeType = sniff(picture.png)?.type === "image/webp" ? "image/webp" : "image/png";
+    yield* Call.attach({ image: picture.png, mimeType });
+    return {
+      ...lookWords(picture.report, room),
+      ...comparedNote(doc, plan.cases),
+      ...(Object.keys(doc.breakpoints ?? {}).length > 0 && {
+        widths: "each screen's own; look with width: all shows its breakpoints",
+      }),
+      ...(plan.left && { more: nextScreens(plan, 'state: "all", mode: "all"') }),
+    };
+  });
+  const without = (why: string) =>
+    Effect.succeed(`No picture: ${why} The edit is in all the same; look by itself for one.`);
+  /** `room`: the bytes left for it in the edit's answer. */
+  return (doc: DesignFile, touched: readonly Touched[], room: number) =>
+    drawn(doc, touched, room).pipe(
+      Effect.timeoutOrElse({
+        duration: `${editPictureSeconds} seconds`,
+        orElse: () => without(`it took longer than ${editPictureSeconds} seconds.`),
+      }),
+      Effect.catchTag("SCREENS_PICTURE_FAILED", (failed) => without(failed.reason)),
+      Effect.catchDefect(() => without("drawing it failed.")),
+    );
+};
 
 /** How an agent checks its work: a picture (look), the routes (try), a journey (replay). */
 export function designLook(core: Core) {
@@ -103,8 +177,6 @@ export function designLook(core: Core) {
       if (plan.gone === "state") return yield* new StateGone({ state: plan.name });
       if (plan.gone === "component") return yield* new ComponentGone({ component: plan.name });
       if (plan.gone === "width") return yield* new WidthGone({ width: plan.name });
-      const shown = plan.component ? undefined : screenById(view.doc, plan.cases[0]?.screen ?? "");
-      const pinned = Boolean(shown?.ref || Object.keys(shown?.refs ?? {}).length);
       // Without a reference, boxes lists each layer's drawn box: a page of words like facts.
       const listing = boxes === true && !input.against;
       const listed = (report: PictureReport) =>
@@ -178,22 +250,20 @@ export function designLook(core: Core) {
           : undefined;
       const first = firstPage(drawn.report);
       const report = first.page;
+      const { scale: _scale, ...compared } = report;
       // The revision drawn, as read says it: a file saved between two looks shows in the answer.
       const answer = {
         rev: entry.row.rev,
         ...(input.against || plan.component
-          ? { ...report, cases: lookCases(report, plan.component) }
-          : lookWords(report)),
+          ? { ...compared, ...smallNote(report), cases: lookCases(report, plan.component) }
+          : lookWords(drawn.report)),
         ...(layerNote && { layer: layerNote }),
         ...(first.left > 0 && {
           facts: `${first.left} more facts (every layer, worst first); look again with the same arguments and cursor ${first.cursor}.`,
           cursor: first.cursor,
         }),
         ...(clean && { problems: "none measured" }),
-        ...(!input.against &&
-          pinned && {
-            compared: "not compared: add against: true to set it beside its pinned pictures",
-          }),
+        ...(!input.against && !plan.component && comparedNote(view.doc, plan.cases)),
         ...(boxes &&
           input.against &&
           plan.cases.length > 1 && {
@@ -207,7 +277,9 @@ export function designLook(core: Core) {
             data: `No data set has a sample ${data}; outline lists each set's samples.`,
           }),
         ...(plan.cut && {
-          more: `Showing the first ${maxCases} cases; ask for one state, mode or width at a time.`,
+          more: plan.left
+            ? nextScreens(plan, "the same other inputs")
+            : `Showing the first ${maxCases} cases; ask for one state, mode or width at a time.`,
         }),
       };
       if (!listing) return json(answer);

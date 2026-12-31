@@ -219,6 +219,7 @@ async function draw(
   return {
     png: (await dataUrl(blob)).split(",")[1] ?? "",
     report: {
+      ...(scale < 1 && { scale: Math.round(scale * 100) / 100 }),
       cases: frames.map((frame, index) => ({
         screen: frame.item.screen,
         ...(frame.item.state && { state: frame.item.state }),

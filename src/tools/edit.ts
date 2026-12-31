@@ -1,10 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { Call, callLine, type Handlers } from "@matter/sdk/backend";
 import * as Effect from "effect/Effect";
+import { answerBudget, sizeOf } from "../answer-budget.js";
 import { changes } from "../changes.js";
 import { atMost, differences } from "../differences.js";
+import type { Touched } from "../look.js";
 import { cardsOf, mergeStory, storyProblem, untold } from "../model/cards.js";
-import { applyOps, type Op, screenById } from "../model/edit.js";
+import { allScreens, applyOps, type Op, screenById } from "../model/edit.js";
 import { assetExtensions } from "../model/files.js";
 import { sanitizeFontFamily } from "../model/font-meta.js";
 import { isIcon } from "../model/icons.js";
@@ -12,7 +14,7 @@ import { effectiveTokens } from "../model/library-view.js";
 import { mergeDocs } from "../model/merge.js";
 import { boundaryProblem, brokenBoundary, targetOption } from "../model/options.js";
 import { splitRestore } from "../model/restore.js";
-import type { Asset } from "../model/types.js";
+import type { Asset, DesignFile } from "../model/types.js";
 import { checkFile } from "../model/validate.js";
 import { optionNames, type Proposal } from "../proposals.js";
 import { type Design, EditRejected, FileChanged } from "../service.js";
@@ -21,6 +23,7 @@ import { type PathFiles, pictureOf, readPaths } from "./asset-paths.js";
 import type { Core } from "./core.js";
 import type { libraryKeep } from "./keep.js";
 import { finishPins, type Pinned, pinLibrary } from "./libraries.js";
+import { changedLook, noPicture } from "./look.js";
 import {
   authorOf,
   decodeDoc,
@@ -142,22 +145,55 @@ const publishAssets = ({ db }: Core, pending: readonly PendingAsset[]) =>
 export function designEdit(core: Core, discard: ReturnType<typeof libraryKeep>["discard"]) {
   const editLocked = makeEditLocked(core);
   const takeBack = makeTakeBack(core, discard);
+  const picture = changedLook(core);
   return {
     // Pictures named by path are read, and the person asked about them, before the store's
     // lane: a card waiting for the person never holds up their own saves.
-    edit: Effect.fn(function* (input: DesignIn<"edit">) {
-      if (input.ops.some(isTakeBack)) return yield* takeBack(input);
+    // Its picture is drawn after the lane, too, once the edit is in.
+    edit: Effect.fn(function* ({ look, ...input }: DesignIn<"edit">) {
+      if (input.ops.some(isTakeBack)) {
+        const answer = yield* takeBack(input);
+        return look ? json({ ...(answer as object), look: noPicture }) : answer;
+      }
       const files = yield* readPaths(input.ops, 0, core.dataDir);
-      return yield* editLocked(input, files);
+      const { answer, shown } = yield* editLocked(input, files);
+      if (!look) return json(answer);
+      const room = answerBudget - sizeOf(answer) - 2048;
+      return json({ ...answer, look: yield* picture(shown.doc, shown.touched, room) });
     }),
   };
+}
+
+/** What an edit changed, for the picture its answer carries when asked. */
+type Shown = { readonly doc: DesignFile; readonly touched: readonly Touched[] };
+
+/** Where what an edit changed is drawn: the screens and states it names, then, for what may show
+ * on any screen (a token, a mode, sample rows, a motion, a library's update), all of them. */
+function drawnBy(
+  parts: ReturnType<typeof differences>,
+  tokens: { readonly changed: number; readonly removed: number },
+  doc: DesignFile,
+): readonly Touched[] {
+  const named = Object.fromEntries(parts);
+  // One marked removed names no screen or state now, so nothing is drawn for it.
+  const own = (named.changed ?? []).map((name): Touched => {
+    const [screen = "", state] = name.replace(" (new)", "").split(":");
+    return { screen, ...(state && { state }) };
+  });
+  const anywhere =
+    tokens.changed + tokens.removed > 0 ||
+    named.data ||
+    named.motions ||
+    named.also?.includes("modes") ||
+    named.libraries?.some((name) => !name.includes(" "));
+  return anywhere ? [...own, ...allScreens(doc).map(({ id }) => ({ screen: id }))] : own;
 }
 
 /** The edit itself, in the store's lane, with the batch's path pictures already read. */
 function makeEditLocked(core: Core) {
   const { db, lane, resolve, docAtRev, ownProposal, putProposal, commit, attach, lastAct } = core;
   return Effect.fn(function* (
-    { file, ops, note, base, option, boundary, story }: DesignIn<"edit">,
+    { file, ops, note, base, option, boundary, story }: Omit<DesignIn<"edit">, "look">,
     files: PathFiles,
   ) {
     const entry = yield* resolve(file);
@@ -228,11 +264,14 @@ function makeEditLocked(core: Core) {
       : encode(result.file) === encode(before.doc);
     // A story stages nothing new on its own: it only adds words to a change already waiting.
     if (unchanged && !boundary && !(story && own))
-      return json({
-        rev: entry.row.rev,
-        changed: [],
-        note: "Nothing changed: the design already had all of this.",
-      });
+      return {
+        answer: {
+          rev: entry.row.rev,
+          changed: [],
+          note: "Nothing changed: the design already had all of this.",
+        },
+        shown: { doc: before.doc, touched: [] } satisfies Shown,
+      };
     const screens = [
       ...new Set([
         ...(restoring === undefined ? [] : changes(before.doc, result.file).screens),
@@ -355,7 +394,8 @@ function makeEditLocked(core: Core) {
       propose && told && options.length === 1 && options[0]?.name === ""
         ? untold(cardsOf(baseDoc, result.file, told, summary), told)
         : [];
-    return {
+    const shown: Shown = { doc: finalDoc, touched: drawnBy(parts, counted.tokenDiff, finalDoc) };
+    const answer = {
       rev,
       ...(restoring !== undefined && { restored: restoring }),
       ...Object.fromEntries(
@@ -384,6 +424,7 @@ function makeEditLocked(core: Core) {
       }),
       card: "shown to the person",
     };
+    return { answer, shown };
   }, lane.withPermit);
 }
 

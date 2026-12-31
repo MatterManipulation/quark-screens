@@ -533,7 +533,14 @@ const option = optional(
 );
 const Look = {
   file: fileRef,
-  screen: optional(id),
+  screen: optional(
+    Schema.Union([
+      id,
+      Schema.Array(id).check(Schema.isMinLength(1), Schema.isMaxLength(400)),
+    ]).annotate({
+      description: "Screen ID, a list, or all: one picture.",
+    }),
+  ),
   component: optional(
     id.annotate({ description: "Look at this component alone; state all draws each variant." }),
   ),
@@ -751,6 +758,11 @@ export const Design = defineService("design", {
       file: fileRef,
       ops: Schema.Array(Op).check(Schema.isMaxLength(400)).annotate({ description: opsWords }),
       note: optional(note.annotate({ description: "What changed, in a few words." })),
+      look: optional(
+        Schema.Boolean.annotate({
+          description: "Answer with a picture of what it changed, in every state and mode.",
+        }),
+      ),
       base: optional(
         rev.annotate({
           description:
@@ -801,7 +813,7 @@ export const Design = defineService("design", {
     tool: {
       title: "Look at a design",
       description:
-        "A picture of a screen or a component, or a grid of its states, modes and widths, with measured problems. Look before calling work done.",
+        "A picture of screens or a component, or a grid of states, modes and widths, with measured problems. Look before calling work done.",
       read: true,
     },
   },

@@ -11,8 +11,12 @@ const toolNotes = 2 * 1024;
 /** Problems kept per case, in turn, when naming no layers still doesn't fit. */
 const problemsKept = [6, 3, 1, 0];
 
-const caseKey = (item: { readonly state?: string; readonly mode: string }) =>
-  `${item.state ?? "default"}/${item.mode}`;
+const caseKey = (item: Case) => `${item.state ?? "default"}/${item.mode}`;
+/** How a line names its case: with its screen too, when the look shows several. */
+const caseNames = (cases: readonly Case[]) => {
+  const several = new Set(cases.map((item) => item.screen)).size > 1;
+  return (item: Case) => `${several ? `${item.screen} ` : ""}${caseKey(item)}`;
+};
 
 const quiet = new Set(["same", "ignored"]);
 
@@ -75,6 +79,7 @@ export function diffAnswer(diff: CaseDiff, most = worstNamed): DiffAnswer {
 }
 
 type Case = {
+  readonly screen?: string;
   readonly state?: string;
   readonly mode: string;
   readonly diff?: CaseDiff;
@@ -123,7 +128,8 @@ function cutFor(report: Report, room = answerBudget - toolNotes): Cut {
 function factLines(report: Report, most: number): { lines: string[]; shown: number } {
   const compared = (report.cases ?? []).filter((item) => item.diff);
   const several = compared.length > 1;
-  const named = (item: Case, words: string) => `${several ? `${caseKey(item)} · ` : ""}${words}`;
+  const name = caseNames(compared);
+  const named = (item: Case, words: string) => `${several ? `${name(item)} · ` : ""}${words}`;
   const parts = compared.map((item) => {
     const diff = item.diff as CaseDiff;
     const off = offWords(diff);
@@ -208,9 +214,10 @@ export const boxWords = (box: {
 export function boxesPage(report: Report, cursor = 0, room = answerBudget - pageNote): FactsPage {
   const cases = (report.cases ?? []).filter((item) => item.boxes);
   const several = cases.length > 1;
+  const name = caseNames(cases);
   const lines = cases.flatMap((item) =>
     (item.boxes ?? []).map((words) =>
-      several ? `${caseKey(item)} ${item.size ?? ""} · ${words}` : words,
+      several ? `${name(item)} ${item.size ?? ""} · ${words}` : words,
     ),
   );
   const { taken, next } = fitting(lines, cursor, room, sizeOf);

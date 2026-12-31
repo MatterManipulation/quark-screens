@@ -13,7 +13,7 @@ A design file holds pages of screens. Each screen is a tree of layers (`frame`, 
 2. `matter_screens_kit` for formats `edit` lacks: only the topic you need, `query` to filter.
 3. `matter_screens_outline` (`layers` per screen), then `matter_screens_read` one screen or subtree before editing.
 4. `matter_screens_edit`: one checked batch per change (whole screens or subtrees at once; all or nothing).
-5. `matter_screens_look` before calling anything done: check `state: "all"` and `mode: "all"` (`detail: true` or `layer` for small text), plus `against: true` when references are pinned (`cursor` pages facts; `refNotes` marks moving areas). `boxes: true` lists the layers' drawn boxes (drawn on the reference with `against`). Fix measured and visual issues.
+5. `matter_screens_look` before calling anything done, or `look: true` on the edit: check `state: "all"` and `mode: "all"` (`detail: true` or `layer` for small text), plus `against: true` when references are pinned (`refNotes` marks moving areas). `boxes: true` lists drawn boxes (on the reference with `against`). Fix measured and visual issues.
 6. `matter_screens_try` for routes, checks and findings; `kind` lists one kind of finding.
 7. `matter_screens_replay` to list or run recorded journeys.
 8. `matter_screens_feedback` for the person's notes (`picture` attaches a crop; use `resolve` after a direct edit, or `reply` with `fix: true` when you have a waiting proposal).

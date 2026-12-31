@@ -111,6 +111,9 @@
 .screens-safety-pick:focus-visible {
   box-shadow: var(--matter-focus-ring);
 }
+.screens-safety-pick:disabled {
+  opacity: 0.5;
+}
 .screens-safety-copy[data-open] > .screens-safety-pick {
   background: var(--matter-selection);
   color: var(--matter-text);

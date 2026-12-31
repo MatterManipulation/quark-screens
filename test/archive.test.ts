@@ -320,6 +320,13 @@ describe("damaged history is refused before anything is written", () => {
       reason: "A picture Version 3 uses is missing.",
     });
   });
+  test("a saved Version that doesn't unpack, by its name", () => {
+    const bytes = Buffer.from(packed());
+    const name = Buffer.from("versions/3.json");
+    const start = bytes.indexOf(name) + name.length;
+    bytes.fill(0xff, start, start + 20);
+    expect(unpackArchive(bytes)).toEqual({ ok: false, reason: "Version 3 in it is damaged." });
+  });
   test("counts that don't match what it holds", () => {
     const bad = manifestChanged(packed(), (manifest) => {
       (manifest.counts as Record<string, number>).versions = 9;

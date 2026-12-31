@@ -101,7 +101,7 @@ export class VersionGone extends CodedError<VersionGone>()("SCREENS_VERSION_GONE
 export class ExportRefused extends CodedError<ExportRefused>()("SCREENS_EXPORT_REFUSED", {
   fields: { reason: Schema.String },
   message: ({ reason }) => reason,
-  agentGuidance: "Fix the path as it says, then export again.",
+  agentGuidance: "Do as it says, then export again.",
 }) {}
 export class ExportFailed extends CodedError<ExportFailed>()("SCREENS_EXPORT_FAILED", {
   fields: { reason: Schema.String },

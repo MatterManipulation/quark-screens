@@ -26,7 +26,7 @@ import {
   takeCopy,
 } from "../archive/safety.js";
 import { inTurns } from "../archive/steps.js";
-import { unpackSteps } from "../archive/unpack.js";
+import { tooLarge, unpackSteps } from "../archive/unpack.js";
 import { AlreadyThere, writeFileAt } from "../archive/write-file.js";
 import { assetId, sniff } from "../assets.js";
 import { expandHome, stillRefusal } from "../export/write.js";
@@ -117,13 +117,40 @@ export function makeCarry(core: Core) {
     },
   });
 
-  /** The file whole as archive bytes, with what couldn't be carried (pictures lost before). */
+  /** Whether a design's duplicate fits one archive: its pictures, and the design twice (as it
+   * is, and as the duplicate's one Version). */
+  const aloneFits = (doc: Entry["doc"]) =>
+    Object.keys(doc.assets ?? {}).reduce(
+      (sum, id) => sum + (db.asset(id)?.bytes ?? 0),
+      2 * Buffer.byteLength(encode(doc)),
+    ) <= Math.min(archiveLimits.fileBytes, archiveLimits.unpackedBytes);
+
+  /** The file whole as archive bytes, with what couldn't be carried (pictures lost before);
+   * refused when it is more than Screens would open again. */
   const archiveOf = (entry: Entry) =>
     Effect.gen(function* () {
       const source = yield* kept(() => sourceOf(entry));
+      const { versions, notes } = source;
+      const refused = Effect.gen(function* () {
+        const fits = yield* kept(() => aloneFits(entry.doc));
+        return yield* new ExportRefused({
+          reason:
+            fits && (versions.length > 1 || notes.length)
+              ? "This file's history is more than one .screens file can hold. Duplicate it and save the duplicate: it has the design as it is now, without the earlier Versions and the notes."
+              : "This file is more than one .screens file can hold. Use fewer or smaller pictures, then save again.",
+        });
+      });
+      // Known before the minutes it takes to gather and pack; the exact size, once packed.
+      if (
+        versions.reduce((sum, { doc }) => sum + doc.byteLength, 0) > archiveLimits.unpackedBytes ||
+        versions.length > archiveLimits.versions ||
+        notes.length > archiveLimits.notes
+      )
+        return yield* refused;
       const collected = yield* inTurns(collectSteps(source), kept);
       if (!collected.ok) return yield* new ExportFailed({ reason: collected.reason });
       const packed = yield* inTurns(packSteps(collected.bundle, quark.version, new Date()), kept);
+      if (tooLarge(packed.bytes)) return yield* refused;
       return { ...packed, notCarried: collected.notCarried };
     });
 

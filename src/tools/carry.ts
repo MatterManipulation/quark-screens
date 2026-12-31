@@ -3,7 +3,7 @@
 // one way in for archives and safety copies alike.
 import { randomUUID } from "node:crypto";
 import { readFile, stat } from "node:fs/promises";
-import { basename, isAbsolute } from "node:path";
+import { basename, isAbsolute, join } from "node:path";
 import * as Effect from "effect/Effect";
 import quark from "../../quark.json" with { type: "json" };
 import { collectSteps, type Source } from "../archive/collect.js";
@@ -15,7 +15,16 @@ import {
   sha256,
 } from "../archive/format.js";
 import { packSteps } from "../archive/pack.js";
-import { type CopyReason, listCopies, pruneCopies, takeCopy } from "../archive/safety.js";
+import {
+  type CopyInfo,
+  type CopyReason,
+  copyDbName,
+  DAY,
+  listCopies,
+  pruneCopies,
+  SAFETY_FOLDER,
+  takeCopy,
+} from "../archive/safety.js";
 import { inTurns } from "../archive/steps.js";
 import { tooLarge, unpackSteps } from "../archive/unpack.js";
 import { AlreadyThere, writeFileAt } from "../archive/write-file.js";
@@ -25,6 +34,7 @@ import { assetExtensions } from "../model/files.js";
 import type { Asset } from "../model/types.js";
 import { ExportFailed, ExportRefused, ImportRefused, StoreFailed } from "../service.js";
 import type { ImportedAsset } from "../store.js";
+import { beforeLastStep } from "../store-open.js";
 import type { Core } from "./core.js";
 import { type Entry, encode, oneLine } from "./shared.js";
 
@@ -48,23 +58,38 @@ export const withArchiveExtension = (path: string) =>
 export function makeCarry(core: Core) {
   const { dataDir, db, lane, library, announce } = core;
 
+  /** Whether an older Screens opens this copy in the store's place, and will for days yet. */
+  const goesBack = (copy: CopyInfo) =>
+    copy.reason === "update" &&
+    Date.now() - copy.at < DAY &&
+    beforeLastStep(join(dataDir, SAFETY_FOLDER, copy.name, copyDbName));
+
   /** A safety copy of the whole store. The timer and imports skip it when the newest copy
    * already holds the store as it is; before deleting for good a fresh copy is always made,
-   * so the file outlives the copy it is in by SAFETY_DAYS. */
+   * so the file outlives the copy it is in by SAFETY_DAYS. Before the store's last step only
+   * one to go back with will do, and a copy finished after another Screens took it is none. */
   const safetyCopy = (reason: CopyReason, about?: string) =>
     Effect.gen(function* () {
       // Copies past their days go even when nothing changed since (the newest always stays).
       yield* kept(() => pruneCopies(dataDir, Date.now()));
       const fingerprint = yield* kept(() => db.fingerprint());
-      const newest = yield* kept(() => listCopies(dataDir)[0]);
+      const newest = yield* kept(() =>
+        listCopies(dataDir).find((copy) => reason !== "update" || goesBack(copy)),
+      );
       const fresh = reason === "delete" || reason === "cleanup";
       if (!fresh && newest?.fingerprint === fingerprint) return newest;
       const made = yield* Effect.tryPromise({
         try: () =>
-          takeCopy(dataDir, reason, (target) => db.backup(target), {
-            fingerprint,
-            ...(about && { about }),
-          }),
+          takeCopy(
+            dataDir,
+            reason,
+            async (target) => {
+              await db.backup(target);
+              if (reason === "update" && !beforeLastStep(target))
+                throw new Error("Another Screens changed the store before this copy was whole.");
+            },
+            { fingerprint, ...(about && { about }) },
+          ),
         catch: (cause) => new StoreFailed({ cause }),
       });
       yield* kept(() => pruneCopies(dataDir, Date.now()));

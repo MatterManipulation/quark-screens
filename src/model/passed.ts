@@ -48,13 +48,19 @@ const valueless = (set: Named): Named =>
     ]),
   );
 
+/** What each wrapped part stands for. */
+const wraps = new WeakMap<object, object>();
+/** The file's own part, where a check was handed it wrapped. What is read here isn't noted. */
+export const unwrapped = <T extends object>(part: T): T =>
+  (wraps.get(part) as T | undefined) ?? part;
+
 /** `named`, noting what is looked up in it; `list` when it is gone through instead. */
 function watched(named: Named, found: Map<string, unknown>, list: () => void): Named {
   const note = (name: string | symbol) => {
     if (typeof name === "string") found.set(name, lookUp(named, name));
     else list();
   };
-  return new Proxy(named, {
+  const wrapped = new Proxy(named, {
     get(target, name) {
       note(name);
       return Reflect.get(target, name);
@@ -72,6 +78,8 @@ function watched(named: Named, found: Map<string, unknown>, list: () => void): N
       return Reflect.ownKeys(target);
     },
   });
+  wraps.set(wrapped, named);
+  return wrapped;
 }
 
 /** Runs a part's check with `context` to read, or skips it: see `remembering`. */

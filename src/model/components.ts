@@ -2,6 +2,7 @@
 // Try it, look, the card and `read` all draw the same thing. Inner layers get IDs
 // `${instance}/${inner}`: unique in the screen, pickable, and stable across edits.
 import { effectiveComponents } from "./library-view.js";
+import { unwrapped } from "./passed.js";
 import { joinRuns } from "./runs.js";
 import { applyDelta, stateTree, updateNode } from "./states.js";
 import type {
@@ -27,10 +28,20 @@ const instanceOnly = new Set(["id", "type", "of", "props", "over", "children"]);
 
 type Walk = {
   readonly components: Components;
+  readonly drawn: DrawnWith;
   readonly stack: string[];
   left: number;
   readonly problems: string[];
+  /** Instances refused so far; the deepest nesting reached; the components used, in order. */
+  refused: number;
+  deepest: number;
+  readonly used: string[];
 };
+
+/** A tree drawn, with the components that made it what it is. */
+type Drawn = { readonly tree: Node; readonly uses: ReadonlySet<string> };
+/** An instance drawn whole, with what else decides whether it would draw the same elsewhere. */
+type DrawnInstance = Drawn & { readonly layers: number; readonly depth: number };
 
 export const innerId = (instance: string, inner: string) => `${instance}/${inner}`;
 
@@ -165,10 +176,98 @@ function walk(node: Node, ctx: Walk): Node {
   return changed ? { ...node, children } : node;
 }
 
+type DrawnWith = {
+  /** Held weakly: a set nobody has any more gives up its place, and what it drew, at the next ask. */
+  readonly components: WeakRef<Components>;
+  readonly trees: WeakMap<Node, Drawn>;
+  readonly instances: WeakMap<Node, DrawnInstance>;
+};
+
+/**
+ * Sets of components whose drawings are kept. What a set drew is many times its size, and Undo
+ * alone holds a hundred old designs with theirs, so all but the last few asked for let go. Twelve
+ * leave room for ten designs edited in turn, each finding its own again.
+ */
+const setsKept = 12;
+/** The last asked for first. */
+let kept: readonly DrawnWith[] = [];
+
+const nothingYet = (components: Components): DrawnWith => ({
+  components: new WeakRef(components),
+  trees: new WeakMap(),
+  instances: new WeakMap(),
+});
+
+const none: Components = {};
+/**
+ * What checks drew with the set checked last, for the draw that follows an edit. A check draws a
+ * whole design, much of it only for itself, so it takes no place: a design nobody draws keeps this
+ * no longer than until another is checked.
+ */
+let checked = nothingYet(none);
+
+function drawnWith(components: Components): DrawnWith {
+  const own = kept.find((one) => one.components.deref() === components) ?? nothingYet(components);
+  const others = kept.filter((one) => one !== own && one.components.deref());
+  kept = [own, ...others].slice(0, setsKept);
+  return own;
+}
+
+/** What `node` drew with these components, or with a set that has the same ones where it uses any. */
+function drawnBefore<T extends Drawn>(
+  node: Node,
+  { components, drawn }: Pick<Walk, "components" | "drawn">,
+  of: (set: DrawnWith) => WeakMap<Node, T>,
+): T | undefined {
+  const own = of(drawn);
+  const known = own.get(node);
+  if (known) return known;
+  for (const set of [checked, ...kept]) {
+    const before = of(set).get(node);
+    const others = before && set.components.deref();
+    if (!others || [...before.uses].some((id) => others[id] !== components[id])) continue;
+    own.set(node, before);
+    return before;
+  }
+}
+
+/** An instance expands once for the components it uses: states, checks and edits share the rest. */
 function expandInstance(instance: Node, ctx: Walk): Node {
+  const { length: nested } = ctx.stack;
+  const known = drawnBefore(instance, ctx, (set) => set.instances);
+  if (
+    known &&
+    ctx.left > known.layers &&
+    nested + known.depth <= componentLimits.nesting &&
+    !ctx.stack.some((id) => known.uses.has(id))
+  ) {
+    ctx.left -= known.layers;
+    ctx.deepest = Math.max(ctx.deepest, nested + known.depth);
+    ctx.used.push(...known.uses);
+    return known.tree;
+  }
+  const { left, refused, deepest } = ctx;
+  const from = ctx.used.length;
+  ctx.deepest = nested;
+  const tree = expandAnew(instance, ctx);
+  if (ctx.refused === refused)
+    ctx.drawn.instances.set(instance, {
+      tree,
+      layers: left - ctx.left,
+      depth: ctx.deepest - nested,
+      uses: new Set(ctx.used.slice(from)),
+    });
+  ctx.deepest = Math.max(ctx.deepest, deepest);
+  return tree;
+}
+
+function expandAnew(instance: Node, ctx: Walk): Node {
   const of = String(instance.of ?? "");
   const component = ctx.components[of];
+  // Also when it is refused: with another component there, it would draw something else.
+  ctx.used.push(of);
   const refuse = (problem: string) => {
+    ctx.refused += 1;
     if (!ctx.problems.includes(problem)) ctx.problems.push(problem);
     return placeholder(instance);
   };
@@ -179,6 +278,7 @@ function expandInstance(instance: Node, ctx: Walk): Node {
   if (ctx.left <= 0)
     return refuse(`Instances draw more than ${componentLimits.drawn} layers here.`);
   ctx.stack.push(of);
+  ctx.deepest = Math.max(ctx.deepest, ctx.stack.length);
   let tree = walk(propsApplied(component.root, instance, component.props), ctx);
   ctx.stack.pop();
   for (const [key, fields] of Object.entries(instance.over ?? {}))
@@ -199,35 +299,41 @@ function expandInstance(instance: Node, ctx: Walk): Node {
   return { ...tree, ...ownFields(instance), id: instance.id } as Node;
 }
 
-const cache = new WeakMap<Node, WeakMap<Components, Node>>();
-const none: Components = {};
+function expandWhole(tree: Node, set: Pick<Walk, "components" | "drawn">) {
+  const ctx: Walk = {
+    ...set,
+    stack: [],
+    left: componentLimits.drawn,
+    problems: [],
+    refused: 0,
+    deepest: 0,
+    used: [],
+  };
+  const drawn = walk(tree, ctx);
+  return { tree: drawn, uses: new Set(ctx.used), problems: ctx.problems };
+}
 
 /** Every instance in `tree` drawn as plain layers, with what kept any from expanding. */
 export function expandChecked(
   tree: Node,
-  components: Components | undefined,
+  components: Components = none,
 ): { readonly tree: Node; readonly problems: readonly string[] } {
-  const ctx: Walk = {
-    components: components ?? none,
-    stack: [],
-    left: componentLimits.drawn,
-    problems: [],
-  };
-  return { tree: walk(tree, ctx), problems: ctx.problems };
+  // A check's set is wrapped to note what is looked up. Drawing goes by the file's own, whose
+  // drawings it shares; then each component used, drawn now or before, is looked up as the check.
+  const own = unwrapped(components);
+  if (checked.components.deref() !== own) checked = nothingYet(own);
+  const drawn = expandWhole(tree, { components: own, drawn: checked });
+  if (own !== components) for (const id of drawn.uses) Reflect.get(components, id);
+  return drawn;
 }
 
-/** Every instance in `tree` drawn as plain layers (memoised per tree and component set). */
-export function expandTree(tree: Node, components: Components | undefined): Node {
-  const set = components ?? none;
-  let byComponents = cache.get(tree);
-  if (!byComponents) {
-    byComponents = new WeakMap();
-    cache.set(tree, byComponents);
-  }
-  const hit = byComponents.get(set);
-  if (hit) return hit;
-  const drawn = expandChecked(tree, set).tree;
-  byComponents.set(set, drawn);
+/** Every instance in `tree` drawn as plain layers (memoised while its set is one of the last few). */
+export function expandTree(tree: Node, components: Components = none): Node {
+  const set = { components, drawn: drawnWith(components) };
+  const known = drawnBefore(tree, set, (own) => own.trees);
+  if (known) return known.tree;
+  const { tree: drawn, uses } = expandWhole(tree, set);
+  set.drawn.trees.set(tree, { tree: drawn, uses });
   return drawn;
 }
 

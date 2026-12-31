@@ -101,7 +101,7 @@ describe("a safety copy", () => {
     // Back to how version 3 left it.
     const raw = new Database(join(dir, "screens-v2.sqlite"));
     raw.exec(
-      "ALTER TABLE proposals DROP COLUMN agent; ALTER TABLE proposals DROP COLUMN story; ALTER TABLE files DROP COLUMN deleted; ALTER TABLE versions DROP COLUMN saved;",
+      "UPDATE versions SET doc = (SELECT doc FROM files WHERE id = file); DROP TABLE packs; ALTER TABLE proposals DROP COLUMN agent; ALTER TABLE proposals DROP COLUMN story; ALTER TABLE files DROP COLUMN deleted; ALTER TABLE versions DROP COLUMN saved;",
     );
     raw.pragma("user_version = 3");
     raw.close();
@@ -142,6 +142,15 @@ describe("Deleted in the store", () => {
     expect(store.trash()).toEqual([]);
     store.close();
   });
+});
+
+test("a Version marked as saved is a change the next safety copy must hold", () => {
+  const store = openStore(fresh());
+  store.create({ id: "f1", title: "Tomas", doc, by: null, touched: false, note: "Made" });
+  const before = store.fingerprint();
+  store.markSaved("f1", 1);
+  expect(store.fingerprint()).not.toBe(before);
+  store.close();
 });
 
 describe("an import lands whole or not at all", () => {

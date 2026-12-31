@@ -17,7 +17,7 @@ import {
 import { packSteps } from "../archive/pack.js";
 import { type CopyReason, listCopies, pruneCopies, takeCopy } from "../archive/safety.js";
 import { inTurns } from "../archive/steps.js";
-import { unpackArchive } from "../archive/unpack.js";
+import { unpackSteps } from "../archive/unpack.js";
 import { AlreadyThere, writeFileAt } from "../archive/write-file.js";
 import { assetId, sniff } from "../assets.js";
 import { expandHome, stillRefusal } from "../export/write.js";
@@ -46,7 +46,7 @@ export const withArchiveExtension = (path: string) =>
   path.toLowerCase().endsWith(`.${ARCHIVE_EXTENSION}`) ? path : `${path}.${ARCHIVE_EXTENSION}`;
 
 export function makeCarry(core: Core) {
-  const { dataDir, db, library, announce } = core;
+  const { dataDir, db, lane, library, announce } = core;
 
   /** A safety copy of the whole store. The timer and imports skip it when the newest copy
    * already holds the store as it is; before deleting for good a fresh copy is always made,
@@ -161,34 +161,42 @@ export function makeCarry(core: Core) {
       return checked;
     });
 
-  /** A checked bundle as a new file: never over another, its pictures keeping their IDs. */
+  /** A checked bundle as a new file: never over another, its pictures keeping their IDs. Only
+   * the writing takes the store's lane, and once begun it ends with the file in the library,
+   * though whoever asked may have gone. */
   const bringIn = (bundle: Bundle, title: string) =>
     Effect.gen(function* () {
       const assets = yield* checkPictures(bundle);
       yield* safetyCopy("import", title);
-      const id = randomUUID().slice(0, 8);
-      const name = freeTitle(oneLine(title, 120) || "Untitled");
-      // A later change makes the next revision, so it never lands on a carried Version.
-      const rev = Math.max(bundle.rev, ...bundle.versions.map((version) => version.rev));
-      if (rev > archiveLimits.rev)
-        return yield* new ImportRefused({ reason: "Its revisions are out of range." });
-      yield* kept(() =>
-        db.importFile({
-          id,
-          title: name,
-          rev,
-          touched: bundle.touched,
-          doc: encode(bundle.doc),
-          versions: bundle.versions.map((version) => ({ ...version, doc: encode(version.doc) })),
-          notes: bundle.notes,
-          assets,
-        }),
+      return yield* lane.withPermit(
+        Effect.uninterruptible(
+          Effect.gen(function* () {
+            const id = randomUUID().slice(0, 8);
+            const name = freeTitle(oneLine(title, 120) || "Untitled");
+            // A later change makes the next revision, so it never lands on a carried Version.
+            const rev = Math.max(bundle.rev, ...bundle.versions.map((version) => version.rev));
+            if (rev > archiveLimits.rev)
+              return yield* new ImportRefused({ reason: "Its revisions are out of range." });
+            yield* kept(() =>
+              db.importFile({
+                id,
+                title: name,
+                rev,
+                touched: bundle.touched,
+                doc: encode(bundle.doc),
+                versions: bundle.versions,
+                notes: bundle.notes,
+                assets,
+              }),
+            );
+            const row = db.row(id);
+            if (!row) return yield* new StoreFailed({ cause: "the new file didn't read back" });
+            library.set(id, { row, doc: bundle.doc });
+            yield* announce(id);
+            return { id, title: name, rev };
+          }),
+        ),
       );
-      const row = db.row(id);
-      if (!row) return yield* new StoreFailed({ cause: "the new file didn't read back" });
-      library.set(id, { row, doc: bundle.doc });
-      yield* announce(id);
-      return { id, title: name, rev };
     });
 
   /** A `.screens` file read and checked whole: nothing is written unless all of it holds. */
@@ -213,7 +221,7 @@ export function makeCarry(core: Core) {
         try: () => readFile(full),
         catch: () => new ImportRefused({ reason: `Screens couldn't read ${full}.` }),
       });
-      const unpacked = unpackArchive(bytes);
+      const unpacked = yield* inTurns(unpackSteps(bytes), kept);
       if (!unpacked.ok) return yield* new ImportRefused({ reason: unpacked.reason });
       return { path: full, bytes: bytes.byteLength, ...unpacked };
     });

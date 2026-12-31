@@ -21,6 +21,7 @@ import {
   versionPathIn,
 } from "./format.js";
 import { countsOf } from "./pack.js";
+import { atOnce, type Steps } from "./steps.js";
 
 export type Unpacked =
   | { readonly ok: true; readonly bundle: Bundle; readonly manifest: Manifest }
@@ -140,7 +141,9 @@ const missingPicture = (doc: DesignFile, assets: ReadonlyMap<string, BundleAsset
     return !carried || carried.type !== meta.type;
   })?.[1];
 
-function versionOf(value: unknown, rev: number): BundleVersion | undefined {
+type ReadVersion = Omit<BundleVersion, "doc"> & { readonly doc: Record<string, unknown> };
+
+function versionOf(value: unknown, rev: number): ReadVersion | undefined {
   if (!record(value) || value.rev !== rev || !whole(value.at) || typeof value.note !== "string")
     return;
   const kind = kinds.find((k) => k === value.kind);
@@ -158,17 +161,18 @@ function versionOf(value: unknown, rev: number): BundleVersion | undefined {
   };
 }
 
-/** Every saved Version, each a whole design whose pictures the archive carries. */
-function versionsOf(
+/** Every saved Version, each a whole design whose pictures the archive carries; one a step. */
+function* versionsOf(
   manifest: Manifest,
   entries: Record<string, Uint8Array>,
   assets: ReadonlyMap<string, BundleAsset>,
-): BundleVersion[] | string {
+): Steps<BundleVersion[] | string> {
   const out: BundleVersion[] = [];
   const seen = new Set<number>();
   for (const item of manifest.versions as readonly unknown[]) {
     if (!record(item) || !revision(item.rev) || !hex(item.sha256) || seen.has(item.rev))
       return DAMAGED;
+    yield;
     seen.add(item.rev);
     const bytes = entries[versionPathIn(item.rev)];
     if (!bytes || sha256(bytes) !== item.sha256) return `Version ${item.rev} in it is damaged.`;
@@ -178,7 +182,7 @@ function versionsOf(
     if (!design.ok) return `Version ${item.rev} in it doesn't read.`;
     if (missingPicture(design.value, assets))
       return `A picture Version ${item.rev} uses is missing.`;
-    out.push(version);
+    out.push({ ...version, doc: Buffer.from(JSON.stringify(version.doc)) });
   }
   return out;
 }
@@ -210,7 +214,7 @@ function notesOf(
 }
 
 /** The archive checked whole, or the one line that says why it can't be opened. */
-export function unpackArchive(bytes: Uint8Array): Unpacked {
+export function* unpackSteps(bytes: Uint8Array): Steps<Unpacked> {
   const entries = entriesOf(bytes);
   if (typeof entries === "string") return { ok: false, reason: entries };
   const head = entries["manifest.json"];
@@ -229,7 +233,7 @@ export function unpackArchive(bytes: Uint8Array): Unpacked {
   if (typeof assets === "string") return { ok: false, reason: assets };
   const missing = missingPicture(checked.value, assets);
   if (missing) return { ok: false, reason: `A picture it uses is missing: ${missing.name}.` };
-  const versions = versionsOf(manifest, entries, assets);
+  const versions = yield* versionsOf(manifest, entries, assets);
   if (typeof versions === "string") return { ok: false, reason: versions };
   const notes = notesOf(manifest, entries, assets);
   if (typeof notes === "string") return { ok: false, reason: notes };
@@ -249,3 +253,5 @@ export function unpackArchive(bytes: Uint8Array): Unpacked {
     return { ok: false, reason: "What it holds doesn't match its list." };
   return { ok: true, manifest, bundle };
 }
+
+export const unpackArchive = (bytes: Uint8Array): Unpacked => atOnce(unpackSteps(bytes));

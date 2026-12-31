@@ -66,7 +66,7 @@ export function* packSteps(bundle: Bundle, screens: string, saved: Date): Steps<
   const versions: Manifest["versions"][number][] = [];
   for (const version of [...bundle.versions].sort((a, b) => a.rev - b.rev)) {
     yield;
-    const bytes = text(version);
+    const bytes = text({ ...version, doc: JSON.parse(version.doc.toString()) });
     put(versionPathIn(version.rev), bytes);
     versions.push({ rev: version.rev, sha256: sha256(bytes) });
   }

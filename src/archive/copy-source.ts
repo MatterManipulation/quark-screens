@@ -34,18 +34,22 @@ export function sourceInCopy(
     if (!row) return "That file isn't in this safety copy.";
     const doc = decode(row.doc);
     if (!doc) return "That file's design doesn't read in this safety copy.";
+    // A copy from before Versions said they were saved on purpose has no `saved`.
+    const columns = db.pragma("table_info(versions)") as { name: string }[];
+    const saved = columns.some(({ name }) => name === "saved") ? "saved" : "0 AS saved";
     const versions = (
       db
-        // Every column: a copy from before Versions said they were saved on purpose has no `saved`.
-        .prepare("SELECT * FROM versions WHERE file = ? ORDER BY rev")
+        .prepare(
+          `SELECT rev, at, by, note, kind, ${saved}, CAST(doc AS BLOB) AS doc FROM versions WHERE file = ? ORDER BY rev`,
+        )
         .all(id) as {
         rev: number;
         at: number;
         by: string | null;
         note: string;
         kind: VersionRow["kind"];
-        doc: string;
-        saved?: number;
+        doc: Buffer;
+        saved: number;
       }[]
     ).map((version) => ({
       rev: version.rev,

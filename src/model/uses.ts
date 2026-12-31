@@ -10,6 +10,8 @@ import type { Component, DesignFile, Node } from "./types.js";
 
 export type FindKind = "token" | "component" | "picture" | "text";
 export type Query = { readonly kind: FindKind; readonly key: string };
+/** One query, or every picture in one walk. */
+type Search = Query | { readonly kind: "picture"; readonly key?: undefined };
 
 export type Use = {
   readonly screen?: string;
@@ -20,6 +22,8 @@ export type Use = {
   /** Where in the layer: "fill", "text", "at.desk.pad", "over.label.color", "props.title". */
   readonly field: string;
   readonly text?: string;
+  /** Which picture, when the search was for every picture. */
+  readonly picture?: string;
 };
 
 /** Fields whose words a text search reads and a replace may change. */
@@ -55,9 +59,9 @@ function textProps(file: DesignFile, node: Node): ReadonlySet<string> {
 type Hit = { readonly field: string; readonly value: string };
 
 /** Each place a layer's own fields match: its fields, its width changes and its overrides. */
-export function layerHits(file: DesignFile, node: Node, query: Query): readonly Hit[] {
+export function layerHits(file: DesignFile, node: Node, query: Search): readonly Hit[] {
   const hits: Hit[] = [];
-  const needle = query.key.toLowerCase();
+  const needle = query.key?.toLowerCase() ?? "";
   const scan = (fields: Record<string, unknown>, path: string) => {
     for (const [key, value] of Object.entries(fields)) {
       if (key === "id" || key === "type" || key === "children") continue;
@@ -93,8 +97,9 @@ export function layerHits(file: DesignFile, node: Node, query: Query): readonly 
               : "";
         if (text.includes(`{${query.key}}`)) hits.push({ field, value: text });
       } else if (query.kind === "picture") {
-        if (key === "src" && pictureIds(value).includes(query.key))
-          hits.push({ field, value: query.key });
+        if (key === "src")
+          for (const id of pictureIds(value))
+            if (query.key === undefined || query.key === id) hits.push({ field, value: id });
       } else if (key === "of" && value === query.key && node.type === "instance")
         hits.push({ field, value: query.key });
     }
@@ -109,23 +114,23 @@ type Place = Omit<Use, "layer" | "field" | "text">;
 function treeUses(
   file: DesignFile,
   tree: Node,
-  query: Query,
+  query: Search,
   place: Place,
   into: Use[],
   base?: Node,
 ) {
   const visit = (node: Node) => {
-    const before = base ? findNode(base, node.id) : undefined;
-    const old = before
-      ? new Map(layerHits(file, before, query).map((h) => [h.field, h.value]))
-      : undefined;
-    for (const hit of layerHits(file, node, query)) {
-      if (old?.get(hit.field) === hit.value) continue;
+    const hits = layerHits(file, node, query);
+    const before = base && hits.length ? findNode(base, node.id) : undefined;
+    const old = before ? layerHits(file, before, query) : [];
+    for (const hit of hits) {
+      if (old.some(({ field, value }) => field === hit.field && value === hit.value)) continue;
       into.push({
         ...place,
         layer: node.id,
         field: hit.field,
         ...(query.kind === "text" && { text: hit.value.slice(0, 80) }),
+        ...(query.key === undefined && { picture: hit.value }),
       });
     }
     for (const child of node.children ?? []) visit(child);
@@ -137,7 +142,7 @@ function componentUses(
   file: DesignFile,
   id: string,
   component: Component,
-  query: Query,
+  query: Search,
   into: Use[],
 ) {
   treeUses(file, component.root, query, { component: id }, into);
@@ -169,7 +174,7 @@ function componentUses(
 export type Scope = { readonly page?: string; readonly screen?: string };
 
 /** Every use of `query` in scope; the whole file also searches its components. */
-export function findUses(file: DesignFile, query: Query, scope: Scope = {}): readonly Use[] {
+export function findUses(file: DesignFile, query: Search, scope: Scope = {}): readonly Use[] {
   const uses: Use[] = [];
   const pages = file.pages.filter((page) => scope.page === undefined || page.id === scope.page);
   const screens = pages
@@ -191,6 +196,15 @@ export function findUses(file: DesignFile, query: Query, scope: Scope = {}): rea
     for (const [id, component] of Object.entries(file.components ?? {}))
       componentUses(file, id, component, query, uses);
   return uses;
+}
+
+/** How many uses `findUses` finds of each of the file's pictures, counted in one walk. */
+export function pictureUses(file: DesignFile): ReadonlyMap<string, number> {
+  const counts = new Map<string, number>();
+  if (Object.values(file.assets ?? {}).every((asset) => asset.type === "font/woff2")) return counts;
+  for (const { picture = "" } of findUses(file, { kind: "picture" }))
+    counts.set(picture, (counts.get(picture) ?? 0) + 1);
+  return counts;
 }
 
 /** The components a screen or a state places, the file's own, and every one those place. */

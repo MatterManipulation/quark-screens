@@ -89,30 +89,50 @@ export function groupTokens(tokens: Tokens, query = ""): readonly TokenGroup[] {
 
 const byNatural = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true });
 
+type Counts = ReadonlyMap<string, number>;
+/** Each screen's and component's counts, kept while it and the components it draws stay the same. */
+const counted = new WeakMap<object, { readonly components: unknown; readonly counts: Counts }>();
+
+function countsOf(part: object, components: unknown, roots: () => readonly unknown[]): Counts {
+  const kept = counted.get(part);
+  if (kept && kept.components === components) return kept.counts;
+  const uses = tokenUses(roots().map((root) => ({ screen: "", root })));
+  const counts = new Map(
+    [...uses].map(([name, list]) => [name, new Set(list.map((use) => use.layer)).size]),
+  );
+  counted.set(part, { components, counts });
+  return counts;
+}
+
 /** How many layers use each token: the layers each screen and state draws (instances
  * expanded, so overrides count), and each component's root and variants. */
-export function layerUses(doc: DesignFile): ReadonlyMap<string, number> {
+export function layerUses(doc: DesignFile): Counts {
   const view = withLibraries(doc);
-  const roots: { screen: string; root: unknown }[] = [];
-  for (const page of view.pages)
-    for (const screen of page.screens) {
-      roots.push({ screen: screen.id, root: drawnTree(view, screen) });
-      for (const state of screen.states ?? [])
-        roots.push({ screen: screen.id, root: drawnTree(view, screen, state.id) });
-    }
-  for (const [id, component] of Object.entries(effectiveComponents(doc) ?? {})) {
-    roots.push({ screen: `component:${id}`, root: component.root });
-    for (const prop of Object.values(component.props ?? {}))
-      if (prop.kind === "variant")
-        for (const delta of Object.values(prop.deltas ?? {}))
-          roots.push({ screen: `component:${id}`, root: applyDelta(component.root, delta) });
-  }
-  const counts = new Map<string, number>();
-  for (const [name, uses] of tokenUses(roots)) {
-    const layers = new Set(uses.map((use) => `${use.screen}/${use.layer}`));
-    counts.set(name, layers.size);
-  }
-  return counts;
+  const components = effectiveComponents(doc);
+  const parts = [
+    ...view.pages
+      .flatMap((page) => page.screens)
+      .map((screen) =>
+        countsOf(screen, components, () => [
+          drawnTree(view, screen),
+          ...(screen.states ?? []).map((state) => drawnTree(view, screen, state.id)),
+        ]),
+      ),
+    ...Object.values(components ?? {}).map((component) =>
+      countsOf(component, undefined, () => [
+        component.root,
+        ...Object.values(component.props ?? {}).flatMap((prop) =>
+          prop.kind === "variant"
+            ? Object.values(prop.deltas ?? {}).map((delta) => applyDelta(component.root, delta))
+            : [],
+        ),
+      ]),
+    ),
+  ];
+  const total = new Map<string, number>();
+  for (const counts of parts)
+    for (const [name, count] of counts) total.set(name, (total.get(name) ?? 0) + count);
+  return total;
 }
 
 /** Tokens whose own values point at `name`, wholly or inside a type style or shadow. */

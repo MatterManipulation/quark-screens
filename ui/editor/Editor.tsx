@@ -1011,7 +1011,12 @@ export function EditorPlace({ params, client }: PlaceProps<typeof views, "main">
         endPanel={endPanel}
         endPanelLabel={versions.open ? "Versions" : comments.on ? "Comments" : "Design"}
       >
-        <div ref={stageRoom} className="screens-stage" data-compact={compact || undefined}>
+        <div
+          ref={stageRoom}
+          className="screens-stage"
+          data-compact={compact || undefined}
+          data-playing={Boolean(playing && doc) || undefined}
+        >
           <EndPanelShown onChange={setEndShown} />
           {(compact || versions.open || benchId) && (
             <PanelCue

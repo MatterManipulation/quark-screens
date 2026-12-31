@@ -61,6 +61,8 @@ export type PlayerProps = {
 
 /** How long the pressable parts stay lit after a press that led nowhere. */
 const HINT_MS = 900;
+/** From this width to its height a design in a phone's card would reach under Stop, at its corner. */
+const REACHES_STOP = 2 / 3;
 
 const nothing: ReadonlySet<string> = new Set();
 
@@ -112,7 +114,8 @@ export function Player({
   const art = useRef<HTMLElement>(null);
   const space = useRoom(room);
   // In the hand it fills the phone, over the head, the bar and all.
-  const full = useInHand() && variant === "window" && onStop !== undefined;
+  const inHand = useInHand();
+  const full = inHand && variant === "window" && onStop !== undefined;
   const phone = usePhoneRoom(room);
   // Whether the keyboard's focus is in the player, so a step that removes the focused
   // part (a pressed layer, a way-on button) hands it to the new screen, not the page.
@@ -152,6 +155,13 @@ export function Player({
   const drawn = filled?.screen ?? screen;
   const height = hug ? measured : (drawn?.h as number | undefined);
   const scale = filled?.scale ?? (screen ? fitScale(space, width ?? screen.w, height) : 1);
+
+  const underStop =
+    inHand &&
+    variant === "card" &&
+    screen !== undefined &&
+    height !== undefined &&
+    (width ?? screen.w) > height * REACHES_STOP;
 
   const stepKey = now?.key;
   // Restart counts, so restarting on the start screen draws it afresh.
@@ -323,6 +333,7 @@ export function Player({
       data-full={full || undefined}
       data-noting={(full && notes.on) || undefined}
       data-variant={variant}
+      data-under-stop={underStop || undefined}
       data-journeys={onEdit && journeys.open && !full ? "" : undefined}
       aria-label="Try it"
       onFocus={onFocus}

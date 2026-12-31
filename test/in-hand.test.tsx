@@ -2,6 +2,7 @@
 // Screens in the hand: a design is a page of screens, a tap fills the phone with one and another
 // tap gives the page back there; a comment's words are asked in a sheet; a waiting change is
 // answered in the bar.
+import { readFileSync } from "node:fs";
 import { testFrame } from "@matter/testing";
 import { act, type ReactNode, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -52,8 +53,8 @@ afterEach(() => {
   root = undefined;
 });
 
-async function draw(element: ReactNode) {
-  const frame = testFrame({ hand: true });
+async function draw(element: ReactNode, hand = true) {
+  const frame = testFrame({ hand });
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -312,3 +313,27 @@ test("Try it fills the phone with its bar in Matter's: the way out there, in no 
   act(() => expect(frame.back()).toBe("closed"));
   expect(stopped).toBe(1);
 });
+
+test.each([
+  ["wide", 1280, 800, true, true],
+  ["phone's", 390, 844, true, false],
+  ["wide", 1280, 800, false, false],
+] as const)(
+  "played in a chat card a %s design of %i × %i, in the hand %s, leaves Stop its room: %s",
+  async (_, w, h, hand, leaves) => {
+    const styles = document.createElement("style");
+    styles.textContent = ["play/play", "phone/phone"]
+      .map((each) => readFileSync(`ui/${each}.css`, "utf8"))
+      .join("\n");
+    document.head.append(styles);
+    const shown = { ...screen("scan", "Scan"), w, h };
+    const doc = { ...file, pages: [{ id: "a", name: "", screens: [shown] }], links: [] };
+    await draw(
+      <Player file={doc} assetUrl={() => undefined} variant="card" onStop={() => {}} />,
+      hand,
+    );
+    const room = document.querySelector(".screens-player-room") as HTMLElement;
+    expect(getComputedStyle(room).paddingTop).toBe(leaves ? "52px" : "12px");
+    styles.remove();
+  },
+);

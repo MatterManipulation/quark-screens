@@ -258,6 +258,10 @@
   overflow: auto;
   scrollbar-width: none;
 }
+/* In a chat card Stop stands on the corner: a design wide enough to meet it starts below. */
+.screens-player[data-variant="card"][data-under-stop] .screens-player-room {
+  padding-top: 52px;
+}
 /* Pointed at, all of it is in reach: it stands clear of the head and scrolls clear of the bar. */
 .screens-player[data-full][data-noting] .screens-player-room {
   padding-block: var(--matter-head-room) var(--matter-bar-room);

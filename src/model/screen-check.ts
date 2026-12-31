@@ -4,33 +4,17 @@ import { type Context, record, report } from "./check-context.js";
 import { drawnProblem } from "./component-check.js";
 import { idPattern, normalizeNode } from "./field-check.js";
 import { checkNode, checkState } from "./node-check.js";
-import { checkOnce } from "./passed.js";
+import type { Once } from "./passed.js";
 import { checkRefNotes } from "./ref-notes-check.js";
-import {
-  limits,
-  type Node,
-  outcomeKinds,
-  type Screen,
-  type Tokens,
-  transitions,
-  triggers,
-} from "./types.js";
+import { limits, type Node, outcomeKinds, type Screen, transitions, triggers } from "./types.js";
 import { checkScreenWidths, checkStateKeyboard } from "./width-check.js";
-
-type FileParts = {
-  readonly assets: Record<string, unknown>;
-  readonly components: Record<string, unknown>;
-  readonly tokens: Tokens | undefined;
-  /** The file's own objects behind these and `full`: a screen that passed against them passes. */
-  readonly against: readonly unknown[];
-};
 
 /** Each page and its screens; answers the screens that read, by ID, for the links. */
 export function checkPages(
   context: Context,
-  full: Context,
   pages: unknown,
-  parts: FileParts,
+  /** Runs a screen's check, or skips it when it passed before. */
+  once: Once,
 ): Map<string, Screen> {
   if (!Array.isArray(pages) || !pages.length || pages.length > limits.pages)
     report(context, "pages", `pages: give 1 to ${limits.pages} pages.`);
@@ -66,9 +50,7 @@ export function checkPages(
       }
       const at = `screens/${screen.id}`;
       if (screens.has(screen.id)) report(context, at, `id: ${screen.id} names two screens.`);
-      checkOnce(context, screen, parts.against, () =>
-        checkScreen(context, full, screen, at, parts),
-      );
+      once(screen, "screen", (full) => checkScreen(full, screen, at));
       screens.set(screen.id, screen as unknown as Screen);
     }
   }
@@ -76,13 +58,8 @@ export function checkPages(
 }
 
 /** One screen's own checks: its name, size, tree, pictures, widths and states. */
-function checkScreen(
-  context: Context,
-  full: Context,
-  screen: Record<string, unknown>,
-  at: string,
-  { assets, components, tokens }: FileParts,
-) {
+function checkScreen(context: Context, screen: Record<string, unknown>, at: string) {
+  const { assets = {}, components = {}, tokens } = context;
   if (
     typeof screen.name !== "string" ||
     !screen.name.trim() ||
@@ -105,9 +82,9 @@ function checkScreen(
       report(context, at, `${axis}: give a whole number of px on the board.`);
   const root = normalizeNode(screen.root);
   const before = context.problems.length;
-  checkNode(full, root, at, new Set<string>(), 1);
+  checkNode(context, root, at, new Set<string>(), 1);
   const rootOk = context.problems.length === before;
-  const heavy = rootOk && full.componentsOk && drawnProblem(root as Node, components);
+  const heavy = rootOk && context.componentsOk && drawnProblem(root as Node, components);
   if (heavy) report(context, at, heavy);
   if (record(root) && root.type !== "frame")
     report(context, at, "root: a screen's root is a frame.");
@@ -142,7 +119,7 @@ function checkScreen(
         stateIds.add(state.id);
         if (typeof state.name !== "string" || !state.name.trim())
           report(context, `${at}/${state.id}`, "name: give the state a name.");
-        if (rootOk) checkState(full, root as Node, state.delta, `${at}/${state.id}`);
+        if (rootOk) checkState(context, root as Node, state.delta, `${at}/${state.id}`);
         if (rootOk && state.keyboard !== undefined)
           checkStateKeyboard(root as Node, state, (message) =>
             report(context, `${at}/${state.id}`, message),
@@ -216,7 +193,7 @@ function checkPictures(
   context: Context,
   at: string,
   screen: Record<string, unknown>,
-  assets: Record<string, unknown>,
+  assets: Readonly<Record<string, unknown>>,
   modes: readonly string[],
 ) {
   const refs = screen.refs;

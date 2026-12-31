@@ -84,3 +84,35 @@ test("reading a design again keeps every screen that did not change", () => {
   const moved = { ...before, ...patchOf(base, { ...base, pages: [page("p1", screen("b"))] }) };
   expect(readParts(moved, before).pages[0]?.screens[0]).toBe(first.pages[0]?.screens[1]);
 });
+
+test("what a patch leaves the same stays the very same object, inside a part too", () => {
+  const card = { name: "Card", root: { id: "c", type: "frame", children: [] } } as const;
+  const from = design(base.pages, {
+    tokens: { modes: ["light"], set: { ink: { type: "color", value: "#111111" } } },
+    components: { card, other: card },
+  });
+  const gap: DesignFile["tokens"]["set"] = { gap: { type: "dimension", value: 4 } };
+  const next = {
+    ...from,
+    tokens: { ...from.tokens, set: { ...gap, ...from.tokens.set } },
+    components: { other: { ...card, name: "New" }, card },
+  };
+  const patched = withPatch(from, patchOf(from, next));
+  // Orders and all: what changed place in its part is still sent and kept so.
+  expect(JSON.stringify(patched)).toBe(JSON.stringify(next));
+  expect(patched.components?.card).toBe(card);
+  expect(patched.tokens.set.ink).toBe(from.tokens.set.ink);
+  expect(patched.tokens.modes).toBe(from.tokens.modes);
+  expect(patched.components?.other?.root).toBe(card.root);
+  expect(patched.components?.other).not.toBe(card);
+});
+
+test("what only changed its order is sent and comes out as sent", () => {
+  const [a, b] = [1, 2].map((value) => ({ type: "dimension", value }) as const);
+  const ordered = (set: object) =>
+    design(base.pages, { tokens: { modes: ["light"], set } as DesignFile["tokens"] });
+  const [from, next] = [ordered({ a, b }), ordered({ b, a })];
+  const patched = withPatch(from, patchOf(from, next));
+  expect(Object.keys(patched.tokens.set)).toEqual(["b", "a"]);
+  expect(patched.tokens.set.a).toBe(from.tokens.set.a);
+});

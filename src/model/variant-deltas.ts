@@ -1,7 +1,7 @@
 // A component's variant deltas, as an agent writes them: an edit may name any layer of the
 // component by its ID, at whatever depth it sits, and lands on that layer. A name that isn't
 // a layer of the component is refused, saying how to reach what it meant.
-import { pruneDelta } from "./states.js";
+import { findNode, pruneDelta } from "./states.js";
 import type { Node, NodeDelta, Prop } from "./types.js";
 
 type Props = Readonly<Record<string, Prop>>;
@@ -38,6 +38,23 @@ const sample = (ids: ReadonlySet<string>) => {
 };
 
 /**
+ * A variant whose `layer` is one inside the component means its changes for that layer: each is
+ * an edit of it. A canvas's `layer` binds a param and stays.
+ */
+function aimed(prop: Extract<Prop, { kind: "variant" }>, root: Node): typeof prop {
+  const target = prop.layer === undefined ? undefined : findNode(root, prop.layer);
+  if (!target || target.type === "canvas") return prop;
+  const { layer: id, ...rest } = prop;
+  if (id === root.id) return rest;
+  const deltas = Object.entries(prop.deltas ?? {}).map(([option, delta]) => {
+    const { edit = [], ...own } = record(delta) ? (delta as NodeDelta) : {};
+    const move = Object.keys(own).length > 0 && Array.isArray(edit);
+    return [option, move ? { edit: [{ id: target.id, delta: own }, ...edit] } : delta];
+  });
+  return { ...rest, deltas: Object.fromEntries(deltas) };
+}
+
+/**
  * Each variant's delta with its edits on the layers they name, wherever those sit in `root`.
  * Returns a problem when a delta names a layer the component doesn't have.
  */
@@ -50,13 +67,15 @@ export function homeVariants(
   const ids = idsOf(root);
   let changed = false;
   const out: Record<string, Prop> = {};
-  for (const [name, prop] of Object.entries(props)) {
-    if (!record(prop) || prop.kind !== "variant" || !record(prop.deltas)) {
-      out[name] = prop;
+  for (const [name, sent] of Object.entries(props)) {
+    if (!record(sent) || sent.kind !== "variant" || !record(sent.deltas)) {
+      out[name] = sent;
       continue;
     }
+    const prop = aimed(sent, root);
+    if (prop !== sent) changed = true;
     const deltas: Record<string, NodeDelta> = {};
-    for (const [option, delta] of Object.entries(prop.deltas)) {
+    for (const [option, delta] of Object.entries(prop.deltas ?? {})) {
       const names = named(delta);
       // A delta of the wrong shape is left for the checks, which say what's wrong with it.
       if (!names || record((delta as Record<string, unknown>).replace)) {

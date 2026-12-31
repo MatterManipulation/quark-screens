@@ -10,6 +10,7 @@ import {
 } from "./component-ops.js";
 import { applyComponentSet } from "./component-set.js";
 import { drawnTree, expandTree, ownerOf } from "./components.js";
+import { unshownValues } from "./control-values.js";
 import { opProblem } from "./decode.js";
 import { duplicateSteps } from "./duplicate.js";
 import { insertAt, namedLinks, touchIn } from "./edit-parts.js";
@@ -64,6 +65,14 @@ class StepError extends Error {
 export const fail = (at: string, message: string): never => {
   throw new StepError(at, message);
 };
+
+/** A link's end without `state: "default"`, which other ops take for no state. */
+function plain<T>(end: T): T {
+  if (typeof end !== "object" || end === null || !("state" in end) || end.state !== "default")
+    return end;
+  const { state: _state, ...rest } = end;
+  return rest as T;
+}
 
 /** The ops that carry layers: a screen's root, a layer, a component's root and its deltas. */
 const layerOps: ReadonlySet<string> = new Set(["screen", "layer", "component"]);
@@ -436,7 +445,8 @@ function applyOp(
       };
     }
     case "link": {
-      const { op: _op, ...link } = op;
+      const { op: _op, ...sent } = op;
+      const link = { ...sent, from: plain(sent.from), to: plain(sent.to) } as Link;
       const screen = needScreen(link.from.screen);
       if (link.from.layer !== undefined) {
         if (!findNode(drawnTree(file, screen, link.from.state), link.from.layer))
@@ -447,16 +457,17 @@ function applyOp(
       }
       const key = linkKey(link);
       const links = (file.links ?? []).filter((item) => linkKey(item) !== key);
-      return { ...file, links: [...links, link as Link] };
+      return { ...file, links: [...links, link] };
     }
     case "unlink": {
       const before = file.links?.length ?? 0;
+      const from = plain(op.from);
       const links = (file.links ?? []).filter(
         (item) =>
           !(
-            item.from.screen === op.from.screen &&
-            (item.from.state ?? "") === (op.from.state ?? "") &&
-            (op.from.layer === undefined || item.from.layer === op.from.layer) &&
+            item.from.screen === from.screen &&
+            (item.from.state ?? "") === (from.state ?? "") &&
+            (from.layer === undefined || item.from.layer === from.layer) &&
             (op.on === undefined || (item.on ?? "press") === op.on) &&
             (op.event === undefined || item.event === op.event) &&
             (op.label === undefined || item.label === op.label)
@@ -663,15 +674,15 @@ export function applyOps(
     );
   if (options.validate === false) return { ok: true, file: next, touched: touchedScopes(), notes };
   const checked = checkFile(next, options);
-  if (!checked.ok) {
+  const unshown = checked.ok && who.by === "agent" ? unshownValues(file, checked.value) : [];
+  if (!checked.ok || unshown.length) {
+    const problems = checked.ok ? unshown.slice(0, 12) : checked.problems;
     // A link's problem names the link and the step that wrote it, not its index.
-    const linked = namedLinks(checked.problems, next.links, ops);
+    const linked = namedLinks(problems, next.links, ops);
     if (linked.step !== undefined)
       return { ok: false, step: linked.step, problems: linked.problems };
     // Blame the last step that touched the screen named in the first problem.
-    const screen = /^(?:screens|components|motions)\/([^/]+)/.exec(
-      checked.problems[0]?.at ?? "",
-    )?.[1];
+    const screen = /^(?:screens|components|motions)\/([^/]+)/.exec(problems[0]?.at ?? "")?.[1];
     let step = ops.length;
     if (screen)
       for (let index = ops.length - 1; index >= 0; index--) {

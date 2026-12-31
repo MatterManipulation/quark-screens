@@ -296,6 +296,8 @@ export function checkField(
       ? undefined
       : "is a motion ID from the file's motions";
   }
+  if (name === "value" && typeof value !== "string")
+    return 'is words: a switch takes "on" or "off", progress and slider "0" to "100", segmented one of its labels';
   return checks[name](value);
 }
 

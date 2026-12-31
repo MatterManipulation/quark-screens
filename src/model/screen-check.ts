@@ -1,6 +1,6 @@
 // A file's pages and screens (names, sizes, root tree, pictures, widths and states) and
 // the links between its screens.
-import { type Context, record, report } from "./check-context.js";
+import { type Context, record, report, statesOf } from "./check-context.js";
 import { drawnProblem } from "./component-check.js";
 import { idPattern, normalizeNode } from "./field-check.js";
 import { checkNode, checkState } from "./node-check.js";
@@ -143,7 +143,7 @@ function checkLink(context: Context, link: unknown, index: number, screens: Map<
   const from = link.from;
   const screen = typeof from.screen === "string" ? screens.get(from.screen) : undefined;
   if (!screen) return report(context, at, `from.screen: ${String(from.screen)} isn't in the file.`);
-  if (from.state !== undefined && !screen.states?.some((state) => state.id === from.state))
+  if (from.state !== undefined && !statesOf(screen).some((state) => state.id === from.state))
     report(context, at, `from.state: ${String(from.state)} isn't a state of ${screen.name}.`);
   const on = link.on ?? "press";
   if (!(triggers as readonly unknown[]).includes(on))
@@ -185,7 +185,7 @@ function checkLink(context: Context, link: unknown, index: number, screens: Map<
     return report(context, at, `to: give { screen, state? }, "back" or null to finish.`);
   const target = screens.get(to.screen);
   if (!target) return report(context, at, `to.screen: ${to.screen} isn't in the file.`);
-  if (to.state !== undefined && !target.states?.some((state) => state.id === to.state))
+  if (to.state !== undefined && !statesOf(target).some((state) => state.id === to.state))
     report(context, at, `to.state: ${String(to.state)} isn't a state of ${target.name}.`);
 }
 

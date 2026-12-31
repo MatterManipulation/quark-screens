@@ -329,7 +329,7 @@ const idList = (value: unknown) =>
   Array.isArray(value) && value.every((item) => typeof item === "string");
 
 /** A delta's shape only; what it draws is checked as a whole tree. True when it can be applied. */
-function deltaShape(context: Context, delta: unknown, at: string, depth: number): boolean {
+export function deltaShape(context: Context, delta: unknown, at: string, depth: number): boolean {
   if (!record(delta)) {
     report(context, at, "delta: give an object.");
     return false;
@@ -382,11 +382,13 @@ function withoutInheritedRuns(base: Node, tree: Node): Node {
     !checkField("runs", node.runs) &&
     joinRuns(node.runs as RunValue[]) !== node.text &&
     inherited.get(node.id) === JSON.stringify(node.runs);
+  // Not checked yet: what isn't a layer, or a list of them, is left for checkNode to refuse.
   const visit = (node: Node): Node => {
+    if (!record(node)) return node;
     const { runs: _runs, ...plain } = node;
     const own = stale(node) ? (plain as Node) : node;
     const kids = node.children;
-    if (!kids) return own;
+    if (!Array.isArray(kids)) return own;
     const children = kids.map(visit);
     return children.some((child, index) => child !== kids[index]) ? { ...own, children } : own;
   };

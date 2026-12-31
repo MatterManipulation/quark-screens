@@ -1,6 +1,6 @@
 // What every check of a file shares: the problems it collects (a few at most) and the
 // file's parts a layer is checked against.
-import type { Tokens } from "./types.js";
+import type { Screen, ScreenState, Tokens } from "./types.js";
 
 export type Problem = { readonly at: string; readonly message: string };
 
@@ -28,3 +28,9 @@ export function report(context: Context, at: string, message: string) {
 export function record(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
+
+/** A screen's states that read, for what names them: the rest were refused with the screen. */
+export const statesOf = (screen: Screen | undefined): readonly ScreenState[] =>
+  Array.isArray(screen?.states)
+    ? screen.states.filter((state): state is ScreenState => record(state))
+    : [];

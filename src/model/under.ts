@@ -1,6 +1,7 @@
 // A sheet or menu over another screen: a screen, or one of its states, names a screen (and
 // its state) drawn beneath it at the same size. Art draws the chain bottom first; every
 // viewer (board, Try it, look, card) shares it.
+import { statesOf } from "./check-context.js";
 import type { DesignFile, Destination, Screen } from "./types.js";
 
 /** Screens drawn beneath one another at most: a sheet over a menu over a page. */
@@ -8,7 +9,7 @@ export const maxUnder = 4;
 
 /** What a step draws beneath it: its state's own, else its screen's. */
 export function underOf(screen: Screen, state?: string): Destination | undefined {
-  const own = state ? screen.states?.find((item) => item.id === state)?.under : undefined;
+  const own = state ? statesOf(screen).find((item) => item.id === state)?.under : undefined;
   return own ?? screen.under;
 }
 
@@ -48,9 +49,7 @@ export function underProblems(
   const steps = [...screens.values()].flatMap((screen) => [
     { screen, state: undefined as string | undefined, under: screen.under },
     // Checked before being trusted: a file read from disk may hold anything here.
-    ...(Array.isArray(screen.states) ? screen.states : [])
-      .filter((state) => typeof state === "object" && state !== null)
-      .map((state) => ({ screen, state: state.id, under: state.under })),
+    ...statesOf(screen).map((state) => ({ screen, state: state.id, under: state.under })),
   ]);
   for (const { screen, state, under } of steps) {
     if (under === undefined) continue;
@@ -70,7 +69,7 @@ export function underProblems(
       problems.push({ at, message: `under.screen: ${under.screen} isn't in the file.` });
       continue;
     }
-    if (under.state !== undefined && !target.states?.some((item) => item.id === under.state)) {
+    if (under.state !== undefined && !statesOf(target).some((item) => item.id === under.state)) {
       problems.push({
         at,
         message: `under.state: ${under.state} isn't a state of ${target.name}.`,

@@ -133,6 +133,13 @@
 .screens-editor[data-hand] .screens-stage > :is(.screens-notice, .screens-clash, .screens-lead) {
   top: calc(var(--matter-head-room) + 8px);
 }
+/* Over a screen or Try it that fills the phone too: an edit not saved never goes unseen. */
+.screens-editor[data-hand] .screens-stage > :is(.screens-notice, .screens-clash) {
+  z-index: 4;
+}
+.screens-editor[data-hand] .screens-stage[data-playing] > :is(.screens-notice, .screens-clash) {
+  visibility: visible;
+}
 .screens-phone-page {
   margin: 0;
   padding: 16px var(--matter-gutter) 0;

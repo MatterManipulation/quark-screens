@@ -381,28 +381,33 @@ export function changedComponents(
   ]);
   return new Set(
     [...ids].filter(
-      (id) => JSON.stringify(before?.components?.[id]) !== JSON.stringify(after.components?.[id]),
+      (id) =>
+        before?.components?.[id] !== after.components?.[id] &&
+        JSON.stringify(before?.components?.[id]) !== JSON.stringify(after.components?.[id]),
     ),
   );
 }
 
 /** Screens that draw any of `ids`, through other components too, in Default or any state. */
 export function screensUsing(file: DesignFile, ids: ReadonlySet<string>): Set<string> {
+  if (!ids.size) return new Set();
   const reach = new Set(ids);
-  const components = Object.entries(file.components ?? {});
-  for (let grew = reach.size > 0; grew; ) {
+  // A variant's differences by themselves: a property or option may be called "over" or "props".
+  const components = Object.entries(file.components ?? {}).map(([id, { root, props }]) => {
+    const deltas = Object.values(props ?? {}).flatMap((prop) =>
+      prop.kind === "variant" ? Object.values(prop.deltas ?? {}) : [],
+    );
+    return [id, usedComponents([root, deltas])] as const;
+  });
+  for (let grew = true; grew; ) {
     grew = false;
-    for (const [id, component] of components)
-      if (
-        !reach.has(id) &&
-        [...usedComponents([component.root, component.props])].some((used) => reach.has(used))
-      ) {
+    for (const [id, uses] of components)
+      if (!reach.has(id) && [...uses].some((used) => reach.has(used))) {
         reach.add(id);
         grew = true;
       }
   }
   const screens = new Set<string>();
-  if (!reach.size) return screens;
   for (const page of file.pages)
     for (const screen of page.screens)
       if ([...usedComponents([screen.root, screen.states])].some((used) => reach.has(used)))

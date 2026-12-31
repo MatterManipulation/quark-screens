@@ -23,7 +23,7 @@ import { SAFETY_DAYS } from "./keep.js";
 export const SAFETY_FOLDER = "safety";
 const DB = "screens-v2.sqlite";
 const META = "copy.json";
-const DAY = 24 * 60 * 60 * 1000;
+export const DAY = 24 * 60 * 60 * 1000;
 const EVERY_ONE_FOR = 2 * DAY;
 
 /** Why a copy was taken. */
@@ -212,6 +212,11 @@ export function copiesToDrop(copies: readonly CopyInfo[], now: number): string[]
     return [];
   });
 }
+
+/** A copy made before Screens changed how it keeps files: an older Screens opens it in the
+ * store's place, so it stays as it is for its days. */
+export const isWayBack = (copy: CopyInfo, now: number): boolean =>
+  copy.reason === "update" && now - copy.at <= SAFETY_DAYS * DAY;
 
 /** A copy cut short (a crash mid-copy) leaves a hidden folder; one over an hour old goes. */
 const PART_STALE_MS = 60 * 60 * 1000;

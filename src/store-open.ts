@@ -1,7 +1,7 @@
 // Opening Screens' database the kit's way (quark contract, "A database of its own"): its
 // version is read without write access; a newer or unknown one is refused untouched; an older
 // one is copied whole into a safety copy before any step; then each step runs in its own
-// transaction with its version.
+// transaction with its version (the last may wait for the hourly check: `waits`).
 import { statSync } from "node:fs";
 import { join } from "node:path";
 import Database from "better-sqlite3";
@@ -77,11 +77,30 @@ const STEPS: readonly string[] = [
   // a change stored before), and its story: what to look for on each screen or component.
   `ALTER TABLE proposals ADD COLUMN agent TEXT CHECK (agent IS NULL OR json_valid(agent));
   ALTER TABLE proposals ADD COLUMN story TEXT CHECK (story IS NULL OR json_valid(story));`,
+  // 7: a packed Version's bytes (store-pack.ts), in a table of its own: a column added to
+  // versions has SQLite read and check every design in it first. A key can't be replaced or
+  // go while another Version is packed against it.
+  `CREATE TABLE packs (
+    file TEXT NOT NULL,
+    rev INTEGER NOT NULL,
+    key INTEGER,
+    bytes BLOB NOT NULL,
+    PRIMARY KEY (file, rev),
+    FOREIGN KEY (file, rev) REFERENCES versions(file, rev) ON DELETE CASCADE,
+    FOREIGN KEY (file, key) REFERENCES packs(file, rev)
+  ) STRICT;`,
 ];
 export const STORE_VERSION = STEPS.length;
+/** Whether a store at this version opens as it is, its last step left to the hourly check. Step 7
+ * is there to rewrite every Version, so the store is copied whole before it (rule 3 of "A
+ * database of its own"); that copy takes too long for a start on a large store (1.9 GB), so
+ * packVersions makes it while Screens runs, then packOld takes the step. Until then, or while the
+ * disk has no room for the copy, all stays as an older Screens reads it. A step after 7 runs at
+ * the start again, behind a copy made there. */
+const waits = (at: number) => at === 6 && STORE_VERSION === 7;
 
 /** The version the database holds, read without write access; "new" where there is none. */
-function versionOf(file: string): number | "new" {
+export function versionOf(file: string): number | "new" {
   if (statSync(file, { throwIfNoEntry: false }) === undefined) return "new";
   const db = new Database(file, { readonly: true, fileMustExist: true });
   try {
@@ -93,7 +112,21 @@ function versionOf(file: string): number | "new" {
   }
 }
 
-/** Opens the database at STORE_VERSION: newer or unknown refused untouched, older copied first. */
+/** Whether the database is still as an older Screens opens it, the store's last step untaken. */
+export const beforeLastStep = (file: string) => versionOf(file) === STORE_VERSION - 1;
+
+/** Brings an open database from version `at` to STORE_VERSION, a transaction a step. */
+export function upgrade(db: Database.Database, at: number) {
+  for (const [index, step] of STEPS.entries())
+    if (index >= at)
+      db.transaction(() => {
+        db.exec(step);
+        db.pragma(`user_version = ${index + 1}`);
+      })();
+}
+
+/** Opens the database at STORE_VERSION (or one step before it: `waits`): newer or unknown refused
+ * untouched, older copied first. */
 export function openDatabase(dataDir: string): Database.Database {
   const file = join(dataDir, DB_NAME);
   const stat = statSync(file, { throwIfNoEntry: false });
@@ -104,7 +137,8 @@ export function openDatabase(dataDir: string): Database.Database {
       `This Screens database (version ${at}) was written by a newer Screens (this one reads ${STORE_VERSION}). Update Screens to open it.`,
     );
   if (at !== "new" && at < 1) throw new Error("This database isn't one Screens keeps.");
-  if (at !== "new" && at < STORE_VERSION)
+  const asItIs = at !== "new" && (at === STORE_VERSION || waits(at));
+  if (at !== "new" && !asItIs)
     takeCopySync(dataDir, "update", (target) => {
       const source = new Database(file, { readonly: true, fileMustExist: true });
       try {
@@ -117,12 +151,7 @@ export function openDatabase(dataDir: string): Database.Database {
   try {
     db.pragma("journal_mode = WAL");
     db.pragma("foreign_keys = ON");
-    for (const [index, step] of STEPS.entries())
-      if (at === "new" || index >= at)
-        db.transaction(() => {
-          db.exec(step);
-          db.pragma(`user_version = ${index + 1}`);
-        })();
+    if (!asItIs) upgrade(db, at === "new" ? 0 : at);
   } catch (error) {
     db.close();
     throw error;

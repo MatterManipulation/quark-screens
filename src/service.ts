@@ -73,6 +73,8 @@ const cursor = Schema.optionalKey(
 );
 const fileRef = id.annotate({ description: "File ID or exact title." });
 const optional = Schema.optionalKey;
+/** A file with hundreds of large Versions takes minutes to leave or enter whole. */
+const carryTime = "10 minutes";
 const exportPath = Schema.String.check(Schema.isMinCodePoints(1), Schema.isMaxCodePoints(4096));
 const stillScale = Schema.Literals([1, 2]);
 const stillFormat = Schema.Literals(["png", "webp"]);
@@ -316,14 +318,14 @@ export const Library = defineService("library", {
     input: { file: id, path: exportPath },
     output: Schema.Struct({ path: Schema.String, bytes: Schema.Int }),
     errors: [FileGone, ExportRefused, ExportFailed, StoreFailed],
-    timeout: "2 minutes",
+    timeout: carryTime,
   },
   /** Open a copy…: a .screens archive the person picked, as a new file. */
   importFile: {
     input: { path: exportPath },
     output: Schema.Struct({ id, title }),
     errors: [ImportRefused, StoreFailed],
-    timeout: "2 minutes",
+    timeout: carryTime,
   },
   safetyCopies: {
     output: Schema.Struct({ copies: Schema.Array(SafetyCopy) }),
@@ -334,7 +336,7 @@ export const Library = defineService("library", {
     input: { copy: Schema.String.check(Schema.isMaxCodePoints(120)), file: id },
     output: Schema.Struct({ id, title }),
     errors: [CopyGone, ImportRefused, StoreFailed],
-    timeout: "2 minutes",
+    timeout: carryTime,
   },
   versions: {
     input: { file: id, offset: Schema.Int },
@@ -602,7 +604,7 @@ export const Design = defineService("design", {
     },
     output: Schema.Json,
     errors: [StoreFailed, ImportRefused],
-    timeout: "2 minutes",
+    timeout: carryTime,
     tool: {
       title: "Create a design file",
       description: "Start a design file with one blank screen and a token set; then edit it.",
@@ -899,7 +901,7 @@ export const Design = defineService("design", {
       ExportFailed,
       StoreFailed,
     ],
-    timeout: "3 minutes",
+    timeout: carryTime,
     // Allowed once in Settings; each export still shows its place, format and size first.
     permission: "export",
     tool: {

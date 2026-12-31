@@ -22,8 +22,8 @@ export type Source = {
     readonly note: string;
     readonly kind: VersionRow["kind"];
     readonly saved?: boolean;
-    /** As stored: JSON text. */
-    readonly doc: string;
+    /** As stored: JSON in bytes (BundleVersion). */
+    readonly doc: Buffer;
   }[];
   /** As stored: JSON text each. */
   readonly notes: readonly string[];
@@ -77,8 +77,7 @@ export function* collectSteps(source: Source): Steps<Collected> {
   const versions: BundleVersion[] = [];
   for (const version of source.versions) {
     yield;
-    const doc = parse(version.doc);
-    const design = checkFile(doc, { icon: isIcon });
+    const design = checkFile(parse(version.doc.toString()), { icon: isIcon });
     if (!design.ok) {
       notCarried.push(`Version ${version.rev}`);
       continue;
@@ -111,7 +110,7 @@ export function* collectSteps(source: Source): Steps<Collected> {
     for (const [id, item] of staged) assets.set(id, item);
     remainingFontDecoded = budget;
     const { saved, ...rest } = version;
-    versions.push({ ...rest, ...(saved && { saved: true as const }), doc });
+    versions.push({ ...rest, ...(saved && { saved: true as const }), doc: version.doc });
   }
   const notes: { readonly n: number }[] = [];
   for (const text of source.notes) {

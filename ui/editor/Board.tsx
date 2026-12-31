@@ -191,7 +191,9 @@ export const Board = forwardRef<BoardHandle, Props>(function Board(props, ref) {
       y: event.clientY,
       moved: false,
     };
-    event.currentTarget.setPointerCapture(event.pointerId);
+    // Held by what was pressed, not the frame: a press that isn't a drag then still clicks,
+    // and double-clicks, the words under it.
+    (event.target as Element).setPointerCapture(event.pointerId);
   };
   const startResize = (
     item: Screen,
@@ -212,12 +214,24 @@ export const Board = forwardRef<BoardHandle, Props>(function Board(props, ref) {
     };
     event.currentTarget.setPointerCapture(event.pointerId);
   };
+  const letGo = () => {
+    hand.current = undefined;
+    setPreview(undefined);
+    setDrop(undefined);
+  };
   const handMove = (event: PointerEvent<HTMLElement>) => {
     const h = hand.current;
     if (!h) return false;
+    // Let go unheard: what was pressed went before it became a drag.
+    if (!event.buttons) {
+      letGo();
+      return false;
+    }
     const dx = (event.clientX - h.x) / camera.zoom;
     const dy = (event.clientY - h.y) / camera.zoom;
     if (!h.moved && Math.hypot(dx * camera.zoom, dy * camera.zoom) < 3) return true;
+    // From here the board holds the pointer: what was pressed may go while it is dragged.
+    if (!h.moved && h.kind === "layer") event.currentTarget.setPointerCapture(event.pointerId);
     h.moved = true;
     const scope = scopeOf(h.screen);
     if (h.kind === "resize") {
@@ -249,8 +263,8 @@ export const Board = forwardRef<BoardHandle, Props>(function Board(props, ref) {
   };
   const handUp = () => {
     const h = hand.current;
-    hand.current = undefined;
     if (!h) return false;
+    letGo();
     if (h.moved) {
       swallowClick.current = true;
       const tree = treeOf(h.screen);
@@ -261,8 +275,6 @@ export const Board = forwardRef<BoardHandle, Props>(function Board(props, ref) {
         if (ops) props.onApply(ops, "Move layer");
       }
     }
-    setPreview(undefined);
-    setDrop(undefined);
     return true;
   };
 
@@ -474,7 +486,12 @@ export const Board = forwardRef<BoardHandle, Props>(function Board(props, ref) {
   // swipe ends in picks nothing.
   const swipe = useRef<{ x: number; y: number; id: number } | undefined>(undefined);
   const swipeDown = (event: PointerEvent<HTMLDivElement>) => {
-    if (!single || !event.isPrimary) return;
+    if (!event.isPrimary) return;
+    // A new press: nothing is left of one let go unheard, or of a click that never came
+    // because the drop redrew what was pressed.
+    letGo();
+    swallowClick.current = false;
+    if (!single) return;
     // A gesture that starts on the comment layer is that layer's alone: dragging a region
     // there never steps to the next screen.
     const target = event.target;
@@ -482,7 +499,6 @@ export const Board = forwardRef<BoardHandle, Props>(function Board(props, ref) {
       swipe.current = undefined;
       return;
     }
-    swallowClick.current = false;
     swipe.current = { x: event.clientX, y: event.clientY, id: event.pointerId };
   };
   const swipeUp = (event: PointerEvent<HTMLDivElement>) => {
@@ -695,6 +711,7 @@ export const Board = forwardRef<BoardHandle, Props>(function Board(props, ref) {
                       setTyping({ screen: item.id, layer: next });
                   }}
                   onPointerMove={(event) => {
+                    if (hand.current) return setHover(undefined);
                     const layer =
                       (event.target as HTMLElement)
                         .closest("[data-layer]")

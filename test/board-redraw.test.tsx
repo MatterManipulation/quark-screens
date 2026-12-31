@@ -220,7 +220,7 @@ describe("the live drag", () => {
     const pointer = (type: string, target: HTMLElement, x: number) =>
       act(() => {
         target.dispatchEvent(
-          new MouseEvent(type, { bubbles: true, button: 0, clientX: x, clientY: 100 }),
+          new MouseEvent(type, { bubbles: true, button: 0, buttons: 1, clientX: x, clientY: 100 }),
         );
       });
     pointer("pointerdown", badge, 100);

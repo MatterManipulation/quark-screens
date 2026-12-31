@@ -7,6 +7,7 @@ import { type Parts, patchOf, readParts } from "../../src/model/parts.js";
 import type { DesignFile } from "../../src/model/types.js";
 import { Library, Notes, type OpenFile } from "../../src/service.js";
 import { keepLabel } from "./ActNote.js";
+import { checkAhead } from "./check-ahead.js";
 import { choose, pushStep, rebase, type Snapshot, sameDesign, stepsOver } from "./rebase.js";
 import { useParts } from "./use-parts.js";
 
@@ -561,6 +562,11 @@ export function useDesign(file: string | undefined, computer?: string): Design {
   }, [open, file, key, makeQueue, setDraft]);
 
   const matches = Boolean(draft && key && draft.key === key);
+  const opened = matches ? key : undefined;
+  useEffect(() => {
+    if (opened && current.current)
+      return checkAhead(current.current.doc, (doc) => current.current?.doc === doc);
+  }, [opened]);
   const doc = matches ? draft?.doc : undefined;
   return useMemo(
     () => ({

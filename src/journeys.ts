@@ -16,7 +16,7 @@ export function journeyList(doc: DesignFile) {
   if (!all.length)
     return {
       journeys: "none",
-      add: 'Record one in Try it, or edit with op "journey" { id, name, from, steps }; kit ops lists the steps.',
+      add: 'Record one in Try it, or edit with op "journey" { id, name, from, steps }; kit ops with query journey lists the steps.',
     };
   return {
     journeys: all.slice(0, listed).map((journey) => ({

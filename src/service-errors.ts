@@ -48,7 +48,7 @@ export class EditRejected extends CodedError<EditRejected>()("SCREENS_EDIT_REJEC
   fields: { step: Schema.Int, problems: Schema.String },
   message: ({ step, problems }) => `Nothing changed. Step ${step}: ${problems}`,
   agentGuidance:
-    "Fix that step and send the whole batch again. Field and op formats: kit fields, kit ops.",
+    "Fix that step and send the whole batch again. Field and op formats: kit fields or kit ops, with query.",
 }) {}
 export class FileChanged extends CodedError<FileChanged>()("SCREENS_FILE_CHANGED", {
   fields: { rev: Schema.Int },

@@ -649,6 +649,7 @@ const fieldNotes: Readonly<Record<string, string>> = {
   minCol: "px or {token}; responsive auto-fill CSS Grid columns of at least this width",
   dropShadow:
     '"x y blur colour, …" (colour may be {color.x}); contour drop-shadow for transparent PNGs and vectors',
+  value: 'words; switch "on"|"off"; segmented the chosen label; progress and slider "0" to "100"',
   invalid: "true|false; true draws the field's edge in {color.danger}",
   top: "px from the parent frame's top edge (not the screen's), negative outside it; any pin frees the layer",
   opacity: "0–1 | {number} (differs by mode)",
@@ -659,31 +660,38 @@ const fieldNotes: Readonly<Record<string, string>> = {
 };
 
 function fieldsAnswer() {
-  const describe = (name: string) => {
+  const describe = (name: string): string => {
     const spec = fields[name as keyof typeof fields] as FieldSpec;
     return (
       fieldNotes[name] ??
       (spec.kind === "enum" ? (spec.values ?? []).join("|") : kindNotes[spec.kind])
     );
   };
-  const common = fieldsFor("frame").filter(
-    (name) => fieldsFor("text").includes(name) && fieldsFor("icon").includes(name),
+  const types = nodeTypes.filter((type) => type !== "instance");
+  const common = fieldsFor("frame").filter((name) =>
+    types.every((type) => fieldsFor(type).includes(name)),
   );
+  const names = [...new Set(types.flatMap((type) => fieldsFor(type)))];
+  // Each field is explained once, those that take the same values together.
+  const alike = new Map<string, string[]>();
+  for (const name of names) {
+    const says = describe(name);
+    alike.set(says, [...(alike.get(says) ?? []), name]);
+  }
   return {
-    types: nodeTypes.filter((type) => type !== "instance"),
-    common: Object.fromEntries(common.map((name) => [name, describe(name)])),
-    byType: Object.fromEntries(
-      nodeTypes
-        .filter((type) => type !== "instance")
-        .map((type) => [
+    types: {
+      every: common.join(", "),
+      ...Object.fromEntries(
+        types.map((type) => [
           type,
-          Object.fromEntries(
-            fieldsFor(type)
-              .filter((name) => !common.includes(name))
-              .map((name) => [name, describe(name)]),
-          ),
+          fieldsFor(type)
+            .filter((name) => !common.includes(name))
+            .join(", "),
         ]),
-    ),
+      ),
+      instance: "its component's props, slots and overrides: kit components",
+    } as Readonly<Record<string, string>>,
+    fields: Object.fromEntries([...alike].map(([says, list]) => [list.join(", "), says])),
     notes: [
       "Only frames hold children, and an instance whose component has a slot. A screen's root is a frame of the device size.",
       "Frames lay out by flex: dir column (default) or row; align is the cross axis, justify the main axis.",
@@ -700,12 +708,35 @@ function fieldsAnswer() {
   };
 }
 
+/** Ops the whole guide only names: each one's format comes with query. */
+const rareOps: ReadonlySet<string> = new Set([
+  "refs",
+  "page",
+  "remove_page",
+  "link_library",
+  "unlink_library",
+  "rename_token",
+  "breakpoints",
+  "data",
+  "remove_data",
+  "check",
+  "remove_check",
+  "journey",
+  "remove_journey",
+  "restore",
+  "take_back",
+  "asset",
+  "motion",
+  "remove_motion",
+]);
+
 const opsAnswer = {
   notes:
     "Send one ops array; nothing is kept unless every op and the result are valid. Writing a layer whose id exists replaces it; untouched layers keep their IDs. Name (id) every layer a state or link will change. Add state to an op to change only that state. Component ops: kit components.",
   ops: {
     screen:
-      '{"op":"screen","id":"pair","name":"Pair","page"?:"p1","w"?:390,"h"?:844|"hug","x"?,"y"?,"root"?:{frame…},"mode"?,"ends"?,"ref"?:asset,"refs"?:{"default/light":asset,"default/dark":asset,"failed/dark":asset,"old":null},"refNotes"?:{"default/dark":{"ignore"?:[[x,y,w,h]],"changing"?:["clock"],"specks"?:true,"scale"?:2},"old":null},"widths"?:[390,768,1280],"insets"?:[47,34],"from"?:screenToCopy,"under"?:{"screen":"settings","state"?}|null} — add, replace root, rename, resize, move page; refs are reference pictures by state/mode for look against; refNotes say what about one never compares (ignore areas, changing layers, moving specks) and its scale; widths are drawn beside it; from, for a new screen, copies another: layers (states too, unless root is given) and outgoing links; under draws that screen (same width) beneath this one, for a sheet or menu over a page',
+      '{"op":"screen","id":"pair","name":"Pair","page"?:"p1","w"?:390,"h"?:844|"hug","x"?,"y"?,"root"?:{frame…},"mode"?,"ends"?,"widths"?:[390,768,1280],"insets"?:[47,34],"from"?:screenToCopy,"under"?:{"screen":"settings","state"?}|null} — add, replace root, rename, resize, move page; widths are drawn beside it; from, for a new screen, copies another: layers (states too, unless root is given) and outgoing links; under draws that screen (same width) beneath this one, for a sheet or menu over a page; reference pictures: refs',
+    refs: '{"op":"screen","id":"pair","ref"?:asset,"refs"?:{"default/light":asset,"default/dark":asset,"failed/dark":asset,"old":null},"refNotes"?:{"default/dark":{"ignore"?:[[x,y,w,h]],"changing"?:["clock"],"specks"?:true,"scale"?:2},"old":null}} — reference pictures by state/mode for look against; refNotes say what about one never compares (ignore areas, changing layers, moving specks) and its scale',
     remove_screen: '{"op":"remove_screen","id":"pair"}',
     page: '{"op":"page","id":"settings","name":"Settings","at"?:1}',
     remove_page: '{"op":"remove_page","id":"settings"}',
@@ -956,7 +987,7 @@ export function kitAnswer(topic?: string, query?: string) {
             "live WebGL2 / Canvas motion modules: ES module contract, MotionKit, canvas layers and ops",
           starters: `token sets for new files (${starterNames.length})`,
         },
-        limits,
+        limits: `${limits.screens} screens a file, ${limits.states} states a screen; ${limits.layers} layers a screen, ${limits.depth} deep; ${limits.text} characters a text`,
       };
     case "fields": {
       const full = fieldsAnswer();
@@ -965,44 +996,72 @@ export function kitAnswer(topic?: string, query?: string) {
         .toLowerCase()
         .split(/[\s,]+/)
         .filter(Boolean);
-      // A term naming a type brings that type whole; the others find fields by name or meaning.
-      const named: readonly string[] = full.types.filter((type) => terms.includes(type));
-      const words = terms.filter((term) => !named.includes(term));
-      const matches = ([name, spec]: [string, string]) =>
-        words.some(
-          (term) => name.toLowerCase().includes(term) || spec.toLowerCase().includes(term),
-        );
-      const common = named.length
-        ? full.common
-        : Object.fromEntries(Object.entries(full.common).filter(matches));
-      const byType = Object.fromEntries(
-        Object.entries(full.byType)
-          .map(([type, group]) =>
-            named.includes(type)
-              ? [type, group]
-              : [type, Object.fromEntries(Object.entries(group).filter(matches))],
-          )
-          .filter(([, group]) => Object.keys(group as Record<string, string>).length > 0),
-      );
-      return Object.keys(common).length || Object.keys(byType).length
-        ? { types: full.types, common, byType }
+      // A term naming a type brings that type's fields; the others find fields by name or by
+      // meaning: a short one as a whole word of it, a single letter by name alone.
+      const meets = (term: string, name: string, says: string) =>
+        name === term ||
+        (term.length > 2 && name.includes(term)) ||
+        (term.length > 1 && says.split(/[^a-z0-9]+/).includes(term)) ||
+        (term.length > 3 && says.includes(term));
+      const typed = terms.filter((term) => Object.hasOwn(full.types, term));
+      const words = terms.filter((term) => !typed.includes(term));
+      const wanted = new Set(typed.flatMap((type) => (full.types[type] ?? "").split(", ")));
+      const found = Object.entries(full.fields).flatMap(([list, says]) => {
+        const names = list
+          .split(", ")
+          .filter(
+            (name) =>
+              wanted.has(name) ||
+              words.some((term) => meets(term, name.toLowerCase(), says.toLowerCase())),
+          );
+        return names.length ? [[names.join(", "), says] as const] : [];
+      });
+      return found.length || typed.length
+        ? {
+            ...(typed.length && {
+              types: Object.fromEntries(typed.map((type) => [type, full.types[type]])),
+            }),
+            fields: Object.fromEntries(found),
+          }
         : {
-            types: full.types,
+            types: Object.keys(full.types).filter((type) => type !== "every"),
             none: `No field matches "${query.trim()}"; query a field or type name, or leave query out for the whole guide.`,
           };
     }
     case "ops": {
-      if (!query?.trim()) return opsAnswer;
+      if (!query?.trim()) {
+        const usual = Object.fromEntries(
+          Object.entries(opsAnswer.ops).filter(([name]) => !rareOps.has(name)),
+        );
+        return {
+          notes: opsAnswer.notes,
+          ops: usual,
+          more: `Also, by query: ${[...rareOps].join(", ")}.`,
+          example: opsAnswer.example,
+        };
+      }
       const terms = query
         .toLowerCase()
         .split(/[\s,]+/)
         .filter(Boolean);
-      const matched = Object.fromEntries(
-        Object.entries(opsAnswer.ops).filter(([name]) =>
-          terms.some((term) => name.toLowerCase().includes(term)),
+      const all = Object.entries(opsAnswer.ops);
+      const named = all.filter(([name]) =>
+        terms.some(
+          (term) =>
+            name === term ||
+            name
+              .replace(/^un/, "")
+              .split("_")
+              .some((part) => part === term || `${part}s` === term),
         ),
       );
-      return Object.keys(matched).length ? { notes: opsAnswer.notes, ops: matched } : opsAnswer;
+      // No op is called that: those whose format has the word, as `mode` in tokens and screen.
+      const found = named.length
+        ? named
+        : all.filter(([, format]) => terms.some((term) => format.toLowerCase().includes(term)));
+      return found.length
+        ? { notes: opsAnswer.notes, ops: Object.fromEntries(found) }
+        : { none: `No op matches "${query.trim()}".`, ops: Object.keys(opsAnswer.ops) };
     }
     case "components":
       return componentsKit;
@@ -1053,12 +1112,15 @@ export function kitAnswer(topic?: string, query?: string) {
           ...(omitted.length > 0 && {
             omitted: `Only the first 16 terms ran; skipped: ${omitted.join(", ")}`,
           }),
-          brands: iconBrands,
+          ...(Object.values(groups).some((found) => !(found as readonly unknown[]).length) && {
+            brands: iconBrands,
+          }),
         };
       }
       const icons = searchIcons(query, 30);
       const words = query.trim().split(/\s+/);
-      if (icons.length || words.length < 2) return { icons, brands: iconBrands };
+      if (icons.length) return { icons };
+      if (words.length < 2) return { icons, brands: iconBrands };
       // Several names in one query: each word on its own, keyed by the word that found them.
       const each = searchIconGroups(words.join(","), 8);
       return {
@@ -1067,7 +1129,9 @@ export function kitAnswer(topic?: string, query?: string) {
         ...(each.omitted.length > 0 && {
           omitted: `Only the first 16 words ran; skipped: ${each.omitted.join(", ")}`,
         }),
-        brands: iconBrands,
+        ...(Object.values(each.groups).some((found) => !(found as readonly unknown[]).length) && {
+          brands: iconBrands,
+        }),
       };
     }
     case "fonts":

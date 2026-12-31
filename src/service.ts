@@ -68,6 +68,7 @@ const note = Schema.String.check(Schema.isMinCodePoints(1), Schema.isMaxCodePoin
 const rev = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1));
 /** Each answer that has more says which cursor to send, so no description repeats it. */
 const cursor = Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)));
+/** Said where agents start; the other tools take the same and are given what these answered. */
 const fileRef = id.annotate({ description: "File ID or exact title." });
 const optional = Schema.optionalKey;
 const exportPath = Schema.String.check(Schema.isMinCodePoints(1), Schema.isMaxCodePoints(4096));
@@ -172,23 +173,16 @@ const CardAnswer = Schema.Struct({
 });
 export type CardAnswer = typeof CardAnswer.Type;
 
-/** What to look for on one changed screen or component, in the agent's words. */
+/** What to look for on one changed screen or component, in the agent's words; `story` says how. */
 const StoryLine = Schema.Struct({
-  screen: optional(id.annotate({ description: "The changed screen; or name component." })),
-  component: optional(id.annotate({ description: "The changed component, by ID." })),
-  state: optional(id.annotate({ description: "The state that shows the change." })),
-  mode: optional(id.annotate({ description: "The mode that shows it (light, dark)." })),
-  layer: optional(
-    Schema.String.check(Schema.isMinCodePoints(1), Schema.isMaxCodePoints(200)).annotate({
-      description: "The layer to fit the picture to, so a small change is seen.",
-    }),
-  ),
-  title: Schema.String.check(Schema.isMinCodePoints(1), Schema.isMaxCodePoints(60)).annotate({
-    description: "What changed, in the person's words.",
-  }),
-  look: Schema.String.check(Schema.isMinCodePoints(1), Schema.isMaxCodePoints(200)).annotate({
-    description: "What to look at to judge it, in one short sentence, under 100 characters.",
-  }),
+  screen: optional(id),
+  component: optional(id),
+  /** Where the change shows, and the layer the picture is fitted to, so a small one is seen. */
+  state: optional(id),
+  mode: optional(id),
+  layer: optional(Schema.String.check(Schema.isMinCodePoints(1), Schema.isMaxCodePoints(200))),
+  title: Schema.String.check(Schema.isMinCodePoints(1), Schema.isMaxCodePoints(60)),
+  look: Schema.String.check(Schema.isMinCodePoints(1), Schema.isMaxCodePoints(200)),
 });
 export type StoryLine = typeof StoryLine.Type;
 
@@ -518,7 +512,20 @@ export const Library = defineService("library", {
   },
 });
 
-const Op = Schema.Json.annotate({ description: "One op object; formats: kit ops." });
+const Op = Schema.Json;
+/** The ops most edits need, where an agent writes them, so a small edit needs no kit. */
+export const opsWords = [
+  "In order; empty when story alone describes your change. The usual ops (? is optional; op names each, as in set; all others and more on these: kit ops):",
+  '{"op":"set","screen":"home","state"?,"layers":["title"],"fields":{"text":"Hi","w":null}} (null removes a field)',
+  "layer {screen, state?, parent?, at?, node:{id, type, …}} adds, or replaces the layer with that id",
+  "remove {screen, state?, layers}",
+  "move {screen, state?, layer, parent, at?}",
+  "state {screen, id, name}",
+  'link {from:{screen, state?, layer?}, to:{screen, state?}|"back"|null, on?:"after"|"event", after?:ms, event?}',
+  "unlink {from}",
+  'tokens {modes?:["light","dark"], set:{"color.ink":{type:"color", modes:{light:"#111", dark:"#eee"}}}}',
+  "link_library {id, from:file}",
+].join("\n");
 const option = optional(
   Schema.String.check(Schema.isMinCodePoints(1), Schema.isMaxCodePoints(40)).annotate({
     description: "Your proposal's option by name.",
@@ -604,7 +611,7 @@ export const Design = defineService("design", {
   },
   file: {
     input: {
-      file: fileRef,
+      file: id,
       act: Schema.Literals(["rename", "duplicate", "restore"]).annotate({
         description:
           "rename needs title; duplicate makes a copy (title names it); restore brings a file back from Deleted.",
@@ -620,7 +627,7 @@ export const Design = defineService("design", {
     },
   },
   delete: {
-    input: { file: fileRef },
+    input: { file: id },
     output: Schema.Json,
     errors: [FileGone, DeleteMoved, StoreFailed],
     tool: {
@@ -718,13 +725,13 @@ export const Design = defineService("design", {
     tool: {
       title: "Read the design kit",
       description:
-        "Topics first; then layer fields, edit ops, icon search, fonts, ready parts or starter token sets.",
+        "Layer fields, every edit op, components, motions, icon search, fonts, ready parts or starter token sets; query narrows. No topic lists them.",
       read: true,
     },
   },
   tokens: {
     input: {
-      file: fileRef,
+      file: id,
       query: optional(Schema.String.check(Schema.isMaxCodePoints(80))),
       unchanged: optional(
         Schema.Boolean.annotate({ description: "Also list tokens equal to their library's." }),
@@ -742,9 +749,7 @@ export const Design = defineService("design", {
   edit: {
     input: {
       file: fileRef,
-      ops: Schema.Array(Op).check(Schema.isMaxLength(400)).annotate({
-        description: "The ops, in order; may be empty when story alone describes your change.",
-      }),
+      ops: Schema.Array(Op).check(Schema.isMaxLength(400)).annotate({ description: opsWords }),
       note: optional(note.annotate({ description: "What changed, in a few words." })),
       base: optional(
         rev.annotate({
@@ -766,7 +771,7 @@ export const Design = defineService("design", {
       story: optional(
         Schema.Array(StoryLine).check(Schema.isMinLength(1), Schema.isMaxLength(40)).annotate({
           description:
-            "Offer this as one waiting change the person judges card by card: per changed screen or component, what changed and what to look at (one short sentence, under 100 characters). A later line for the same one replaces it.",
+            "Offer this as one waiting change. Per changed screen or component: title, what changed; look, what to look at (one sentence, under 100 characters); state, mode, layer frame its picture. A later line for the same one replaces it.",
         }),
       ),
     },
@@ -802,7 +807,7 @@ export const Design = defineService("design", {
   },
   try: {
     input: {
-      file: fileRef,
+      file: id,
       from: optional(id.annotate({ description: "Screen to start from." })),
       kind: optional(
         Schema.Literals(findingKinds).annotate({ description: "List every finding of this kind." }),
@@ -823,7 +828,7 @@ export const Design = defineService("design", {
   // Journeys replayed as tests.
   replay: {
     input: {
-      file: fileRef,
+      file: id,
       journey: optional(id.annotate({ description: "Journey ID or name; none lists them." })),
       picture: optional(Schema.Boolean.annotate({ description: "Attach the failing step." })),
       option,
@@ -840,7 +845,7 @@ export const Design = defineService("design", {
   },
 
   show: {
-    input: { file: fileRef, screen: optional(id), state: optional(id) },
+    input: { file: id, screen: optional(id), state: optional(id) },
     output: Schema.Json,
     errors: [FileGone, ScreenGone, StateGone],
     tool: {
@@ -852,7 +857,7 @@ export const Design = defineService("design", {
   },
 
   saveVersion: {
-    input: { file: fileRef, note },
+    input: { file: id, note },
     output: Schema.Json,
     errors: [FileGone, StoreFailed],
     tool: {
@@ -864,7 +869,7 @@ export const Design = defineService("design", {
 
   export: {
     input: {
-      file: fileRef,
+      file: id,
       kind: Schema.Literals(["packet", "still", "file"]).annotate({
         description:
           "packet: a folder with the app, tokens, assets and spec. still: one picture. file: the whole design file (.screens) for another Matter.",

@@ -5,6 +5,7 @@ import { findAnswer } from "../src/answers-find.js";
 import { lookPlan, lookWidths } from "../src/look.js";
 import { findNode } from "../src/model/states.js";
 import type { DesignFile, Node, Screen } from "../src/model/types.js";
+import { opsWords } from "../src/service.js";
 
 const bytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).length;
 
@@ -152,7 +153,9 @@ describe("agent answers for widths", () => {
 
   test("the kit has one line for each new op", () => {
     const ops = (kitAnswer("ops") as { ops: Record<string, string> }).ops;
-    expect(ops.breakpoints).toMatch(/"op":"breakpoints"/);
+    const rare = (kitAnswer("ops", "breakpoints") as { ops: Record<string, string> }).ops;
+    expect(rare.breakpoints).toMatch(/"op":"breakpoints"/);
+    expect((kitAnswer("ops") as { more: string }).more).toContain("breakpoints");
     expect(ops.replace).toMatch(/"op":"replace"/);
     expect(ops.set).toMatch(/"at"\?:"desk"/);
   });
@@ -164,5 +167,17 @@ describe("agent answers for widths", () => {
     );
     expect(descriptions.length).toBeGreaterThan(10);
     for (const text of descriptions) expect(bytes(text) - 2).toBeLessThanOrEqual(240);
+  });
+
+  // The one longer description: it spares most edits a call to the kit.
+  test("edit's list of the usual ops stays within 850 bytes, each op one the kit explains", () => {
+    expect(bytes(opsWords)).toBeLessThanOrEqual(850);
+    const [, set = "", ...rest] = opsWords.split("\n");
+    const named = [set.slice('{"op":"'.length).split('"')[0], ...rest.map((l) => l.split(" ")[0])];
+    const { ops } = kitAnswer("ops") as { ops: Record<string, string> };
+    for (const name of named) {
+      const more = (kitAnswer("ops", name) as { ops: Record<string, string> }).ops;
+      expect({ ...ops, ...more }).toHaveProperty([name ?? ""]);
+    }
   });
 });

@@ -525,25 +525,26 @@ describe("safe inline vector layer", () => {
       "unlink_library",
       "asset",
     ]);
-    const fieldsFiltered = kitAnswer("fields", "vector") as {
-      byType: Record<string, Record<string, string>>;
-    };
-    expect("vector" in fieldsFiltered.byType).toBe(true);
-    expect("svg" in (fieldsFiltered.byType.vector ?? {})).toBe(true);
-    expect("frame" in fieldsFiltered.byType).toBe(false);
-    // A type's name brings that type's fields and the common ones once; notes come unasked only.
-    const textFields = kitAnswer("fields", "text") as {
-      common: Record<string, string>;
-      byType: Record<string, Record<string, string>>;
+    type Guide = {
+      types: Record<string, string>;
+      fields: Record<string, string>;
       notes?: readonly string[];
     };
-    expect(Object.keys(textFields.byType)).toEqual(["text"]);
-    expect(Object.keys(textFields.common)).toEqual(
-      Object.keys((kitAnswer("fields") as { common: object }).common),
-    );
-    expect(textFields.notes).toBeUndefined();
-    expect((kitAnswer("fields", "radius") as { notes?: unknown }).notes).toBeUndefined();
-    expect((kitAnswer("fields") as { notes?: unknown }).notes).toBeTruthy();
+    const vector = kitAnswer("fields", "vector") as Guide;
+    expect(Object.keys(vector.types)).toEqual(["vector"]);
+    expect(Object.keys(vector.fields).join(", ").split(", ")).toContain("svg");
+    // Every field of the whole guide is explained once; notes come unasked only.
+    const whole = kitAnswer("fields") as Guide;
+    const named = Object.keys(whole.fields).join(", ").split(", ");
+    expect(new Set(named).size).toBe(named.length);
+    const { instance, ...own } = whole.types;
+    expect(instance).toMatch(/kit components/);
+    for (const list of Object.values(own))
+      for (const name of list.split(", ").filter(Boolean)) expect(named).toContain(name);
+    expect(whole.notes).toBeTruthy();
+    expect((kitAnswer("fields", "radius") as Guide).notes).toBeUndefined();
+    // A short word finds the field called that, not every meaning that holds it.
+    expect(Object.keys((kitAnswer("fields", "w") as Guide).fields)).toEqual(["w"]);
     // A query that matches nothing says so, with the types' names only.
     const nothing = kitAnswer("fields", "zzqx") as Record<string, unknown>;
     expect(Object.keys(nothing).sort()).toEqual(["none", "types"]);

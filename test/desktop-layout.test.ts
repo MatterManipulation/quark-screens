@@ -222,8 +222,8 @@ describe("desktop friction fixes", () => {
   });
 
   it("describes blur as backdrop frosted glass in kit fields", () => {
-    const answer = kitAnswer("fields") as unknown as { byType: { frame: Record<string, string> } };
-    expect(answer.byType.frame.blur).toMatch(/backdrop blur/i);
+    const answer = kitAnswer("fields") as unknown as { fields: Record<string, string> };
+    expect(answer.fields.blur).toMatch(/backdrop blur/i);
   });
 
   it("ships Catppuccin Latte light tokens in the Matter starter", () => {

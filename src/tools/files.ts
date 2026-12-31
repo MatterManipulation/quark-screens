@@ -270,7 +270,7 @@ function makeCreateBlank(core: Core) {
       rev: 1,
       screen: "screen-1",
       modes: doc.tokens.modes,
-      next: "screen-1 is a blank phone screen: build on it (a screen op with id screen-1 replaces it). Read kit ops, then edit. The card is already shown.",
+      next: "screen-1 is a blank phone screen: build on it (a screen op with id screen-1 replaces it). The card is already shown.",
     };
   }, lane.withPermit);
 }

@@ -3,6 +3,7 @@ import { testClient, testWindowPort } from "@matter/testing";
 import { act, Suspense } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeAll, expect, test } from "vitest";
+import { partsOf, readParts, withPatch } from "../src/model/parts.js";
 import type { DesignFile } from "../src/model/types.js";
 import { Library, type OpenFile, ProposalClashes } from "../src/service.js";
 import { HeldDesign } from "../ui/held/Held.js";
@@ -44,8 +45,8 @@ const design = (title: string): DesignFile => ({
   tokens: { modes: ["light", "dark"], set: {} },
 });
 
-const before = JSON.stringify(design("Matter"));
-const after = JSON.stringify(design("Pair Studio desk"));
+const before = partsOf(design("Matter"));
+const after = partsOf(design("Pair Studio desk"));
 const waiting: OpenFile = {
   id: "f1",
   title: "Studio desk pairing",
@@ -60,7 +61,7 @@ const waiting: OpenFile = {
       by: { kind: "matter", name: "Tomas" },
       note: "Friendlier headline",
       at: 0,
-      options: [{ name: "", doc: after, screens: ["pair"], tokens: 0 }],
+      options: [{ name: "", patch: after, screens: ["pair"], tokens: 0 }],
     },
   ],
 };
@@ -123,7 +124,7 @@ test("Keep in the card keeps the reviewed revision; Undo saves the design from b
   await card.press("Undo");
   const [undo] = run.callsOf(Library.save);
   expect(undo?.base).toBe(5);
-  expect(undo?.doc).toEqual(JSON.parse(before));
+  expect(withPatch(readParts(after), undo?.patch ?? {})).toEqual(design("Matter"));
 });
 
 test("Undo goes once the file moved past the revision Keep made", async () => {
@@ -166,7 +167,7 @@ const clashing = (run: ReturnType<typeof testWindowPort>) => {
     return { rev: 5 };
   });
 };
-const newer = JSON.stringify(design("Pair Studio desk, Mira's way"));
+const newer = partsOf(design("Pair Studio desk, Mira's way"));
 
 test("Keep over your changes keeps the revisions the person saw", async () => {
   const run = testWindowPort();
@@ -200,7 +201,7 @@ test("Keep over your changes closes when the agent changes its proposal meanwhil
       {
         ...waiting,
         proposals: [
-          { ...first, rev: 3, options: [{ name: "", doc: newer, screens: ["pair"], tokens: 0 }] },
+          { ...first, rev: 3, options: [{ name: "", patch: newer, screens: ["pair"], tokens: 0 }] },
         ],
       },
       { file: "f1" },
@@ -224,8 +225,8 @@ test("Keep over your changes closes when the file changes meanwhile", async () =
 test("the card shows the agent's options, one tap each, and Keep keeps the picked one", async () => {
   const run = testWindowPort();
   run.set(Library.files, { files: [], assets: "/assets", trash: [] });
-  const calm = JSON.stringify(design("Pair calmly"));
-  const bold = JSON.stringify(design("PAIR BOLDLY"));
+  const calm = partsOf(design("Pair calmly"));
+  const bold = partsOf(design("PAIR BOLDLY"));
   const offered: OpenFile = {
     ...waiting,
     proposals: [
@@ -237,8 +238,8 @@ test("the card shows the agent's options, one tap each, and Keep keeps the picke
         note: "Two directions",
         at: 0,
         options: [
-          { name: "A · Calm", doc: calm, screens: ["pair"], tokens: 0 },
-          { name: "B · Bold", doc: bold, screens: ["pair"], tokens: 0, boundary: ["t"] },
+          { name: "A · Calm", patch: calm, screens: ["pair"], tokens: 0 },
+          { name: "B · Bold", patch: bold, screens: ["pair"], tokens: 0, boundary: ["t"] },
         ],
       },
     ],
@@ -271,8 +272,8 @@ test("Compare in the card shows what Keep would make over your later changes", a
   run.set(Library.files, { files: [], assets: "/assets", trash: [] });
   const [first] = waiting.proposals;
   if (!first) throw new Error("no proposal");
-  const merged = JSON.stringify(design("Pair Studio desk, with Mira's colours"));
-  const option = { ...first.options[0], merged } as (typeof first.options)[number];
+  const patch = partsOf(design("Pair Studio desk, with Mira's colours"));
+  const option = { ...first.options[0], patch } as (typeof first.options)[number];
   run.set(
     Library.file,
     { ...waiting, proposals: [{ ...first, options: [option] }] },

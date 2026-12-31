@@ -3,15 +3,16 @@
 // anyone is never thrown away (the save then refuses, and Undo goes).
 import { useCall } from "@matter/sdk/window";
 import { useCallback, useEffect, useState } from "react";
-import { Library } from "../../src/service.js";
+import { type Parts, patchOf, readParts } from "../../src/model/parts.js";
+import { Library, type OpenFile } from "../../src/service.js";
 import { canUndoKeep } from "./choices.js";
 
 /** How long Undo stays offered after Keep. */
 const UNDO_MS = 30_000;
 
 export type Kept = {
-  /** The design as it was just before Keep, as JSON text. */
-  readonly before: string;
+  /** The design as it was just before Keep. */
+  readonly before: Parts;
   /** The revision Keep made. */
   readonly rev: number;
   /** Who proposed the change that was kept. */
@@ -20,7 +21,7 @@ export type Kept = {
 
 type Problem = { readonly message?: string };
 
-export function useKept(file: string, rev: number) {
+export function useKept({ id: file, rev, doc }: OpenFile) {
   const [kept, setKept] = useState<Kept>();
   const [problem, setProblem] = useState<string>();
   const save = useCall(Library.save);
@@ -44,7 +45,7 @@ export function useKept(file: string, rev: number) {
     const result = await save.run({
       file,
       base: kept.rev,
-      doc: JSON.parse(kept.before),
+      patch: patchOf(readParts(doc), readParts(kept.before)),
       note: `Undid ${kept.by}'s change`,
     });
     if (result.ok) {
@@ -54,7 +55,7 @@ export function useKept(file: string, rev: number) {
     }
     const failed = (result as { problem?: Problem }).problem;
     setProblem(failed?.message ?? "Screens couldn't undo that.");
-  }, [file, kept, save]);
+  }, [file, doc, kept, save]);
 
   return {
     /** Offered only while the file is still at the revision Keep made. */

@@ -5,6 +5,7 @@ import { testWindowPort } from "@matter/testing";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeAll, expect, test } from "vitest";
+import { partsOf } from "../src/model/parts.js";
 import type { DesignFile, Screen } from "../src/model/types.js";
 import type { OptionWire } from "../src/service.js";
 import { Compare } from "../ui/editor/keep/Compare.js";
@@ -57,7 +58,7 @@ const merged: DesignFile = {
 };
 const option: OptionWire = {
   name: "",
-  doc: JSON.stringify(merged),
+  patch: partsOf(merged),
   screens: ["plants"],
   tokens: 0,
   parts: [{ id: "screen:plants", kind: "screen", name: "Plants", change: "added", needs: [] }],

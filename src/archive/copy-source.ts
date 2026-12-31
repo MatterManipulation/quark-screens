@@ -4,6 +4,7 @@ import { join } from "node:path";
 import Database from "better-sqlite3";
 import type { Asset, DesignFile } from "../model/types.js";
 import type { Author, VersionRow } from "../store.js";
+import { versionReader } from "../store-pack.js";
 import type { Source } from "./collect.js";
 import { copyDbName } from "./safety.js";
 
@@ -37,6 +38,9 @@ export function sourceInCopy(
     // A copy from before Versions said they were saved on purpose has no `saved`.
     const columns = db.pragma("table_info(versions)") as { name: string }[];
     const saved = columns.some(({ name }) => name === "saved") ? "saved" : "0 AS saved";
+    const read = hasTable(db, "packs")
+      ? versionReader(db, id).bytesAt
+      : (_rev: number, bytes: Buffer) => bytes;
     const versions = (
       db
         .prepare(
@@ -58,7 +62,7 @@ export function sourceInCopy(
       note: version.note,
       kind: version.kind,
       saved: version.saved === 1 || version.kind === "keep",
-      doc: version.doc,
+      doc: read(version.rev, version.doc),
     }));
     const notes = hasTable(db, "notes")
       ? (

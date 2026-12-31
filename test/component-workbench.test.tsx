@@ -8,6 +8,7 @@ import { act, type ReactElement, Suspense, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import { applyOps, type Op } from "../src/model/edit.js";
+import { partsOf } from "../src/model/parts.js";
 import { rootCss, screenCss } from "../src/model/style.js";
 import { makeResolver } from "../src/model/tokens.js";
 import type { Component, DesignFile, Screen } from "../src/model/types.js";
@@ -551,7 +552,7 @@ describe("Compare draws changed components", () => {
     };
     const option: OptionWire = {
       name: "",
-      doc: JSON.stringify(proposed),
+      patch: partsOf(proposed),
       screens: [],
       tokens: 0,
       parts: [
@@ -586,7 +587,7 @@ describe("Compare draws changed components", () => {
     };
     const option: OptionWire = {
       name: "",
-      doc: JSON.stringify(proposed),
+      patch: partsOf(proposed),
       screens: [],
       tokens: 0,
       parts: [
@@ -637,7 +638,7 @@ describe("Compare draws changed components", () => {
     });
     const option: OptionWire = {
       name: "",
-      doc: JSON.stringify(proposed),
+      patch: partsOf(proposed),
       screens: [],
       tokens: 0,
       parts: [
@@ -820,7 +821,7 @@ describe("the gallery opens the Workbench beside the Inspector", () => {
 
   async function openEditor() {
     const run = testWindowPort();
-    const saves: { doc: string }[] = [];
+    const saves: unknown[] = [];
     run.set(Library.files, {
       files: [
         {
@@ -843,7 +844,7 @@ describe("the gallery opens the Workbench beside the Inspector", () => {
         id: "ds",
         title: "Matter Design System",
         rev: 1,
-        doc: JSON.stringify(designSystem),
+        doc: partsOf(designSystem),
         touched: false,
         proposals: [],
       },
@@ -851,7 +852,7 @@ describe("the gallery opens the Workbench beside the Inspector", () => {
     );
     run.set(Notes.file, { notes: "[]", review: null }, { file: "ds" });
     run.on(Library.save, (input) => {
-      saves.push(input as { doc: string });
+      saves.push(input);
       return { rev: 2 };
     });
     const container = document.createElement("div");

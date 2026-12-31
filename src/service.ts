@@ -73,6 +73,8 @@ const cursor = Schema.optionalKey(
 );
 const fileRef = id.annotate({ description: "File ID or exact title." });
 const optional = Schema.optionalKey;
+/** A file with hundreds of large Versions takes minutes to leave or enter whole. */
+const carryTime = "10 minutes";
 const exportPath = Schema.String.check(Schema.isMinCodePoints(1), Schema.isMaxCodePoints(4096));
 const stillScale = Schema.Literals([1, 2]);
 const stillFormat = Schema.Literals(["png", "webp"]);
@@ -195,6 +197,10 @@ const StoryLine = Schema.Struct({
 });
 export type StoryLine = typeof StoryLine.Type;
 
+/** A design, or a change to one, in parts (src/model/parts.ts): JSON texts, as states carry
+ * plain values. */
+const Parts = Schema.Record(Schema.String, Schema.String);
+
 const partIds = Schema.Array(Schema.String.check(Schema.isMaxCodePoints(2000))).check(
   Schema.isMaxLength(4000),
 );
@@ -212,13 +218,8 @@ export const ProposalWire = Schema.Struct({
     Schema.Struct({
       /** Empty for a change without options. */
       name: Schema.String,
-      /** The proposed design as JSON text (states carry plain values). */
-      doc: Schema.String,
-      /**
-       * What Keep would make of it: the proposal merged over the file as it is now, when the
-       * person changed the file since the agent's base. Compare draws this side.
-       */
-      merged: optional(Schema.String),
+      /** What Keep would change: laid over the file's `doc`, the design Keep would make. */
+      patch: Parts,
       /** Screens it changes, by ID, for Compare. */
       screens: Schema.Array(Schema.String),
       tokens: Schema.Int,
@@ -238,8 +239,7 @@ export const OpenFile = Schema.Struct({
   id,
   title,
   rev,
-  /** The design as JSON text (states carry plain values). */
-  doc: Schema.String,
+  doc: Parts,
   touched: Schema.Boolean,
   proposals: Schema.Array(ProposalWire),
   /** What made this revision, when it was a Keep, restore or agent edit: Undo names it. */
@@ -293,9 +293,15 @@ export const Library = defineService("library", {
     trash: Schema.Array(DeletedSummary),
   }),
   file: { input: { file: id }, state: Schema.NullOr(OpenFile) },
-  open: { input: { file: id }, output: OpenFile, errors: [FileGone] },
+  /** A file once, its design whole as JSON text. */
+  open: {
+    input: { file: id },
+    output: Schema.Struct({ ...OpenFile.fields, doc: Schema.String }),
+    errors: [FileGone],
+  },
+  /** `patch` holds the parts that differ from the design at `base`. */
   save: {
-    input: { file: id, base: rev, doc: Schema.Json, note: optional(note) },
+    input: { file: id, base: rev, patch: Parts, note: optional(note) },
     output: Schema.Struct({ rev }),
     errors: [FileGone, FileChanged, EditRejected, StoreFailed],
   },
@@ -312,14 +318,14 @@ export const Library = defineService("library", {
     input: { file: id, path: exportPath },
     output: Schema.Struct({ path: Schema.String, bytes: Schema.Int }),
     errors: [FileGone, ExportRefused, ExportFailed, StoreFailed],
-    timeout: "2 minutes",
+    timeout: carryTime,
   },
   /** Open a copy…: a .screens archive the person picked, as a new file. */
   importFile: {
     input: { path: exportPath },
     output: Schema.Struct({ id, title }),
     errors: [ImportRefused, StoreFailed],
-    timeout: "2 minutes",
+    timeout: carryTime,
   },
   safetyCopies: {
     output: Schema.Struct({ copies: Schema.Array(SafetyCopy) }),
@@ -330,7 +336,7 @@ export const Library = defineService("library", {
     input: { copy: Schema.String.check(Schema.isMaxCodePoints(120)), file: id },
     output: Schema.Struct({ id, title }),
     errors: [CopyGone, ImportRefused, StoreFailed],
-    timeout: "2 minutes",
+    timeout: carryTime,
   },
   versions: {
     input: { file: id, offset: Schema.Int },
@@ -442,7 +448,7 @@ export const Library = defineService("library", {
       /** The library Version it would pin. */
       rev,
       note: optional(Schema.String),
-      /** Both sides as JSON text, as OpenFile.doc. */
+      /** Both sides whole, as JSON text. */
       currentDoc: Schema.String,
       updatedDoc: Schema.String,
       /** Screens the update changes, by ID. */
@@ -598,7 +604,7 @@ export const Design = defineService("design", {
     },
     output: Schema.Json,
     errors: [StoreFailed, ImportRefused],
-    timeout: "2 minutes",
+    timeout: carryTime,
     tool: {
       title: "Create a design file",
       description: "Start a design file with one blank screen and a token set; then edit it.",
@@ -895,7 +901,7 @@ export const Design = defineService("design", {
       ExportFailed,
       StoreFailed,
     ],
-    timeout: "3 minutes",
+    timeout: carryTime,
     // Allowed once in Settings; each export still shows its place, format and size first.
     permission: "export",
     tool: {

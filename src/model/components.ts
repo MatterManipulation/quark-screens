@@ -30,6 +30,18 @@ type Walk = {
   readonly stack: string[];
   left: number;
   readonly problems: string[];
+  /** Instances refused so far; the deepest nesting reached; the components used, in order. */
+  refused: number;
+  deepest: number;
+  readonly used: string[];
+};
+
+/** An instance drawn whole, with what decides whether it would draw the same elsewhere. */
+type Drawn = {
+  readonly tree: Node;
+  readonly layers: number;
+  readonly depth: number;
+  readonly uses: ReadonlySet<string>;
 };
 
 export const innerId = (instance: string, inner: string) => `${instance}/${inner}`;
@@ -165,10 +177,48 @@ function walk(node: Node, ctx: Walk): Node {
   return changed ? { ...node, children } : node;
 }
 
+const drawnOf = new WeakMap<Components, WeakMap<Node, Drawn>>();
+
+/** An instance expands once per component set: states and checks share the layers they don't change. */
 function expandInstance(instance: Node, ctx: Walk): Node {
+  let drawn = drawnOf.get(ctx.components);
+  if (!drawn) {
+    drawn = new WeakMap();
+    drawnOf.set(ctx.components, drawn);
+  }
+  const { length: nested } = ctx.stack;
+  const known = drawn.get(instance);
+  if (
+    known &&
+    ctx.left > known.layers &&
+    nested + known.depth <= componentLimits.nesting &&
+    !ctx.stack.some((id) => known.uses.has(id))
+  ) {
+    ctx.left -= known.layers;
+    ctx.deepest = Math.max(ctx.deepest, nested + known.depth);
+    ctx.used.push(...known.uses);
+    return known.tree;
+  }
+  const { left, refused, deepest } = ctx;
+  const from = ctx.used.length;
+  ctx.deepest = nested;
+  const tree = expandAnew(instance, ctx);
+  if (ctx.refused === refused)
+    drawn.set(instance, {
+      tree,
+      layers: left - ctx.left,
+      depth: ctx.deepest - nested,
+      uses: new Set(ctx.used.slice(from)),
+    });
+  ctx.deepest = Math.max(ctx.deepest, deepest);
+  return tree;
+}
+
+function expandAnew(instance: Node, ctx: Walk): Node {
   const of = String(instance.of ?? "");
   const component = ctx.components[of];
   const refuse = (problem: string) => {
+    ctx.refused += 1;
     if (!ctx.problems.includes(problem)) ctx.problems.push(problem);
     return placeholder(instance);
   };
@@ -179,6 +229,8 @@ function expandInstance(instance: Node, ctx: Walk): Node {
   if (ctx.left <= 0)
     return refuse(`Instances draw more than ${componentLimits.drawn} layers here.`);
   ctx.stack.push(of);
+  ctx.used.push(of);
+  ctx.deepest = Math.max(ctx.deepest, ctx.stack.length);
   let tree = walk(propsApplied(component.root, instance, component.props), ctx);
   ctx.stack.pop();
   for (const [key, fields] of Object.entries(instance.over ?? {}))
@@ -212,6 +264,9 @@ export function expandChecked(
     stack: [],
     left: componentLimits.drawn,
     problems: [],
+    refused: 0,
+    deepest: 0,
+    used: [],
   };
   return { tree: walk(tree, ctx), problems: ctx.problems };
 }

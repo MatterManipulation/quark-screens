@@ -8,6 +8,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, test } from "vitest";
 import { applyOps, screenById } from "../src/model/edit.js";
 import { mergeDocs } from "../src/model/merge.js";
+import { partsOf } from "../src/model/parts.js";
 import { findNode } from "../src/model/states.js";
 import type { DesignFile } from "../src/model/types.js";
 import { Design, Feedback, Library, Notes } from "../src/service.js";
@@ -195,7 +196,7 @@ describe("agent clash text in outline and feedback", () => {
             yield* quark.call(Library.save, {
               file,
               base: opened.rev,
-              doc: base as never,
+              patch: partsOf(base),
             });
 
             // Agent proposes a change to Button on the same screen.
@@ -213,7 +214,7 @@ describe("agent clash text in outline and feedback", () => {
             const rev3 = yield* quark.call(Library.save, {
               file,
               base: rev2.rev,
-              doc: personDoc as never,
+              patch: partsOf(personDoc),
             });
 
             // Outline reports NO clashes (different layers on one screen).
@@ -297,7 +298,7 @@ describe("agent clash text in outline and feedback", () => {
             yield* quark.call(Library.save, {
               file,
               base: after.rev,
-              doc: personDoc as never,
+              patch: partsOf(personDoc),
             });
             const undone = yield* quark.call(Library.open, { file });
             expect(JSON.parse(undone.doc)).toEqual(personDoc);

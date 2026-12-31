@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { runQuark } from "@matter/testing";
 import * as Effect from "effect/Effect";
 import { describe, expect, test } from "vitest";
+import { partsOf } from "../src/model/parts.js";
 import type { DesignFile } from "../src/model/types.js";
 import { Design, Feedback, Library, Notes } from "../src/service.js";
 
@@ -52,7 +53,7 @@ describe("notes through the window and the feedback tool", { timeout: 30_000 }, 
           const saved = yield* quark.call(Library.save, {
             file,
             base: opened.rev,
-            doc: desk(JSON.parse(opened.doc) as DesignFile) as never,
+            patch: partsOf(desk(JSON.parse(opened.doc) as DesignFile)),
           });
 
           const layer = yield* quark.call(Notes.pin, {

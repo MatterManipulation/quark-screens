@@ -351,6 +351,18 @@ function mergeBreakpoints(
   return { value: Object.keys(out).length > 0 ? out : undefined, clashParts, dropAt };
 }
 
+/** `doc` with each part that reads as `theirs` has it as that very object: what passed its
+ * checks against it needn't be checked again (passed.ts). Merged screens are theirs already. */
+function keepTheirs(doc: DesignFile, theirs: DesignFile): DesignFile {
+  const held: Readonly<Record<string, unknown>> = theirs;
+  return Object.fromEntries(
+    Object.entries(doc).map(([key, value]) => [
+      key,
+      key !== "pages" && json(value) === json(held[key]) ? held[key] : value,
+    ]),
+  ) as DesignFile;
+}
+
 /**
  * `only`, when given, takes from ours just the parts it names (part IDs); the rest stays
  * as theirs has it. Partial Keep and a proposal's rest on its new base both use it.
@@ -501,6 +513,23 @@ export function mergeDocs(
     return clashTitle(part, theirs, ours, fallback);
   };
 
+  const mergedAssets = {
+    ...theirs.assets,
+    ...Object.fromEntries(
+      Object.entries(ours.assets ?? {}).filter(([id, asset]) => {
+        const held = theirs.assets?.[id];
+        // A library's copy of a picture never renames the file's own (same bytes, same ID).
+        if (held && held.kit === undefined && asset.kit !== undefined) return false;
+        return (
+          held !== undefined ||
+          one(`picture:${id}`) ||
+          // Any library taken from ours that carries it, whichever one it is tagged with.
+          libraries.changed.some((kit) => ours.libraries?.[kit]?.assets?.includes(id))
+        );
+      }),
+    ),
+  };
+
   const doc: DesignFile = {
     ...rest,
     pages,
@@ -514,22 +543,7 @@ export function mergeDocs(
     ...(mergedLinks.length > 0 && { links: mergedLinks }),
     ...(start && { start }),
     ...(breakpoints.value && { breakpoints: breakpoints.value }),
-    assets: {
-      ...theirs.assets,
-      ...Object.fromEntries(
-        Object.entries(ours.assets ?? {}).filter(([id, asset]) => {
-          const held = theirs.assets?.[id];
-          // A library's copy of a picture never renames the file's own (same bytes, same ID).
-          if (held && held.kit === undefined && asset.kit !== undefined) return false;
-          return (
-            held !== undefined ||
-            one(`picture:${id}`) ||
-            // Any library taken from ours that carries it, whichever one it is tagged with.
-            libraries.changed.some((kit) => ours.libraries?.[kit]?.assets?.includes(id))
-          );
-        }),
-      ),
-    },
+    ...(Object.keys(mergedAssets).length > 0 && { assets: mergedAssets }),
     ...(Object.keys(mergedComponents).length > 0 && { components: mergedComponents }),
     ...(mergedMotions.size > 0 && { motions: Object.fromEntries(mergedMotions) }),
     ...(mergedData.size > 0 && { data: Object.fromEntries(mergedData) }),
@@ -539,7 +553,7 @@ export function mergeDocs(
     ...(mergedLibraries.size > 0 && { libraries: Object.fromEntries(mergedLibraries) }),
   };
   return {
-    doc: settleAssets(doc),
+    doc: keepTheirs(settleAssets(doc), theirs),
     clashes: [
       ...screenClashes.map(labelFor),
       ...tokens.clashing,

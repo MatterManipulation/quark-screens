@@ -1,4 +1,4 @@
-// `try`'s answer: what blocks (nothing: edit refuses invalid structure), then the routes,
+// `try`'s answer: the routes,
 // the findings by kind and the person's checks as counts, a few findings of each kind, then
 // one item per check, failed first, paged by cursor inside the byte budget. With a kind, every
 // finding of that kind instead, paged the same way.
@@ -13,8 +13,7 @@ import type { DesignFile } from "./model/types.js";
 const pageItems = 30;
 /** Findings of each kind the first answer shows; kind lists the rest. */
 const examplesPerKind = 3;
-const fromLook =
-  "Cut-off text and laid-out sizes (touch targets that hug) need the drawn screen: look measures them; look data long shows long rows.";
+const fromLook = "Cut-off text and hugging sizes aren't checked here: look measures them.";
 
 type Item =
   | {
@@ -68,7 +67,6 @@ function headOf(doc: DesignFile, from: Step | undefined, checks: ReturnType<type
   const ofKind = (one: FindingKind) => found.filter((item) => item.kind === one);
   const kinds = findingKinds.filter((one) => ofKind(one).length > 0);
   return {
-    blocking: "none: edit refuses invalid structure",
     routes: {
       reached: `${report.reached} of ${report.steps} steps`,
       ...(report.deadEnds.length && {

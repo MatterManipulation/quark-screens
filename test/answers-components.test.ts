@@ -75,13 +75,34 @@ describe("component answers stay in budget", () => {
   });
 
   test("more components than an answer names are counted", () => {
-    const many = Object.fromEntries(Array.from({ length: 405 }, (_, n) => [`p${n}`, heavy(n)]));
+    const many = Object.fromEntries(Array.from({ length: 1500 }, (_, n) => [`p${n}`, heavy(n)]));
     const answer = outline(doc({ id: "root", type: "frame" }, many), 1) as {
       components?: Record<string, string>;
     };
-    expect(answer.components?.["not named"]).toBe("5 more");
-    expect(answer.components?.["this file"]?.split(", ")).toHaveLength(400);
+    const named = answer.components?.["this file"]?.split(", ") ?? [];
+    expect(answer.components?.["not named"]).toBe(
+      `${1500 - named.length} more; components: true with cursor 0 lists every one`,
+    );
+    expect(named.length).toBeGreaterThan(400);
     expect(bytes(answer)).toBeLessThanOrEqual(answerBudget);
+  });
+
+  test("long names and many screens stay inside the budget together", () => {
+    const long = (n: number) => `${"component-".repeat(5)}${n}`;
+    const many = Object.fromEntries(Array.from({ length: 400 }, (_, n) => [long(n), heavy(n)]));
+    const one = doc({ id: "root", type: "frame" }, many);
+    const [page] = one.pages;
+    const [screen] = page?.screens ?? [];
+    const screens = Array.from({ length: 400 }, (_, n) => ({
+      ...screen,
+      id: `screen-${n}`,
+      name: `A screen with a name that goes on for quite some length, as some do ${n}`,
+    }));
+    const file = { ...one, pages: [{ ...page, screens }] } as unknown as typeof one;
+    const first = outline(file, 1) as { more?: string; components?: object };
+    expect(bytes(first.components)).toBeLessThan(9 * 1024);
+    expect(bytes(first)).toBeLessThanOrEqual(answerBudget);
+    expect(first.more).toMatch(/More screens follow/);
   });
 
   test("read component pages a wide tree with the cursor", () => {

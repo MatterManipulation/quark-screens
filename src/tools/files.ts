@@ -27,6 +27,12 @@ import { daysLeft } from "./trash.js";
 type LibraryIn<K extends keyof Handlers<typeof Library>> = InputOf<Handlers<typeof Library>, K>;
 type DesignIn<K extends keyof Handlers<typeof Design>> = InputOf<Handlers<typeof Design>, K>;
 
+/** What a list of files says when it goes on past `shown`. */
+const moreFiles = (all: number, shown: number): Readonly<Record<string, string | number>> =>
+  all > shown
+    ? { more: `${all - shown} more; list again with cursor ${shown}.`, cursor: shown }
+    : {};
+
 /** The window's files: open, follow, save, rename, copy, archive, and pictures (Delete and
  * Deleted are in trash.ts). */
 export function libraryFiles(core: Core) {
@@ -189,7 +195,7 @@ export function designFiles(core: Core, carry: Carry) {
             screens: file.screens,
             daysLeft: daysLeft(file.deleted, now),
           })),
-          ...(gone.length > start + 50 && { next: start + 50 }),
+          ...moreFiles(gone.length, start + 50),
         };
       }
       const all = summaries().files.filter(
@@ -211,7 +217,7 @@ export function designFiles(core: Core, carry: Carry) {
           updated: new Date(file.updated).toISOString().slice(0, 10),
           ...(file.proposal && { proposal: true }),
         })),
-        ...(all.length > start + 50 && { next: start + 50 }),
+        ...moreFiles(all.length, start + 50),
       };
     }),
     create: Effect.fn(function* (input: DesignIn<"create">) {

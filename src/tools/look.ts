@@ -5,7 +5,7 @@ import { answerBudget, pageNote, sizeOf } from "../answer-budget.js";
 import { tryAnswer } from "../answers-try.js";
 import { sniff } from "../assets.js";
 import { journeyIn, journeyList, replayAnswer } from "../journeys.js";
-import { componentBoxes, lookCases, lookPlan, maxCases } from "../look.js";
+import { componentBoxes, lookCases, lookPlan, lookWords, maxCases } from "../look.js";
 import { boxesPage, factsPage, firstPage } from "../look-pages.js";
 import { withSample } from "../model/data.js";
 import { screenById } from "../model/edit.js";
@@ -181,8 +181,9 @@ export function designLook(core: Core) {
       // The revision drawn, as read says it: a file saved between two looks shows in the answer.
       const answer = {
         rev: entry.row.rev,
-        ...report,
-        cases: lookCases(report, plan.component),
+        ...(input.against || plan.component
+          ? { ...report, cases: lookCases(report, plan.component) }
+          : lookWords(report)),
         ...(layerNote && { layer: layerNote }),
         ...(first.left > 0 && {
           facts: `${first.left} more facts (every layer, worst first); look again with the same arguments and cursor ${first.cursor}.`,
@@ -190,10 +191,8 @@ export function designLook(core: Core) {
         }),
         ...(clean && { problems: "none measured" }),
         ...(!input.against &&
-          shown && {
-            compared: pinned
-              ? "not compared: add against: true to set it beside its pinned pictures"
-              : "not compared: no reference picture pinned",
+          pinned && {
+            compared: "not compared: add against: true to set it beside its pinned pictures",
           }),
         ...(boxes &&
           input.against &&

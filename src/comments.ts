@@ -10,6 +10,7 @@ import {
   checkBox,
   cleanWords,
   cropOf,
+  isOpen,
   keptFix,
   type Note,
   type NoteBox,
@@ -119,7 +120,7 @@ export type FeedbackInput = {
   readonly note?: number;
   readonly picture?: number;
   readonly reply?: { readonly note: number; readonly text: string; readonly fix?: boolean };
-  readonly resolve?: number;
+  readonly resolve?: number | readonly number[];
   readonly reopen?: number;
   readonly cursor?: number;
 };
@@ -365,6 +366,10 @@ export const makeNotes = (deps: NotesDeps) =>
         ...(agent.clashes && { clashes: agent.clashes }),
       };
       const by: NoteBy = { kind: "agent", name: agent.name };
+      const settled = [...new Set([input.resolve ?? []].flat())];
+      // Every note named is looked up first, so an answer that fails has changed nothing.
+      const named = [input.reply?.note, ...settled, input.reopen, input.picture, input.note];
+      for (const n of named) if (n !== undefined) yield* noteIn(file, n);
       const done: string[] = [];
       let acted: number | undefined;
       if (input.reply) {
@@ -383,10 +388,9 @@ export const makeNotes = (deps: NotesDeps) =>
         acted = note.n;
       }
       for (const [n, resolved] of [
-        [input.resolve, true],
-        [input.reopen, false],
-      ] as const) {
-        if (n === undefined) continue;
+        ...settled.map((one) => [one, true] as const),
+        ...(input.reopen === undefined ? [] : [[input.reopen, false] as const]),
+      ]) {
         const note = yield* noteIn(file, n);
         if (Boolean(note.resolved) !== resolved)
           yield* save(file, [resolved ? resolvedBy(note, by, Date.now()) : reopened(note)]);
@@ -404,7 +408,13 @@ export const makeNotes = (deps: NotesDeps) =>
         );
         acted ??= note.n;
       }
-      const one = input.note ?? acted;
+      const one = input.note ?? (input.picture !== undefined ? acted : undefined);
+      if (one === undefined && acted !== undefined) {
+        const replied = input.reply?.fix ? yield* noteIn(file, input.reply.note) : undefined;
+        const fix = replied && noteAnswer(replied, ctx).fix;
+        const open = notesOf(file).filter(isOpen).length;
+        return { done: done.join(" "), ...(fix && { fix }), open };
+      }
       if (one !== undefined) {
         const note = yield* noteIn(file, one);
         return { ...(done.length && { done: done.join(" ") }), ...noteAnswer(note, ctx) };

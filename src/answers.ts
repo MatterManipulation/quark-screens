@@ -145,21 +145,24 @@ export function readMotion(
 
 /** Bytes of component signatures an answer shows unasked; past it components are named only. */
 const signatureRoom = 4 * 1024;
-/** Component names an answer lists at most. */
-const namesMost = 400;
+/** Bytes of component names an answer lists; the rest are counted. */
+const namesRoom = 8 * 1024;
 
 /** Component IDs by the library they come from. A library's ID has no spaces, so "this file"
  * and "not named" are never one. */
 function componentNames(ids: readonly string[]): Record<string, string> {
   const kits = new Map<string, string[]>();
-  for (const id of ids.slice(0, namesMost)) {
+  const { taken, next } = fitting(ids, 0, namesRoom, sizeOf);
+  for (const id of taken) {
     const at = id.indexOf(".");
     const kit = at < 0 ? "this file" : id.slice(0, at);
     kits.set(kit, [...(kits.get(kit) ?? []), id.slice(at + 1)]);
   }
   return {
     ...Object.fromEntries([...kits].map(([kit, names]) => [kit, names.join(", ")])),
-    ...(ids.length > namesMost && { "not named": `${ids.length - namesMost} more` }),
+    ...(next !== undefined && {
+      "not named": `${ids.length - next} more; components: true with cursor 0 lists every one`,
+    }),
   };
 }
 
@@ -247,7 +250,7 @@ export function outline(
   const items: readonly (OutlineRow | readonly [string, string])[] = [...rows, ...signs];
   const frame = pages.map((item) => ({ id: item.id, name: item.name, screens: [] }));
   const room =
-    answerBudget - sizeOf({ ...head, pages: frame, components: {}, unlistedNote }) - pageNote;
+    answerBudget - sizeOf({ components: {}, ...head, pages: frame, unlistedNote }) - pageNote;
   const { taken: both, next } = fitting(items, cursor, room, (item) =>
     Array.isArray(item) ? sizeOf(item) : sizeOf((item as OutlineRow).screen),
   );
@@ -577,7 +580,10 @@ export function tokensAnswer(
       cursor === 0 && {
         unchanged: `${repeated} the same as their library's (${kits}); unchanged: true lists them.`,
       }),
-    ...(names.length > cursor + 200 && { next: cursor + 200 }),
+    ...(names.length > cursor + 200 && {
+      more: `${names.length - cursor - 200} more tokens; read them with cursor ${cursor + 200}.`,
+      cursor: cursor + 200,
+    }),
   };
 }
 

@@ -237,10 +237,11 @@ describe("what an agent reads", () => {
 
   test("a long list pages inside the answer budget", () => {
     const long = Array.from({ length: 400 }, (_, i) => note(i + 1, { words: "w".repeat(280) }));
-    const first = feedbackAnswer(long, ctx) as { notes: unknown[]; next?: number };
+    const first = feedbackAnswer(long, ctx) as { notes: unknown[]; more?: string; cursor?: number };
     expect(first.notes.length).toBeLessThan(400);
-    expect(first.next).toBe(first.notes.length);
-    const second = feedbackAnswer(long, ctx, "open", first.next);
+    expect(first.cursor).toBe(first.notes.length);
+    expect(first.more).toContain(`cursor ${first.cursor}`);
+    const second = feedbackAnswer(long, ctx, "open", first.cursor);
     expect(second.notes[0]).toMatchObject({ note: first.notes.length + 1 });
   });
 });

@@ -66,11 +66,8 @@ const id = Schema.String.check(Schema.isMinCodePoints(1), Schema.isMaxCodePoints
 const title = Schema.String.check(Schema.isMinCodePoints(1), Schema.isMaxCodePoints(120));
 const note = Schema.String.check(Schema.isMinCodePoints(1), Schema.isMaxCodePoints(200));
 const rev = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1));
-const cursor = Schema.optionalKey(
-  Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)).annotate({
-    description: "Next page from the last answer.",
-  }),
-);
+/** Each answer that has more says which cursor to send, so no description repeats it. */
+const cursor = Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)));
 const fileRef = id.annotate({ description: "File ID or exact title." });
 const optional = Schema.optionalKey;
 const exportPath = Schema.String.check(Schema.isMinCodePoints(1), Schema.isMaxCodePoints(4096));
@@ -912,6 +909,7 @@ export const Design = defineService("design", {
 
 // ── Notes: comments pinned on a design, a shared review, and the agent's feedback tool ──
 const noteNumber = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1));
+const noteNumbers = Schema.Array(noteNumber).check(Schema.isMinLength(1), Schema.isMaxLength(100));
 const noteWords = Schema.String.check(Schema.isMinCodePoints(1), Schema.isMaxCodePoints(2000));
 const px = Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 20_000 }));
 
@@ -997,7 +995,7 @@ export const Feedback = defineService("feedback", {
           ),
         }),
       ),
-      resolve: optional(noteNumber),
+      resolve: optional(Schema.Union([noteNumber, noteNumbers])),
       reopen: optional(noteNumber),
       cursor,
     },

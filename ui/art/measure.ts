@@ -134,11 +134,13 @@ export function measure(
   file: DesignFile,
   screenId: string,
   state?: string,
+  /** The layer looked at: its own problems come first. */
+  layer?: string,
 ): string[] {
-  const problems: string[] = [];
-  const add = (text: string) => {
-    if (problems.length < maxProblems) problems.push(text);
-  };
+  const own: string[] = [];
+  const rest: string[] = [];
+  let add = (text: string) => void rest.push(text);
+  const within = layer === undefined ? undefined : `[data-layer="${CSS.escape(layer)}"]`;
   const screen = screenById(file, screenId);
   const zoom = zoomOf(surface);
   const bounds = boundsOf(surface, zoom);
@@ -152,6 +154,8 @@ export function measure(
   const texts = textLayers(file, screenId, state);
   for (const element of surface.querySelectorAll<HTMLElement | SVGElement>("[data-layer]")) {
     const id = element.getAttribute("data-layer") ?? "";
+    const to = within && element.closest(within) ? own : rest;
+    add = (text) => void to.push(text);
     const style = getComputedStyle(element);
     const rect = boundsOf(element, zoom);
     const free = style.position === "absolute" || style.position === "fixed";
@@ -196,5 +200,11 @@ export function measure(
         `${id}: ${Math.round(rect.width)}×${Math.round(rect.height)} touch target (44×44 needed)`,
       );
   }
-  return problems;
+  const problems = [...own, ...rest];
+  const left = problems.length - maxProblems;
+  if (left <= 0) return problems;
+  return [
+    ...problems.slice(0, maxProblems),
+    `${left} more problems: look with a layer, whose own come first`,
+  ];
 }

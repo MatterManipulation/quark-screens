@@ -100,4 +100,31 @@ describe("tool inputs", () => {
       ),
     60_000,
   );
+
+  test(
+    "a list that goes on says how many more and which cursor reads them",
+    () =>
+      Effect.runPromise(
+        Effect.scoped(
+          Effect.gen(function* () {
+            const { agent } = yield* runQuark({ folder });
+            for (let n = 0; n < 52; n++) yield* agent.call(Design.create, { title: `Desk ${n}` });
+            const list = (cursor?: number) =>
+              agent
+                .call(Design.list, { query: "Desk", ...(cursor !== undefined && { cursor }) })
+                .pipe(
+                  Effect.map((answer) =>
+                    parsed<{ files: unknown[]; more?: string; cursor?: number }>(answer),
+                  ),
+                );
+            const first = yield* list();
+            expect(first).toMatchObject({ more: "2 more; list again with cursor 50.", cursor: 50 });
+            const rest = yield* list(first.cursor);
+            expect(rest.files).toHaveLength(2);
+            expect(rest).not.toHaveProperty("more");
+          }),
+        ),
+      ),
+    60_000,
+  );
 });

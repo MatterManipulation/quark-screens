@@ -121,6 +121,22 @@ export function screensBeneath(file: DesignFile, screen: Screen): readonly Scree
   return [...found.values()];
 }
 
+/** The screens that share one width with `id`, itself first: those it (or a state of it) is drawn
+ * over, those drawn over it, and so on through them, on any page. */
+export function sameWidthAs(screens: readonly Screen[], id: string): readonly Screen[] {
+  const beneath = (screen: Screen) =>
+    [screen.under, ...(screen.states ?? []).map((state) => state.under)].flatMap((under) =>
+      under ? [under.screen] : [],
+    );
+  const found = new Set([id]);
+  for (const at of found)
+    for (const screen of screens) {
+      if (screen.id === at) for (const under of beneath(screen)) found.add(under);
+      else if (beneath(screen).includes(at)) found.add(screen.id);
+    }
+  return [...found].flatMap((at) => screens.find((screen) => screen.id === at) ?? []);
+}
+
 /** The file with every `under` that `gone` matches taken away, and the names of who lost one. */
 export function dropUnder(
   file: DesignFile,

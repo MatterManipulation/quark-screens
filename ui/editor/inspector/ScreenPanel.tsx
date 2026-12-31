@@ -9,6 +9,7 @@ import {
   type ScreenState,
 } from "../../../src/model/types.js";
 import { Glyph } from "../glyph.js";
+import { resizeScreenOps } from "../screen-acts.js";
 import { StateLine } from "./LayerHeader.js";
 import { NumberField } from "./NumberField.js";
 import { AddButton, GlyphButton, Row, Section } from "./parts.js";
@@ -27,7 +28,21 @@ const deviceOptions = [
   { value: "custom", label: "Custom size" },
 ];
 
-export function ScreenSize({ screen, apply }: { screen: Screen; apply: Apply }) {
+export function ScreenSize({
+  doc,
+  screen,
+  apply,
+}: {
+  doc: DesignFile;
+  screen: Screen;
+  apply: Apply;
+}) {
+  /** Undo names how many screens change: some may be on another page. */
+  const resize = (what: "width" | "device", size: Parameters<typeof resizeScreenOps>[2]) => {
+    const ops = resizeScreenOps(doc, screen, size);
+    const alone = what === "width" ? "Change screen width" : "Change device";
+    apply(ops, ops.length > 1 ? `Change ${what} of ${ops.length} screens` : alone);
+  };
   const device = deviceOf(screen.w, screen.h);
   const hug = screen.h === "hug";
   const key = `${screen.id}/size`;
@@ -42,8 +57,7 @@ export function ScreenSize({ screen, apply }: { screen: Screen; apply: Apply }) 
           options={deviceOptions}
           onChange={(id) => {
             const next = devices.find((item) => item.id === id);
-            if (next)
-              apply([{ op: "screen", id: screen.id, w: next.w, h: next.h }], "Change device");
+            if (next) resize("device", { w: next.w, h: next.h });
           }}
         />
       </Row>
@@ -57,10 +71,7 @@ export function ScreenSize({ screen, apply }: { screen: Screen; apply: Apply }) 
             min={120}
             max={4000}
             clearable={false}
-            onCommit={(w) =>
-              typeof w === "number" &&
-              apply([{ op: "screen", id: screen.id, w }], "Change screen width")
-            }
+            onCommit={(w) => typeof w === "number" && resize("width", { w })}
           />
           <NumberField
             label="Screen height"
@@ -149,7 +160,7 @@ export function ScreenPanel({
         {chosen && <StateLine name={chosen.name} onDefault={() => onState(undefined)} />}
       </header>
       <Section title="Device">
-        <ScreenSize screen={screen} apply={apply} />
+        <ScreenSize doc={doc} screen={screen} apply={apply} />
         {modes.length > 1 && (
           <Row label="Mode">
             <MenuField

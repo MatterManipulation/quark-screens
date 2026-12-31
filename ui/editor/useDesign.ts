@@ -564,7 +564,8 @@ export function useDesign(file: string | undefined, computer?: string): Design {
   const matches = Boolean(draft && key && draft.key === key);
   const opened = matches ? key : undefined;
   useEffect(() => {
-    if (opened && current.current) return checkAhead(current.current.doc);
+    if (opened && current.current)
+      return checkAhead(current.current.doc, (doc) => current.current?.doc === doc);
   }, [opened]);
   const doc = matches ? draft?.doc : undefined;
   return useMemo(

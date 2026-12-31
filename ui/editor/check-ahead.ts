@@ -8,6 +8,10 @@ import type { Components, DesignFile } from "../../src/model/types.js";
 import { checkFile } from "../../src/model/validate.js";
 
 const componentsAtOnce = 8;
+/** A piece checked in less was quick (ms): half of a frame. */
+const quickPiece = 8;
+/** With less of its idle time left (ms), the page begins no other piece. */
+const leastTime = 2;
 
 /** Every component's ID, each after those it draws. */
 function inOrder(all: Components): readonly string[] {
@@ -23,9 +27,10 @@ function inOrder(all: Components): readonly string[] {
   return order;
 }
 
-/** `doc` as smaller designs of the same parts: its components, a few more each time, then
- * each screen with all of them. */
-export function* piecesOf(doc: DesignFile): Generator<DesignFile> {
+/** `doc` as smaller designs of the same parts: its components, a few more each time, then its
+ * screens with all of them. Each piece costs something of its own, so screens go together:
+ * twice as many after a piece said to be quick (`next(true)`), one after any other. */
+export function* piecesOf(doc: DesignFile): Generator<DesignFile, void, boolean | undefined> {
   // What joins screens would only be reported as missing them.
   const { links: _links, start: _start, journeys: _journeys, checks: _checks, ...rest } = doc;
   const order = inOrder(effectiveComponents(doc) ?? {});
@@ -44,21 +49,36 @@ export function* piecesOf(doc: DesignFile): Generator<DesignFile> {
       ...(doc.libraries && { libraries: Object.fromEntries(libraries) }),
     };
   }
+  let many = 1;
   for (const page of doc.pages)
-    for (const screen of page.screens) yield { ...rest, pages: [{ ...page, screens: [screen] }] };
+    for (let had = 0; had < page.screens.length; ) {
+      const screens = page.screens.slice(had, had + many);
+      had += many;
+      many = (yield { ...rest, pages: [{ ...page, screens }] }) ? many * 2 : 1;
+    }
 }
 
-/** Checks `doc` in the page's idle time; answers how to stop. Where a browser can't tell when
- * it is idle, the first edit checks everything, as it would without this. */
-export function checkAhead(doc: DesignFile): () => void {
+/** Checks `doc` in the page's idle time while `isOpen`; answers how to stop. After an edit it
+ * would be useless, as that checked everything, and after a change from elsewhere it would undo
+ * what is noted of the newer design. Where a browser can't tell when it is idle, the first edit
+ * checks everything, as it would without this. */
+export function checkAhead(doc: DesignFile, isOpen: (doc: DesignFile) => boolean): () => void {
   if (typeof requestIdleCallback === "undefined") return () => {};
-  const pieces = piecesOf(doc);
+  // Emptied at the end: the window keeps how to stop for as long as the file is open.
+  let work: { readonly doc: DesignFile; readonly pieces: ReturnType<typeof piecesOf> } | undefined =
+    { doc, pieces: piecesOf(doc) };
+  let quick = false;
   const go = (idle: IdleDeadline) => {
-    do {
-      const { value, done } = pieces.next();
-      if (done) return;
-      checkFile(value);
-    } while (idle.timeRemaining() > 0);
+    while (idle.timeRemaining() >= leastTime) {
+      const from = performance.now();
+      const piece = work && isOpen(work.doc) ? work.pieces.next(quick) : undefined;
+      if (!piece || piece.done) {
+        work = undefined;
+        return;
+      }
+      checkFile(piece.value);
+      quick = performance.now() - from < quickPiece;
+    }
     next = requestIdleCallback(go);
   };
   let next = requestIdleCallback(go);

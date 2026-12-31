@@ -1,9 +1,12 @@
 // @vitest-environment jsdom
 // A design just opened is checked while the page is idle, so its first edit is as quick as the next.
+import { setFlagsFromString } from "node:v8";
+import { runInNewContext } from "node:vm";
 import { testWindowPort } from "@matter/testing";
 import { act, Suspense, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
+import type { Op } from "../src/model/edit.js";
 import { partsOf } from "../src/model/parts.js";
 import type { DesignFile } from "../src/model/types.js";
 import { Library } from "../src/service.js";
@@ -82,13 +85,21 @@ beforeEach(() => {
   });
   vi.stubGlobal("cancelIdleCallback", (id: number) => waiting.delete(id));
 });
-/** Idle time for one piece each time, `times` times at most; answers how many were used. */
-const idle = (times = 1000) => {
+/** Idle times with room for one piece each, `times` at most; answers how many were used. */
+const idle = (times = 1000, room = 10) => {
   for (let used = 0; used < times; used++) {
     const [next] = waiting;
     if (!next) return used;
     waiting.delete(next[0]);
-    next[1]({ didTimeout: false, timeRemaining: () => 0 });
+    let left = room;
+    next[1]({
+      didTimeout: false,
+      timeRemaining: () => {
+        const now = left;
+        left = 0;
+        return now;
+      },
+    });
   }
   return times;
 };
@@ -98,6 +109,7 @@ afterEach(async () => {
   await cleanup?.();
   cleanup = undefined;
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 async function open(doc: DesignFile) {
@@ -121,17 +133,23 @@ async function open(doc: DesignFile) {
   );
   await act(async () => root.render(win.element));
   cleanup = () => act(async () => root.unmount());
+  const apply = async (op: Op) => {
+    let refused: string | undefined;
+    await act(async () => {
+      refused = seen.design?.apply([op], "Edit");
+    });
+    return refused;
+  };
   return {
     doc: () => seen.design?.doc as DesignFile,
+    /** What an agent saves, as a window hears of it. */
+    arrive: (next: DesignFile) =>
+      act(async () =>
+        run.set(Library.file, { ...about, id: "f1", rev: 5, doc: partsOf(next) }, { file: "f1" }),
+      ),
     show: (file: string) => act(async () => seen.show?.(file)),
-    edit: async (text: string) => {
-      const op = { op: "set", screen: "edited", layers: ["t"], fields: { text } } as const;
-      let refused: string | undefined;
-      await act(async () => {
-        refused = seen.design?.apply([op], "Text");
-      });
-      return refused;
-    },
+    apply,
+    edit: (text: string) => apply({ op: "set", screen: "edited", layers: ["t"], fields: { text } }),
   };
 }
 
@@ -192,6 +210,98 @@ test("another file or a closed window leaves nothing to check", async () => {
   await cleanup?.();
   cleanup = undefined;
   expect(waiting.size).toBe(0);
+});
+
+test("an edit ends it: the next one reads no more than the third", async () => {
+  const editor = await open(design());
+  idle(1);
+  const reads = listening(editor.doc());
+  await reads(() => editor.apply({ op: "component", id: "c0", name: "Tag" }));
+  expect(await reads(async () => void idle())).toEqual({ other: 0, chip: 0, dot: 0 });
+  expect(waiting.size).toBe(0);
+  const second = await reads(() => editor.edit("Hello"));
+  expect(second).toEqual(await reads(() => editor.edit("Hello again")));
+});
+
+test("an agent's change ends it, and nothing starts over", async () => {
+  const editor = await open(design());
+  idle(1);
+  const { chip, ...others } = design().components ?? {};
+  const changed = { chip: { ...chip, name: "Tag" }, ...others } as DesignFile["components"];
+  const reads = listening(editor.doc());
+  await editor.arrive({ ...design(), components: changed });
+  expect(editor.doc().components?.chip?.name).toBe("Tag");
+  expect(await reads(async () => void idle())).toEqual({ other: 0, chip: 0, dot: 0 });
+  expect(waiting.size).toBe(0);
+});
+
+test.each([
+  ["to its end", () => idle()],
+  ["until another was open", () => idle(1)],
+])("a design checked %s is let go", async (_until, run) => {
+  const start = () => {
+    const doc = design();
+    let isOpen = true;
+    const stop = shipped.checkAhead(doc, () => isOpen);
+    run();
+    isOpen = false;
+    idle();
+    return { stop, doc: new WeakRef(doc) };
+  };
+  // The window keeps how to stop for as long as the file is open.
+  const { stop, doc } = start();
+  await new Promise((done) => setTimeout(done));
+  setFlagsFromString("--expose-gc");
+  (runInNewContext("gc") as () => void)();
+  expect(doc.deref()).toBeUndefined();
+  stop();
+});
+
+test("no piece begins with less than 2 ms left", async () => {
+  const editor = await open(design());
+  const reads = listening(editor.doc());
+  expect(await reads(async () => void idle(20, 1))).toEqual({ other: 0, chip: 0, dot: 0 });
+  expect(waiting.size).toBe(1);
+});
+
+/** Two pages of twelve screens and no components. */
+const manyScreens = () => {
+  const { components: _, libraries: _none, links: _links, ...plain } = design();
+  const pages = [0, 12].map((from) => ({
+    id: `p${from}`,
+    name: "P",
+    screens: Array.from({ length: 12 }, (_, n) => screen(`s${from + n}`, words("Hi"))),
+  }));
+  return { ...plain, pages } as unknown as DesignFile;
+};
+
+test("screens go together while they are quick, and one by one once they aren't", () => {
+  const doc = manyScreens();
+  const sizes = (quick: (piece: number) => boolean) => {
+    const pieces = shipped.piecesOf(doc);
+    const screens: string[][] = [];
+    for (let next = pieces.next(false); !next.done; next = pieces.next(quick(screens.length)))
+      screens.push(next.value.pages.flatMap((page) => page.screens.map(({ id }) => id)));
+    expect(screens.flat()).toEqual(doc.pages.flatMap((page) => page.screens.map(({ id }) => id)));
+    return screens.map(({ length }) => length);
+  };
+  expect(sizes(() => true)).toEqual([1, 2, 4, 5, 12]);
+  expect(sizes(() => false)).toEqual(Array(24).fill(1));
+  expect(sizes((piece) => piece !== 2)).toEqual([1, 2, 1, 2, 4, 2, 12]);
+});
+
+test.each([
+  ["quick", 1, 5],
+  ["slow", 20, 24],
+])("a %s computer checks 24 screens in its own time", (_word, ms, pieces) => {
+  let clock = 0;
+  vi.spyOn(performance, "now").mockImplementation(() => {
+    clock += ms;
+    return clock;
+  });
+  shipped.checkAhead(manyScreens(), () => true);
+  // The last idle time finds nothing left.
+  expect(idle()).toBe(pieces + 1);
 });
 
 test("every piece of a good design passes, so each check is one the edit needn't make", () => {

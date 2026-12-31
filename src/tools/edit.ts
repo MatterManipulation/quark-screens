@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { Call, callLine, type Handlers } from "@matter/sdk/backend";
 import * as Effect from "effect/Effect";
 import { changes } from "../changes.js";
+import { atMost, differences } from "../differences.js";
 import { cardsOf, mergeStory, storyProblem, untold } from "../model/cards.js";
 import { applyOps, type Op, screenById } from "../model/edit.js";
 import { assetExtensions } from "../model/files.js";
@@ -33,8 +34,6 @@ import {
 import { isTakeBack, makeTakeBack, takeBackOf } from "./take-back.js";
 
 type DesignIn<K extends keyof Handlers<typeof Design>> = InputOf<Handlers<typeof Design>, K>;
-
-const LOOK_FIRST = "Look at what you changed (look) before calling it done; try checks the routes.";
 
 // Pictures in a batch are read and named first; they reach the disk only once the whole
 // batch is valid (publishAssets), so a refused batch leaves nothing behind.
@@ -162,6 +161,7 @@ function makeEditLocked(core: Core) {
     files: PathFiles,
   ) {
     const entry = yield* resolve(file);
+    const live = entry.doc;
     const agent = (yield* Call).agent;
     const author = authorOf(agent);
     const own = ownProposal(entry, author);
@@ -332,11 +332,14 @@ function makeEditLocked(core: Core) {
     }
     const named = options.map((item) => item.name).filter(Boolean);
     const finalDoc = propose ? result.file : mergedDirect;
+    // The change waiting, or the file: each as this edit found it.
+    const foundDoc = propose ? before.doc : live;
     const first = result.touched[0];
     if (first && screenById(finalDoc, first.screen))
       yield* attach(entry.row.id, first.screen, first.state);
     else yield* attach(entry.row.id);
-    const counted = changes(before.doc, result.file);
+    const counted = changes(foundDoc, finalDoc);
+    const parts = differences(foundDoc, finalDoc, counted);
     const hasTokensOp = (prepared.ops as Op[]).some((op) => op.op === "tokens");
     const tokens =
       counted.tokens || hasTokensOp
@@ -355,17 +358,13 @@ function makeEditLocked(core: Core) {
     return {
       rev,
       ...(restoring !== undefined && { restored: restoring }),
-      changed: [
-        ...screens.filter((id) => !result.touched.some((item) => item.screen === id)),
-        ...result.touched.map((item) =>
-          item.state ? `${item.screen}:${item.state}` : item.screen,
-        ),
-      ],
+      ...Object.fromEntries(
+        parts.map(([part, names]) => [
+          part,
+          atMost(names, 4096, "; outline and read show the design now"),
+        ]),
+      ),
       ...(tokens && { tokens }),
-      ...(counted.links && { links: counted.links }),
-      ...(counted.data && { data: counted.data }),
-      ...(counted.checks && { checks: counted.checks }),
-      ...(counted.motions && { motions: counted.motions }),
       // The ID to use in src, ref and refs: the one chosen, else the stored one.
       ...(prepared.pending.length && {
         pictures: prepared.pending.map((item) => item.alias ?? item.id),
@@ -383,7 +382,7 @@ function makeEditLocked(core: Core) {
       ...(wordless.length && {
         story: `No story line yet for ${wordless.join(", ")}: add one each (story alone, no ops) so the person knows what to look at.`,
       }),
-      next: `${LOOK_FIRST} The card is already shown.`,
+      card: "shown to the person",
     };
   }, lane.withPermit);
 }

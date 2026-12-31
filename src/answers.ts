@@ -61,7 +61,11 @@ type OutlineScreen = {
  * Each linked library in short: where from, the Version pinned and the newest saved one, and
  * how many components, tokens and motions it brings.
  */
-function librariesOutline(file: DesignFile, latest: ReadonlyMap<string, number>) {
+function librariesOutline(
+  file: DesignFile,
+  latest: ReadonlyMap<string, number>,
+  updates: Readonly<Record<string, object>>,
+) {
   const entries = Object.entries(file.libraries ?? {});
   if (!entries.length) return undefined;
   return Object.fromEntries(
@@ -72,6 +76,7 @@ function librariesOutline(file: DesignFile, latest: ReadonlyMap<string, number>)
         title: library.title,
         rev: library.rev,
         ...(latest.has(library.file) && { latestRev: latest.get(library.file) }),
+        ...(updates[kit] && { update: updates[kit] }),
         components: Object.keys(library.components ?? {}).length,
         tokens: Object.keys(library.tokens ?? {}).length,
         ...(library.motions && { motions: Object.keys(library.motions).length }),
@@ -173,6 +178,8 @@ export function outline(
   cursor = 0,
   /** The newest saved Version of each file, for its links' `latestRev`. */
   latest: ReadonlyMap<string, number> = new Map(),
+  /** What each library's newer saved Version changes, by kit. */
+  updates: Readonly<Record<string, object>> = {},
 ) {
   // The file's own components, and a linked library's only where this file places them.
   const all = effectiveComponents(file) ?? {};
@@ -189,7 +196,7 @@ export function outline(
       : undefined;
   const links = file.links ?? [];
   const count = (screen: string) => links.filter((link) => link.from.screen === screen).length;
-  const libraries = librariesOutline(file, latest);
+  const libraries = librariesOutline(file, latest, updates);
   const sizes = new Set(allScreens(file).map((screen) => `${screen.w}×${screen.h}`));
   const oneSize = sizes.size === 1 && allScreens(file).length > 1 ? [...sizes][0] : undefined;
   const head = {

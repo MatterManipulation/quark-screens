@@ -411,8 +411,17 @@ class OldQueue {
   }
 }
 
-/** A server holding one file: it stores a save made on its revision and tells the window. */
-function serving(id: string, first: DesignFile) {
+const unanswered = testFailure({
+  code: "COMPUTER_DIDNT_ANSWER",
+  message: "Desk didn't answer.",
+  detail: { mayHaveRun: true },
+});
+
+/** A server holding one file: it stores a save made on its revision and tells the window.
+ * `cuts`: the connection drops on its first saves, `before` or `after` each is stored, or as
+ * someone else's design is stored instead. */
+type Cut = "before" | "after" | DesignFile;
+function serving(id: string, first: DesignFile, ...cuts: Cut[]) {
   const run = testWindowPort();
   const now = { rev: 4, doc: first };
   const tell = () => run.set(Library.file, { ...fileAt(now.rev, now.doc), id }, { file: id });
@@ -425,8 +434,13 @@ function serving(id: string, first: DesignFile) {
   run.set(Library.file, fileAt(4, design("Matter", "Desk")), { file: "f1" });
   tell();
   run.on(Library.save, ({ base, patch }) => {
+    const cut = cuts.shift();
+    if (typeof cut === "object") store(cut);
+    if (cut === "before" || typeof cut === "object") throw unanswered;
     if (base !== now.rev) throw testFailure({ code: "SCREENS_FILE_CHANGED", message: "Changed." });
-    return store(withPatch(now.doc, patch));
+    const answer = store(withPatch(now.doc, patch));
+    if (cut === "after") throw unanswered;
+    return answer;
   });
   const stored = () => [textOf(now.doc, "pair"), textOf(now.doc, "other"), now.rev];
   return { run, store: (doc: DesignFile) => act(async () => void store(doc)), stored };
@@ -546,4 +560,82 @@ test("leaving a file mid-save and coming back keeps what was typed since", async
   await settle();
   expect(editor.now().save).toEqual({ kind: "saved" });
   expect(stored()).toEqual(["Mira K", "Desk", 6]);
+});
+
+async function typedOver(id: string, ...cuts: Cut[]) {
+  const server = serving(id, design("Matter", "Desk"), ...cuts);
+  const editor = await mount(server.run);
+  await editor.show(id);
+  await act(async () => void editor.now().apply(typed("Mira"), "Text"));
+  return { ...server, editor, sends: () => server.run.callsOf(Library.save).length };
+}
+
+test("a save lost with the connection goes again by itself", async () => {
+  const { editor, stored, sends } = await typedOver("lost", "before");
+  await settle();
+  expect(editor.now().save).toEqual({ kind: "saved" });
+  expect(stored()).toEqual(["Mira", "Desk", 5]);
+  expect(sends()).toBe(2);
+});
+
+test("a save that was stored though its answer was lost isn't stored again", async () => {
+  const { editor, stored } = await typedOver("landed", "after");
+  await settle();
+  await settle();
+  expect(editor.now().save).toEqual({ kind: "saved" });
+  expect(stored()).toEqual(["Mira", "Desk", 5]);
+  expect(editor.now().canUndo).toBe("Text");
+});
+
+test("a lost save joins what someone else saved meanwhile", async () => {
+  const { editor, stored } = await typedOver("joined", design("Matter", "Tomas"));
+  await settle();
+  await settle();
+  expect(editor.now().save).toEqual({ kind: "saved" });
+  expect(stored()).toEqual(["Mira", "Tomas", 6]);
+});
+
+test("a lost save never writes over someone else's change to the same words", async () => {
+  const { editor, stored } = await typedOver("asked", design("Tomas", "Desk"));
+  await settle();
+  await settle();
+  expect(editor.now().save.kind).toBe("clash");
+  expect(stored()).toEqual(["Tomas", "Desk", 5]);
+});
+
+test("a save taken over while under way isn't sent again behind the new one", async () => {
+  const { run, editor, stored, sends } = await typedOver("taken", "before");
+  const release = run.hold(Library.save);
+  await settle();
+  await editor.show("f1");
+  await editor.show("taken");
+  await act(async () => void editor.now().apply(typed("Sara"), "Text"));
+  await act(async () => release());
+  await settle();
+  await settle();
+  expect(editor.now().save).toEqual({ kind: "saved" });
+  expect(stored()).toEqual(["Sara", "Desk", 5]);
+  expect(sends()).toBe(2);
+});
+
+test("an edit thrown away while its save is under way isn't sent again", async () => {
+  const { run, editor, stored, sends } = await typedOver("thrown", "before");
+  const release = run.hold(Library.save);
+  await settle();
+  await act(async () => editor.now().reload());
+  await act(async () => release());
+  await settle();
+  expect(textOf(editor.now().doc, "pair")).toBe("Matter");
+  expect(stored()).toEqual(["Matter", "Desk", 4]);
+  expect(sends()).toBe(1);
+});
+
+test("a save unanswered twice says so and waits for the person", async () => {
+  const { editor, stored, sends } = await typedOver("twice", "before", "before");
+  await settle();
+  await settle();
+  expect(editor.now().save).toEqual({ kind: "failed", message: "Desk didn't answer." });
+  expect(textOf(editor.now().doc, "pair")).toBe("Mira");
+  expect(stored()).toEqual(["Matter", "Desk", 4]);
+  expect(sends()).toBe(2);
 });

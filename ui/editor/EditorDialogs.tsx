@@ -1,5 +1,5 @@
 import { Button, Icon, Tooltip, WindowActions, WindowDock } from "@matter/ui";
-import type { ComponentProps } from "react";
+import { type ComponentProps, useEffect, useState } from "react";
 import { ActNote } from "./ActNote.js";
 import { ClashNotice } from "./ClashNotice.js";
 import { Dock, modeLabel, PhoneDock } from "./Dock.js";
@@ -207,20 +207,45 @@ export function EditorDocks({
   );
 }
 
+/** A cut shorter than this goes by without a word. */
+const WAITING_AFTER_MS = 500;
+
+/** Whether an edit has waited for its computer to be reached: true until it is saved. */
+function useWaiting(saving: boolean, away: boolean): boolean {
+  const [waiting, setWaiting] = useState(false);
+  useEffect(() => {
+    if (!saving) return setWaiting(false);
+    if (!away) return;
+    const timer = setTimeout(() => setWaiting(true), WAITING_AFTER_MS);
+    return () => clearTimeout(timer);
+  }, [saving, away]);
+  return waiting && saving;
+}
+
 export function EditorNotice({
   save,
+  away,
   notice,
   onResolve,
   onReload,
   onDismiss,
 }: {
   readonly save: SaveState;
+  /** The file's computer can't be reached now. */
+  readonly away: boolean;
   readonly notice: string | undefined;
   readonly onResolve: ClashResolve;
   readonly onReload: () => void;
   readonly onDismiss: () => void;
 }) {
+  const waiting = useWaiting(save.kind === "saving", away);
   if (save.kind === "clash") return <ClashNotice names={save.names} onResolve={onResolve} />;
+  if (waiting)
+    return (
+      <div className="screens-notice" role="status">
+        <span>Not saved yet. Keep Matter open.</span>
+      </div>
+    );
   if (!notice && save.kind !== "failed") return null;
   return (
     <div className="screens-notice" role="status">

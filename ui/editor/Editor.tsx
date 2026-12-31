@@ -1313,6 +1313,7 @@ export function EditorPlace({ params, client }: PlaceProps<typeof views, "main">
           )}
           <EditorNotice
             save={design.save}
+            away={ownAway}
             notice={notice}
             onResolve={design.resolve}
             onReload={design.reload}

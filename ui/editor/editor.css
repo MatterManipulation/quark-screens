@@ -572,6 +572,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
+  width: max-content;
   max-width: min(560px, calc(100% - 32px));
   padding: 6px 6px 6px 14px;
   border-radius: var(--matter-radius-pill);
@@ -581,6 +582,13 @@
     var(--matter-shadow-small);
   font-size: 12.5px;
   color: var(--matter-text);
+}
+.screens-notice > span:only-child {
+  padding: 3px 8px 3px 0;
+}
+/* A phone's screen has its name up there. */
+.screens-stage[data-compact] > .screens-notice {
+  top: 40px;
 }
 .screens-clash {
   position: absolute;

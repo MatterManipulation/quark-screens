@@ -68,6 +68,8 @@ export function changes(before: DesignFile | undefined, after: DesignFile) {
   const motions = keyed((doc) => doc.motions ?? {});
   return {
     screens: [...screens, ...redrawn, ...removed],
+    /** Those a changed component draws differently, whatever of their own changed. */
+    redrawn: [...drawsChanged],
     tokens,
     tokenDiff,
     links,

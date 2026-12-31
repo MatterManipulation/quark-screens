@@ -98,6 +98,7 @@ describe("libraries through the window and the agent's tools", () => {
                 title: "Studio kit",
                 rev: kitRev,
                 latestRev: saved.rev,
+                update: { components: ["button"] },
                 components: 1,
                 tokens: expect.any(Number),
               },

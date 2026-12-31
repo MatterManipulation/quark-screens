@@ -44,8 +44,9 @@ export type BundleVersion = {
   readonly kind: VersionRow["kind"];
   /** Saved on purpose (format 2); absent for automatic Versions and format 1. */
   readonly saved?: true;
-  /** The Version's design as stored; read through the model when it is used. */
-  readonly doc: unknown;
+  /** The Version's design as stored, JSON in bytes: hundreds of them don't fit in memory as
+   * text or read, so each is read only while it is used. */
+  readonly doc: Buffer;
 };
 
 /** A design file whole, as it leaves one store and enters another. */

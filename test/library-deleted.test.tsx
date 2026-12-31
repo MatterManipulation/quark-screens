@@ -113,3 +113,23 @@ test("a safety copy opens to its files, and Bring back makes a new file", async 
   ]);
   expect(back).toEqual(["n1"]);
 });
+
+test("while a file is brought back, no other copy can be opened in its place", async () => {
+  const run = testWindowPort();
+  const copy = (name: string, at: number) => ({
+    name,
+    at,
+    reason: "timer" as const,
+    files: [{ id: "f1", title: "Studio desk" }],
+  });
+  run.on(Library.safetyCopies, () => ({ copies: [copy("b", 2000), copy("a", 1000)] }));
+  run.on(Library.restoreCopy, () => new Promise<never>(() => undefined));
+  await draw(<LibrarySafety onClose={() => undefined} onBack={() => undefined} />, run);
+  await settle();
+  const picks = () => [...document.querySelectorAll<HTMLButtonElement>(".screens-safety-pick")];
+  await act(async () => picks()[0]?.click());
+  await press("Bring back");
+  await act(async () => picks()[1]?.click());
+  expect(picks().map((pick) => pick.getAttribute("aria-expanded"))).toEqual(["true", "false"]);
+  expect(document.body.textContent).toContain("Closing this stops it.");
+});

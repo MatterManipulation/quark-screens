@@ -11,11 +11,10 @@ import {
 } from "@matter/ui";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { assetUrlIn } from "../../src/model/files.js";
-import type { DesignFile } from "../../src/model/types.js";
-import { screensBeneath } from "../../src/model/under.js";
-import { type FileSummary, Library } from "../../src/service.js";
+import type { Drawn } from "../../src/model/still.js";
+import { type FileSummary, Library, type StillFile } from "../../src/service.js";
 import { Art } from "../art/Art.js";
-import { screensInOrder } from "../editor/narrow.js";
+import { useParts } from "../editor/use-parts.js";
 import { modeFor } from "../held/choices.js";
 import { acrossScale, useNear, usePhoneRoom } from "./room.js";
 import { Scaled } from "./Scaled.js";
@@ -73,16 +72,8 @@ export function Cover({
   );
 }
 
-/** What a file's first screen is drawn from: the file with that and those beneath it alone. */
-function coverOf(text: string): DesignFile {
-  const doc = JSON.parse(text) as DesignFile;
-  const first = screensInOrder(doc)[0];
-  const screens = first ? [first, ...screensBeneath(doc, first)] : [];
-  return { ...doc, pages: [{ id: "cover", name: "", screens }] };
-}
-
-/** The file's first screen from its top: read while the cover is near the page's sight and the
- * list shows, until it is drawn; let go once it is far, and read again only once changed. */
+/** The file's first screen from its top: followed while the cover is near the page's sight and
+ * the list shows, kept behind an open design, and let go once it is far. */
 function Picture({
   file,
   assets,
@@ -96,35 +87,49 @@ function Picture({
   const near = useNear(box);
   const room = usePhoneRoom(box);
   const hidden = useSidebar().collapsed;
-  const [cover, setCover] = useState<{ readonly rev: number; readonly doc: DesignFile }>();
-  const read = useRead(
-    Library.file,
-    near && !hidden && cover?.rev !== file.rev ? { file: file.id } : undefined,
-  );
-  const now = read.kind === "ready" ? read.value : undefined;
-  if (now && now.rev !== cover?.rev) setCover({ rev: now.rev, doc: coverOf(now.doc) });
-  else if (!near && cover) setCover(undefined);
-  const doc = cover?.doc;
-  const pictures = useMemo(
-    () =>
-      doc && (client ? assetUrlIn(doc, assets, (path) => client.fileUrl(path)) : () => undefined),
-    [doc, assets, client],
-  );
-  const screen = doc && screensInOrder(doc)[0];
+  const read = useRead(Library.still, near && !hidden ? { file: file.id } : undefined);
+  const now = read.kind === "ready" ? (read.value ?? undefined) : undefined;
+  const [still, setStill] = useState<StillFile>();
+  if (now && now !== still) setStill(now);
+  else if (!near && still) setStill(undefined);
   return (
     <span ref={box} className="screens-cover-picture" aria-hidden="true">
-      {doc && screen && pictures && room && (
-        <Scaled w={screen.w} h={screen.h} scale={acrossScale(screen.w, room.w)}>
-          <Art
-            file={doc}
-            screen={screen}
-            mode={modeFor(doc.tokens.modes, "light")}
-            assetUrl={pictures}
-            still
-            inert
-          />
-        </Scaled>
+      {still && room && (
+        <Drawing parts={still.drawn} width={room.w} assets={assets} client={client} />
       )}
     </span>
+  );
+}
+
+/** The screen itself, apart from its place: what it is drawn from goes with it. */
+function Drawing({
+  parts,
+  width,
+  assets,
+  client,
+}: {
+  readonly parts: StillFile["drawn"];
+  readonly width: number;
+  readonly assets: string;
+  readonly client: Pick<QuarkClient, "fileUrl"> | undefined;
+}) {
+  const doc: Drawn = useParts(parts);
+  const pictures = useMemo(
+    () => (client ? assetUrlIn(doc, assets, (path) => client.fileUrl(path)) : () => undefined),
+    [doc, assets, client],
+  );
+  const screen = doc.pages[0]?.screens[0];
+  if (!screen) return null;
+  return (
+    <Scaled w={screen.w} h={screen.h} scale={acrossScale(screen.w, width)}>
+      <Art
+        file={doc}
+        screen={screen}
+        mode={modeFor(doc.tokens.modes, "light")}
+        assetUrl={pictures}
+        still
+        inert
+      />
+    </Scaled>
   );
 }

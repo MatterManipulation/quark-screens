@@ -41,8 +41,9 @@ export const feedbackDescribe =
   ({ file, reply, resolve: done, reopen }: FeedbackIn<"feedback">) => {
     const entry =
       library.get(file) ?? [...library.values()].find((item) => item.row.title === file);
-    const n = reply?.note ?? done ?? reopen;
+    const n = reply?.note ?? (done === undefined ? reopen : [done].flat().join(", "));
     if (!entry || n === undefined) return Effect.succeed(undefined);
     const act = reply ? "Reply to" : done !== undefined ? "Resolve" : "Reopen";
-    return Effect.succeed(callLine`${act} note ${String(n)} on ${entry.row.title}`);
+    const notes = Array.isArray(done) && !reply && done.length > 1 ? "notes" : "note";
+    return Effect.succeed(callLine`${act} ${notes} ${String(n)} on ${entry.row.title}`);
   };

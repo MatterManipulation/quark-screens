@@ -8,7 +8,9 @@ import { plainBytes } from "../export/still.js";
 import { allScreens } from "../model/edit.js";
 import { assetExtensions } from "../model/files.js";
 import { isIcon } from "../model/icons.js";
+import { withPatch } from "../model/parts.js";
 import { blankFile, type StarterName } from "../model/starters.js";
+import { stillOf } from "../model/still.js";
 import { checkFile } from "../model/validate.js";
 import {
   AssetRefused,
@@ -21,16 +23,32 @@ import {
 import { fallbackFontFamily } from "../woff2.js";
 import type { Carry } from "./carry.js";
 import type { Core } from "./core.js";
-import { authorOf, encode, type InputOf, json, oneLine, readPicture, store } from "./shared.js";
+import {
+  authorOf,
+  type Entry,
+  encode,
+  type InputOf,
+  json,
+  oneLine,
+  readPicture,
+  store,
+} from "./shared.js";
 import { daysLeft } from "./trash.js";
 
 type LibraryIn<K extends keyof Handlers<typeof Library>> = InputOf<Handlers<typeof Library>, K>;
 type DesignIn<K extends keyof Handlers<typeof Design>> = InputOf<Handlers<typeof Design>, K>;
 
+/** What a list of files says when it goes on past `shown`. */
+const moreFiles = (all: number, shown: number): Readonly<Record<string, string | number>> =>
+  all > shown
+    ? { more: `${all - shown} more; list again with cursor ${shown}.`, cursor: shown }
+    : {};
+
 /** The window's files: open, follow, save, rename, copy, archive, and pictures (Delete and
  * Deleted are in trash.ts). */
 export function libraryFiles(core: Core) {
-  const { db, lane, library, held, openOf, announce, commit, personVersion, titled } = core;
+  const { db, lane, library, follow, aboutOf, openOf, announce, commit, personVersion, titled } =
+    core;
   const freeTitle = (stem: string) => {
     for (let n = 1; ; n++) {
       const end = n === 1 ? "" : ` ${n}`;
@@ -40,24 +58,30 @@ export function libraryFiles(core: Core) {
   };
   return {
     file: Effect.fn(function* ({ file }: LibraryIn<"file">) {
-      const entry = library.get(file);
-      const state = yield* State.memory(Library.file, entry ? openOf(entry) : null);
-      const set = held.get(file) ?? new Set();
-      set.add(state);
-      held.set(file, set);
-      yield* Effect.addFinalizer(() => Effect.sync(() => set.delete(state)));
-      return { state };
+      const read = (entry: Entry | undefined) => (entry ? openOf(entry) : null);
+      const state = yield* State.memory(Library.file, read(library.get(file)));
+      return yield* follow(file, state, read);
+    }),
+    still: Effect.fn(function* ({ file, screen }: LibraryIn<"still">) {
+      const read = (entry: Entry | undefined) => (entry ? stillOf(entry.doc, screen) : null);
+      const state = yield* State.memory(Library.still, read(library.get(file)));
+      return yield* follow(file, state, read);
     }),
     open: Effect.fn(function* ({ file }: LibraryIn<"open">) {
       const entry = library.get(file);
       if (!entry) return yield* new FileGone();
-      return openOf(entry);
+      return { ...aboutOf(entry), doc: encode(entry.doc) };
     }),
-    save: Effect.fn(function* ({ file, base, doc, note }: LibraryIn<"save">) {
+    save: Effect.fn(function* ({ file, base, patch, note }: LibraryIn<"save">) {
       const entry = library.get(file);
       if (!entry) return yield* new FileGone();
       if (entry.row.rev !== base) return yield* new FileChanged({ rev: entry.row.rev });
-      const checked = checkFile(doc, { icon: isIcon });
+      const next = yield* Effect.try({
+        try: () => withPatch(entry.doc, patch),
+        catch: () =>
+          new EditRejected({ step: 1, problems: "patch: Give each part of the design as JSON." }),
+      });
+      const checked = checkFile(next, { icon: isIcon });
       if (!checked.ok)
         return yield* new EditRejected({
           step: 1,
@@ -140,7 +164,7 @@ export function libraryFiles(core: Core) {
 
 /** The agent's files: list them and create one, blank or as a copy of a `.screens` file. */
 export function designFiles(core: Core, carry: Carry) {
-  const { lane, summaries, attach, library, agentView } = core;
+  const { summaries, attach, library, agentView } = core;
   const createBlank = makeCreateBlank(core);
 
   /** Open a copy of a `.screens` file the agent named, once the person has seen what comes in. */
@@ -160,8 +184,7 @@ export function designFiles(core: Core, carry: Carry) {
         });
       const read = yield* carry.readArchive(at.path);
       const counts = read.manifest.counts;
-      // Only the writing waits for the store's lane, never the person's answer.
-      const made = yield* lane.withPermit(carry.bringIn(read.bundle, title));
+      const made = yield* carry.bringIn(read.bundle, title);
       const start = startScreen(read.bundle.doc);
       if (authorOf((yield* Call).agent)) yield* attach(made.id, start);
       return json({
@@ -189,7 +212,7 @@ export function designFiles(core: Core, carry: Carry) {
             screens: file.screens,
             daysLeft: daysLeft(file.deleted, now),
           })),
-          ...(gone.length > start + 50 && { next: start + 50 }),
+          ...moreFiles(gone.length, start + 50),
         };
       }
       const all = summaries().files.filter(
@@ -211,7 +234,7 @@ export function designFiles(core: Core, carry: Carry) {
           updated: new Date(file.updated).toISOString().slice(0, 10),
           ...(file.proposal && { proposal: true }),
         })),
-        ...(all.length > start + 50 && { next: start + 50 }),
+        ...moreFiles(all.length, start + 50),
       };
     }),
     create: Effect.fn(function* (input: DesignIn<"create">) {
@@ -264,7 +287,7 @@ function makeCreateBlank(core: Core) {
       rev: 1,
       screen: "screen-1",
       modes: doc.tokens.modes,
-      next: "screen-1 is a blank phone screen: build on it (a screen op with id screen-1 replaces it). Read kit ops, then edit. The card is already shown.",
+      next: "screen-1 is a blank phone screen: build on it (a screen op with id screen-1 replaces it). The card is already shown.",
     };
   }, lane.withPermit);
 }

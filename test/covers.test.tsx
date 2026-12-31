@@ -1,11 +1,13 @@
 // @vitest-environment jsdom
-// The hand's list of designs: a cover follows its file only while it is near and the list shows,
-// until it is drawn; it keeps none of it once left, and asks no other computer for its pictures.
+// The hand's list of designs: a cover follows its first screen, never the whole design, and only
+// while it is near and the list shows; it keeps none of it once left, and asks no other computer
+// for its pictures.
 import { testClient, testFrame, testWindowPort } from "@matter/testing";
 import { SidebarLayout, useSidebar } from "@matter/ui";
 import { act, Suspense } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { stillOf } from "../src/model/still.js";
 import type { DesignFile } from "../src/model/types.js";
 import { type FileSummary, Library } from "../src/service.js";
 import { Cover } from "../ui/phone/Cover.js";
@@ -90,20 +92,9 @@ const doc = (words: string): DesignFile => ({
 
 async function list(own = true) {
   const run = testWindowPort();
-  const keep = (rev: number, words: string) =>
-    run.set(
-      Library.file,
-      {
-        id: "f1",
-        title: "Sprout",
-        rev,
-        doc: JSON.stringify(doc(words)),
-        touched: true,
-        proposals: [],
-      },
-      { file: "f1" },
-    );
-  keep(1, "First words");
+  const keep = (words: string) =>
+    run.set(Library.still, stillOf(doc(words), undefined), { file: "f1" });
+  keep("First words");
   const asked: string[] = [];
   const client = testClient({
     fileUrl: (path: string) => {
@@ -148,32 +139,32 @@ async function list(own = true) {
   return {
     asked,
     show,
-    save: (rev: number, words: string) => act(async () => keep(rev, words)),
+    save: (words: string) => act(async () => keep(words)),
     open: () => act(async () => toDesign()),
     back: () => act(async () => void frame.back()),
-    reads: () => run.follows.filter((each) => each.member === "file").length,
-    following: () => run.following(Library.file).length,
+    reads: () => run.follows.filter((each) => each.member === "still").length,
+    following: () => run.following(Library.still).length,
+    whole: () => run.follows.some((each) => each.member === "file"),
     drawn: () => node.querySelector(".screens-cover-picture")?.textContent ?? "",
   };
 }
 
-test("a cover near sight is drawn, then follows its file no more until it changes", async () => {
-  const { show, save, reads, following, drawn } = await list();
+test("a cover near sight follows its first screen, and never reads the whole design", async () => {
+  const { show, save, reads, whole, drawn } = await list();
   expect(reads()).toBe(0);
   await near(true);
-  await vi.waitFor(() => expect(following()).toBe(0));
   expect([reads(), drawn()]).toEqual([1, "First words"]);
-  await save(2, "Second words");
+  await save("Second words");
   await show(2);
-  await vi.waitFor(() => expect(following()).toBe(0));
-  expect([reads(), drawn()]).toEqual([2, "Second words"]);
+  expect([reads(), drawn(), whole()]).toEqual([1, "Second words", false]);
 });
 
 test("behind an open design a cover reads nothing at a save, and shows it on the way back", async () => {
-  const { show, save, open, back, reads, drawn } = await list();
+  const { show, save, open, back, reads, following, drawn } = await list();
   await near(true);
   await open();
-  await save(2, "Second words");
+  await vi.waitFor(() => expect(following()).toBe(0));
+  await save("Second words");
   await show(2);
   expect([reads(), drawn()]).toEqual([1, "First words"]);
   await back();

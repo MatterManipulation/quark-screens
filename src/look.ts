@@ -178,3 +178,36 @@ export function lookCases(
   if (component === undefined) return cases;
   return cases.map(({ screen: _screen, size: _size, ...rest }) => ({ component, ...rest }));
 }
+
+const caseName = (item: Case, several: boolean) =>
+  [
+    `${item.screen}${item.state ? `:${item.state}` : ""}`,
+    item.mode,
+    ...(several ? [item.size] : []),
+  ].join(" ");
+
+/**
+ * A look in words when nothing was compared: each case by name, in the picture's order, what
+ * they share said once, and each problem with the cases that have it.
+ */
+export function lookWords(report: PictureReport) {
+  const cases = report.cases ?? [];
+  const sizes = new Set(cases.map((item) => item.size));
+  const several = sizes.size > 1;
+  const problems = new Map<string, string[]>();
+  for (const item of cases)
+    for (const problem of item.problems ?? []) {
+      const key = `${item.screen}\n${problem}`;
+      problems.set(key, [...(problems.get(key) ?? []), caseName(item, several)]);
+    }
+  return {
+    cases: cases.map((item) => caseName(item, several)),
+    ...(!several && cases[0] && { size: cases[0].size }),
+    fonts: [...new Set(cases.flatMap((item) => item.fonts ?? []))],
+    problems: problems.size
+      ? [...problems].map(
+          ([key, where]) => `${key.slice(key.indexOf("\n") + 1)} (${where.join(", ")})`,
+        )
+      : "none measured",
+  };
+}

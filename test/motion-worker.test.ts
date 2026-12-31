@@ -233,7 +233,10 @@ describe("imports are refused wherever they hide", () => {
 /** Runs a worker source in a Node context standing in for a dedicated worker's global. The source
  * runs inside a strict function, so the motion's top-level declarations are hoisted above the
  * prelude into a scope of their own, as in a module, and never onto the global object. */
-function runWorker(code: string, options: { readonly navigator?: object } = {}) {
+function runWorker(
+  code: string,
+  options: { readonly navigator?: object; readonly clock?: object } = {},
+) {
   const built = buildMotionWorkerSource(code, 30);
   if (!built.ok) throw new Error(built.error.message);
   const posted: { type: string; [key: string]: unknown }[] = [];
@@ -291,6 +294,7 @@ function runWorker(code: string, options: { readonly navigator?: object } = {}) 
     RTCPeerConnection: class {},
     Notification: class {},
     CacheStorage: class {},
+    ...options.clock,
   });
   // On line 1 with the source, so every line number stays the source's own.
   new Script(`(function () {"use strict";${built.source}\n})();`, {
@@ -427,6 +431,42 @@ describe("the worker's runtime", () => {
     const failing = runWorker(`export default function mount() { throw new Error("no"); }`);
     failing.send({ type: "init", canvas: failing.canvas(), state: liveState });
     expect(failing.posted.map((m) => m.type)).toEqual(["ready", "error"]);
+  });
+
+  test("a paused motion's time stands still, and it plays on from there without catching up", () => {
+    let now = 0;
+    let next: ((at: number) => void) | undefined;
+    const clock = {
+      performance: { now: () => now },
+      requestAnimationFrame: (cb: (at: number) => void) => {
+        next = cb;
+        return 1;
+      },
+      cancelAnimationFrame: () => {
+        next = undefined;
+      },
+    };
+    const { send, scope, canvas } = runWorker(
+      `globalThis.drawn = [];
+      export default function mount() { return { frame(s) { drawn.push(Math.round(s.t * 1000)); } }; }`,
+      { clock },
+    );
+    const frame = () => {
+      now += 40;
+      const cb = next;
+      next = undefined;
+      cb?.(now);
+    };
+    const playing = { ...liveState, playing: true };
+    send({ type: "init", canvas: canvas(), state: playing });
+    frame();
+    frame();
+    send({ type: "update", state: liveState });
+    expect(next).toBeUndefined();
+    now += 60_000;
+    send({ type: "update", state: playing });
+    frame();
+    expect(runInContext("drawn", scope)).toEqual([0, 40, 80, 80, 80, 120]);
   });
 
   test("a motion's hoisted navigator, URL or performance never stands in for the real one", () => {

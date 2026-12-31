@@ -44,7 +44,8 @@ type OutlineRow = { readonly page: string; readonly screen: OutlineScreen };
 type OutlineScreen = {
   readonly id: string;
   readonly name: string;
-  readonly size: string;
+  /** Left out when every screen has the same, said once at the head. */
+  readonly size?: string;
   /** Every layer in its stored tree, hidden ones too (a read trims those). */
   readonly layers: number;
   readonly states?: readonly string[];
@@ -60,7 +61,11 @@ type OutlineScreen = {
  * Each linked library in short: where from, the Version pinned and the newest saved one, and
  * how many components, tokens and motions it brings.
  */
-function librariesOutline(file: DesignFile, latest: ReadonlyMap<string, number>) {
+function librariesOutline(
+  file: DesignFile,
+  latest: ReadonlyMap<string, number>,
+  updates: Readonly<Record<string, object>>,
+) {
   const entries = Object.entries(file.libraries ?? {});
   if (!entries.length) return undefined;
   return Object.fromEntries(
@@ -71,6 +76,7 @@ function librariesOutline(file: DesignFile, latest: ReadonlyMap<string, number>)
         title: library.title,
         rev: library.rev,
         ...(latest.has(library.file) && { latestRev: latest.get(library.file) }),
+        ...(updates[kit] && { update: updates[kit] }),
         components: Object.keys(library.components ?? {}).length,
         tokens: Object.keys(library.tokens ?? {}).length,
         ...(library.motions && { motions: Object.keys(library.motions).length }),
@@ -142,6 +148,29 @@ export function readMotion(
   };
 }
 
+/** Bytes of component signatures an answer shows unasked; past it components are named only. */
+const signatureRoom = 4 * 1024;
+/** Bytes of component names an answer lists; the rest are counted. */
+const namesRoom = 8 * 1024;
+
+/** Component IDs by the library they come from. A library's ID has no spaces, so "this file"
+ * and "not named" are never one. */
+function componentNames(ids: readonly string[]): Record<string, string> {
+  const kits = new Map<string, string[]>();
+  const { taken, next } = fitting(ids, 0, namesRoom, sizeOf);
+  for (const id of taken) {
+    const at = id.indexOf(".");
+    const kit = at < 0 ? "this file" : id.slice(0, at);
+    kits.set(kit, [...(kits.get(kit) ?? []), id.slice(at + 1)]);
+  }
+  return {
+    ...Object.fromEntries([...kits].map(([kit, names]) => [kit, names.join(", ")])),
+    ...(next !== undefined && {
+      "not named": `${ids.length - next} more; components: true with cursor 0 lists every one`,
+    }),
+  };
+}
+
 export function outline(
   file: DesignFile,
   rev: number,
@@ -149,12 +178,17 @@ export function outline(
   cursor = 0,
   /** The newest saved Version of each file, for its links' `latestRev`. */
   latest: ReadonlyMap<string, number> = new Map(),
+  /** What each library's newer saved Version changes, by kit. */
+  updates: Readonly<Record<string, object>> = {},
 ) {
   // The file's own components, and a linked library's only where this file places them.
   const all = effectiveComponents(file) ?? {};
   const placed = placedComponents(file);
   const listed = Object.entries(all).filter(([id]) => placed.has(id));
-  const signs = Object.entries(componentsOutline(Object.fromEntries(listed)).components ?? {});
+  const signed = componentsOutline(Object.fromEntries(listed)).components ?? {};
+  // Many components are named only: a task needs the properties of a few.
+  const named = sizeOf(signed) > signatureRoom;
+  const signs = named ? [] : Object.entries(signed);
   const unlisted = Object.keys(all).length - listed.length;
   const unlistedNote =
     unlisted > 0
@@ -162,7 +196,9 @@ export function outline(
       : undefined;
   const links = file.links ?? [];
   const count = (screen: string) => links.filter((link) => link.from.screen === screen).length;
-  const libraries = librariesOutline(file, latest);
+  const libraries = librariesOutline(file, latest, updates);
+  const sizes = new Set(allScreens(file).map((screen) => `${screen.w}×${screen.h}`));
+  const oneSize = sizes.size === 1 && allScreens(file).length > 1 ? [...sizes][0] : undefined;
   const head = {
     rev,
     screens: `${allScreens(file).length} of ${limits.screens}`,
@@ -181,6 +217,12 @@ export function outline(
     ...(file.start && {
       start: file.start.state ? `${file.start.screen}:${file.start.state}` : file.start.screen,
     }),
+    ...(oneSize && { size: `every screen ${oneSize}` }),
+    ...(named &&
+      cursor === 0 && {
+        components: componentNames(Object.keys(signed)),
+        properties: "Components are named only; outline with components: true and find gives some.",
+      }),
   };
   const pages = file.pages.filter(
     (item) =>
@@ -194,7 +236,7 @@ export function outline(
       screen: {
         id: screen.id,
         name: screen.name,
-        size: `${screen.w}×${screen.h}`,
+        ...(!oneSize && { size: `${screen.w}×${screen.h}` }),
         layers: countNodes(screen.root),
         ...(screen.states?.length && {
           states: screen.states.map(
@@ -215,7 +257,7 @@ export function outline(
   const items: readonly (OutlineRow | readonly [string, string])[] = [...rows, ...signs];
   const frame = pages.map((item) => ({ id: item.id, name: item.name, screens: [] }));
   const room =
-    answerBudget - sizeOf({ ...head, pages: frame, components: {}, unlistedNote }) - pageNote;
+    answerBudget - sizeOf({ components: {}, ...head, pages: frame, unlistedNote }) - pageNote;
   const { taken: both, next } = fitting(items, cursor, room, (item) =>
     Array.isArray(item) ? sizeOf(item) : sizeOf((item as OutlineRow).screen),
   );
@@ -247,15 +289,39 @@ export function outline(
   };
 }
 
-/** Every component, linked ones too, one signature each, paged by `cursor`. */
-export function componentsList(file: DesignFile, rev: number, cursor = 0) {
-  const signs = Object.entries(componentsOutline(effectiveComponents(file)).components ?? {});
-  const { taken, next } = fitting(signs, cursor, answerBudget - pageNote, sizeOf);
+/**
+ * Every component, linked ones too, one signature each, paged by `cursor`; with `find`, those
+ * whose ID or name has any of its words. Many are named only, until a find or a cursor asks.
+ */
+export function componentsList(file: DesignFile, rev: number, from?: number, find?: string) {
+  const words = (find ?? "")
+    .toLowerCase()
+    .split(/[\s,]+/)
+    .filter(Boolean);
+  const wanted = Object.entries(effectiveComponents(file) ?? {}).filter(([id, item]) => {
+    const said = `${id} ${item.name}`.toLowerCase();
+    return !words.length || words.some((word) => said.includes(word));
+  });
+  if (words.length && !wanted.length)
+    return { rev, components: {}, none: `No component's name has "${find?.trim()}".` };
+  const signed = componentsOutline(Object.fromEntries(wanted)).components ?? {};
+  if (!words.length && from === undefined && sizeOf(signed) > signatureRoom)
+    return {
+      rev,
+      components: componentNames(Object.keys(signed)),
+      properties: "Named only; add find for the properties of some, or cursor 0 for every one's.",
+    };
+  const { taken, next } = fitting(
+    Object.entries(signed),
+    from ?? 0,
+    answerBudget - pageNote,
+    sizeOf,
+  );
   return {
     rev,
     components: Object.fromEntries(taken),
     ...(next !== undefined && {
-      more: `More components follow; outline again with components: true and cursor ${next}.`,
+      more: `More components follow; outline again with components: true${words.length ? ", the same find" : ""} and cursor ${next}.`,
       cursor: next,
     }),
   };
@@ -340,6 +406,17 @@ export type ReadAnswer = {
   readonly cursor?: number;
 };
 
+/** Bytes a whole screen drawn out as layers takes before it stops at a depth. */
+const drawnRoom = 12 * 1024;
+
+/** The deepest a tree reads within `drawnRoom`; undefined when all of it fits. */
+function depthFor(root: Node): number | undefined {
+  if (sizeOf(root) <= drawnRoom) return undefined;
+  let depth = 2;
+  while (depth < 40 && sizeOf(trim(root, depth + 1, false).shown) <= drawnRoom) depth++;
+  return depth;
+}
+
 /** One screen's tree or a subtree; a wide layer list is paged by `cursor` to stay in budget. */
 export function readScreen(
   file: DesignFile,
@@ -382,7 +459,9 @@ export function readScreen(
   const whole = layer === undefined;
   // A whole screen trims what the tree shown hides (menus another state or width opens); a
   // layer read or an expanded one opens.
-  const trimmed = root ? trim(root, depth, whole && !expand) : undefined;
+  // A whole screen drawn out stops at the depth that fits, unless a depth is asked for.
+  const fits = root && whole && expand && depth === undefined ? depthFor(root) : undefined;
+  const trimmed = root ? trim(root, depth ?? fits, whole && !expand) : undefined;
   const head = {
     rev,
     screen: {
@@ -399,6 +478,9 @@ export function readScreen(
     ...(underOf(screen, state) && { under: underOf(screen, state) }),
     ...(wide && { width }),
     ...(trimmed?.folded && { folded: foldedNote }),
+    ...(fits !== undefined && {
+      folded: `Drawn ${fits} levels deep; deeper layers show a count for children. Read one with layer to open it, or give depth.`,
+    }),
     ...(Object.keys(picksFor(screen, state)).length > 0 && { data: picksFor(screen, state) }),
     ...(screen.states?.length && {
       states: screen.states.map((item) => ({
@@ -505,7 +587,10 @@ export function tokensAnswer(
       cursor === 0 && {
         unchanged: `${repeated} the same as their library's (${kits}); unchanged: true lists them.`,
       }),
-    ...(names.length > cursor + 200 && { next: cursor + 200 }),
+    ...(names.length > cursor + 200 && {
+      more: `${names.length - cursor - 200} more tokens; read them with cursor ${cursor + 200}.`,
+      cursor: cursor + 200,
+    }),
   };
 }
 
@@ -564,6 +649,7 @@ const fieldNotes: Readonly<Record<string, string>> = {
   minCol: "px or {token}; responsive auto-fill CSS Grid columns of at least this width",
   dropShadow:
     '"x y blur colour, …" (colour may be {color.x}); contour drop-shadow for transparent PNGs and vectors',
+  value: 'words; switch "on"|"off"; segmented the chosen label; progress and slider "0" to "100"',
   invalid: "true|false; true draws the field's edge in {color.danger}",
   top: "px from the parent frame's top edge (not the screen's), negative outside it; any pin frees the layer",
   opacity: "0–1 | {number} (differs by mode)",
@@ -574,31 +660,38 @@ const fieldNotes: Readonly<Record<string, string>> = {
 };
 
 function fieldsAnswer() {
-  const describe = (name: string) => {
+  const describe = (name: string): string => {
     const spec = fields[name as keyof typeof fields] as FieldSpec;
     return (
       fieldNotes[name] ??
       (spec.kind === "enum" ? (spec.values ?? []).join("|") : kindNotes[spec.kind])
     );
   };
-  const common = fieldsFor("frame").filter(
-    (name) => fieldsFor("text").includes(name) && fieldsFor("icon").includes(name),
+  const types = nodeTypes.filter((type) => type !== "instance");
+  const common = fieldsFor("frame").filter((name) =>
+    types.every((type) => fieldsFor(type).includes(name)),
   );
+  const names = [...new Set(types.flatMap((type) => fieldsFor(type)))];
+  // Each field is explained once, those that take the same values together.
+  const alike = new Map<string, string[]>();
+  for (const name of names) {
+    const says = describe(name);
+    alike.set(says, [...(alike.get(says) ?? []), name]);
+  }
   return {
-    types: nodeTypes.filter((type) => type !== "instance"),
-    common: Object.fromEntries(common.map((name) => [name, describe(name)])),
-    byType: Object.fromEntries(
-      nodeTypes
-        .filter((type) => type !== "instance")
-        .map((type) => [
+    types: {
+      every: common.join(", "),
+      ...Object.fromEntries(
+        types.map((type) => [
           type,
-          Object.fromEntries(
-            fieldsFor(type)
-              .filter((name) => !common.includes(name))
-              .map((name) => [name, describe(name)]),
-          ),
+          fieldsFor(type)
+            .filter((name) => !common.includes(name))
+            .join(", "),
         ]),
-    ),
+      ),
+      instance: "its component's props, slots and overrides: kit components",
+    } as Readonly<Record<string, string>>,
+    fields: Object.fromEntries([...alike].map(([says, list]) => [list.join(", "), says])),
     notes: [
       "Only frames hold children, and an instance whose component has a slot. A screen's root is a frame of the device size.",
       "Frames lay out by flex: dir column (default) or row; align is the cross axis, justify the main axis.",
@@ -615,12 +708,35 @@ function fieldsAnswer() {
   };
 }
 
+/** Ops the whole guide only names: each one's format comes with query. */
+const rareOps: ReadonlySet<string> = new Set([
+  "refs",
+  "page",
+  "remove_page",
+  "link_library",
+  "unlink_library",
+  "rename_token",
+  "breakpoints",
+  "data",
+  "remove_data",
+  "check",
+  "remove_check",
+  "journey",
+  "remove_journey",
+  "restore",
+  "take_back",
+  "asset",
+  "motion",
+  "remove_motion",
+]);
+
 const opsAnswer = {
   notes:
     "Send one ops array; nothing is kept unless every op and the result are valid. Writing a layer whose id exists replaces it; untouched layers keep their IDs. Name (id) every layer a state or link will change. Add state to an op to change only that state. Component ops: kit components.",
   ops: {
     screen:
-      '{"op":"screen","id":"pair","name":"Pair","page"?:"p1","w"?:390,"h"?:844|"hug","x"?,"y"?,"root"?:{frame…},"mode"?,"ends"?,"ref"?:asset,"refs"?:{"default/light":asset,"default/dark":asset,"failed/dark":asset,"old":null},"refNotes"?:{"default/dark":{"ignore"?:[[x,y,w,h]],"changing"?:["clock"],"specks"?:true,"scale"?:2},"old":null},"widths"?:[390,768,1280],"insets"?:[47,34],"from"?:screenToCopy,"under"?:{"screen":"settings","state"?}|null} — add, replace root, rename, resize, move page; refs are reference pictures by state/mode for look against; refNotes say what about one never compares (ignore areas, changing layers, moving specks) and its scale; widths are drawn beside it; from, for a new screen, copies another: layers (states too, unless root is given) and outgoing links; under draws that screen (same width) beneath this one, for a sheet or menu over a page',
+      '{"op":"screen","id":"pair","name":"Pair","page"?:"p1","w"?:390,"h"?:844|"hug","x"?,"y"?,"root"?:{frame…},"mode"?,"ends"?,"widths"?:[390,768,1280],"insets"?:[47,34],"from"?:screenToCopy,"under"?:{"screen":"settings","state"?}|null} — add, replace root, rename, resize, move page; widths are drawn beside it; from, for a new screen, copies another: layers (states too, unless root is given) and outgoing links; under draws that screen (same width) beneath this one, for a sheet or menu over a page; reference pictures: refs',
+    refs: '{"op":"screen","id":"pair","ref"?:asset,"refs"?:{"default/light":asset,"default/dark":asset,"failed/dark":asset,"old":null},"refNotes"?:{"default/dark":{"ignore"?:[[x,y,w,h]],"changing"?:["clock"],"specks"?:true,"scale"?:2},"old":null}} — reference pictures by state/mode for look against; refNotes say what about one never compares (ignore areas, changing layers, moving specks) and its scale',
     remove_screen: '{"op":"remove_screen","id":"pair"}',
     page: '{"op":"page","id":"settings","name":"Settings","at"?:1}',
     remove_page: '{"op":"remove_page","id":"settings"}',
@@ -871,7 +987,7 @@ export function kitAnswer(topic?: string, query?: string) {
             "live WebGL2 / Canvas motion modules: ES module contract, MotionKit, canvas layers and ops",
           starters: `token sets for new files (${starterNames.length})`,
         },
-        limits,
+        limits: `${limits.screens} screens a file, ${limits.states} states a screen; ${limits.layers} layers a screen, ${limits.depth} deep; ${limits.text} characters a text`,
       };
     case "fields": {
       const full = fieldsAnswer();
@@ -880,44 +996,72 @@ export function kitAnswer(topic?: string, query?: string) {
         .toLowerCase()
         .split(/[\s,]+/)
         .filter(Boolean);
-      // A term naming a type brings that type whole; the others find fields by name or meaning.
-      const named: readonly string[] = full.types.filter((type) => terms.includes(type));
-      const words = terms.filter((term) => !named.includes(term));
-      const matches = ([name, spec]: [string, string]) =>
-        words.some(
-          (term) => name.toLowerCase().includes(term) || spec.toLowerCase().includes(term),
-        );
-      const common = named.length
-        ? full.common
-        : Object.fromEntries(Object.entries(full.common).filter(matches));
-      const byType = Object.fromEntries(
-        Object.entries(full.byType)
-          .map(([type, group]) =>
-            named.includes(type)
-              ? [type, group]
-              : [type, Object.fromEntries(Object.entries(group).filter(matches))],
-          )
-          .filter(([, group]) => Object.keys(group as Record<string, string>).length > 0),
-      );
-      return Object.keys(common).length || Object.keys(byType).length
-        ? { types: full.types, common, byType }
+      // A term naming a type brings that type's fields; the others find fields by name or by
+      // meaning: a short one as a whole word of it, a single letter by name alone.
+      const meets = (term: string, name: string, says: string) =>
+        name === term ||
+        (term.length > 2 && name.includes(term)) ||
+        (term.length > 1 && says.split(/[^a-z0-9]+/).includes(term)) ||
+        (term.length > 3 && says.includes(term));
+      const typed = terms.filter((term) => Object.hasOwn(full.types, term));
+      const words = terms.filter((term) => !typed.includes(term));
+      const wanted = new Set(typed.flatMap((type) => (full.types[type] ?? "").split(", ")));
+      const found = Object.entries(full.fields).flatMap(([list, says]) => {
+        const names = list
+          .split(", ")
+          .filter(
+            (name) =>
+              wanted.has(name) ||
+              words.some((term) => meets(term, name.toLowerCase(), says.toLowerCase())),
+          );
+        return names.length ? [[names.join(", "), says] as const] : [];
+      });
+      return found.length || typed.length
+        ? {
+            ...(typed.length && {
+              types: Object.fromEntries(typed.map((type) => [type, full.types[type]])),
+            }),
+            fields: Object.fromEntries(found),
+          }
         : {
-            types: full.types,
+            types: Object.keys(full.types).filter((type) => type !== "every"),
             none: `No field matches "${query.trim()}"; query a field or type name, or leave query out for the whole guide.`,
           };
     }
     case "ops": {
-      if (!query?.trim()) return opsAnswer;
+      if (!query?.trim()) {
+        const usual = Object.fromEntries(
+          Object.entries(opsAnswer.ops).filter(([name]) => !rareOps.has(name)),
+        );
+        return {
+          notes: opsAnswer.notes,
+          ops: usual,
+          more: `Also, by query: ${[...rareOps].join(", ")}.`,
+          example: opsAnswer.example,
+        };
+      }
       const terms = query
         .toLowerCase()
         .split(/[\s,]+/)
         .filter(Boolean);
-      const matched = Object.fromEntries(
-        Object.entries(opsAnswer.ops).filter(([name]) =>
-          terms.some((term) => name.toLowerCase().includes(term)),
+      const all = Object.entries(opsAnswer.ops);
+      const named = all.filter(([name]) =>
+        terms.some(
+          (term) =>
+            name === term ||
+            name
+              .replace(/^un/, "")
+              .split("_")
+              .some((part) => part === term || `${part}s` === term),
         ),
       );
-      return Object.keys(matched).length ? { notes: opsAnswer.notes, ops: matched } : opsAnswer;
+      // No op is called that: those whose format has the word, as `mode` in tokens and screen.
+      const found = named.length
+        ? named
+        : all.filter(([, format]) => terms.some((term) => format.toLowerCase().includes(term)));
+      return found.length
+        ? { notes: opsAnswer.notes, ops: Object.fromEntries(found) }
+        : { none: `No op matches "${query.trim()}".`, ops: Object.keys(opsAnswer.ops) };
     }
     case "components":
       return componentsKit;
@@ -968,12 +1112,15 @@ export function kitAnswer(topic?: string, query?: string) {
           ...(omitted.length > 0 && {
             omitted: `Only the first 16 terms ran; skipped: ${omitted.join(", ")}`,
           }),
-          brands: iconBrands,
+          ...(Object.values(groups).some((found) => !(found as readonly unknown[]).length) && {
+            brands: iconBrands,
+          }),
         };
       }
       const icons = searchIcons(query, 30);
       const words = query.trim().split(/\s+/);
-      if (icons.length || words.length < 2) return { icons, brands: iconBrands };
+      if (icons.length) return { icons };
+      if (words.length < 2) return { icons, brands: iconBrands };
       // Several names in one query: each word on its own, keyed by the word that found them.
       const each = searchIconGroups(words.join(","), 8);
       return {
@@ -982,7 +1129,9 @@ export function kitAnswer(topic?: string, query?: string) {
         ...(each.omitted.length > 0 && {
           omitted: `Only the first 16 words ran; skipped: ${each.omitted.join(", ")}`,
         }),
-        brands: iconBrands,
+        ...(Object.values(each.groups).some((found) => !(found as readonly unknown[]).length) && {
+          brands: iconBrands,
+        }),
       };
     }
     case "fonts":

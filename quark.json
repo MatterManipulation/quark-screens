@@ -1,7 +1,7 @@
 {
   "id": "screens",
   "title": "Screens",
-  "version": "0.4.4",
+  "version": "0.5.0",
   "kit": "2026.12.30.03",
   "description": "Design any app's screens with your agent: real layout, tokens, states and flows you can play.",
   "guides": [
@@ -31,6 +31,7 @@
     "height": 760
   },
   "files": [
+    "assets/measured-worker.js",
     "assets/fonts/instrument-sans.woff2",
     "assets/fonts/instrument-sans-italic.woff2",
     "assets/fonts/inter.woff2",

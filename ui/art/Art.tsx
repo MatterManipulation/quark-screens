@@ -18,6 +18,7 @@ import { effectiveMotions, effectiveTokens } from "../../src/model/library-view.
 import { starterPaint } from "../../src/model/paint.js";
 import { runCss } from "../../src/model/run-style.js";
 import { runsOf } from "../../src/model/runs.js";
+import { type Drawn, drawnFrom } from "../../src/model/still.js";
 import {
   type Axis,
   type Css,
@@ -29,7 +30,7 @@ import {
   screenCss,
 } from "../../src/model/style.js";
 import { makeResolver, type Resolver } from "../../src/model/tokens.js";
-import type { DesignFile, Motions, Node, Screen } from "../../src/model/types.js";
+import type { Motions, Node, Screen } from "../../src/model/types.js";
 import { underChain } from "../../src/model/under.js";
 import { insetsOf, isPhone, keyboardHeight, keyboardIn, shownAt } from "../../src/model/widths.js";
 import { registerDocFonts, registerFonts } from "./fonts.js";
@@ -37,7 +38,7 @@ import { Dots, Icon, Vector } from "./Glyphs.js";
 import { Keyboard } from "./Keyboard.js";
 import { MotionLayer } from "./MotionLayer.js";
 import { motionLight } from "./motion-light.js";
-import { scrollAttrs, useScrolls } from "./scroll.js";
+import { focusInView, scrollAttrs, useScrolls } from "./scroll.js";
 
 export type Play = {
   /** Layers with a press link in the current step. */
@@ -54,7 +55,7 @@ export type Play = {
 };
 
 export type ArtProps = {
-  readonly file: DesignFile;
+  readonly file: Drawn;
   readonly screen: Screen;
   readonly state?: string;
   readonly mode: string;
@@ -803,24 +804,14 @@ function Caret() {
   );
 }
 
-/** Scroll the root so the focused field sits above the keyboard, as a phone does. */
+/** Keep the focused field above the keyboard (capture does it for a picture). */
 function useFocusInView(
   holder: { readonly current: HTMLElement | null },
   focus: string | undefined,
   room: number,
 ) {
   useLayoutEffect(() => {
-    const root = holder.current;
-    if (!root || !focus || !room) return;
-    const field = root.querySelector<HTMLElement>(`[data-layer="${CSS.escape(focus)}"]`);
-    if (!field) return;
-    const scale = root.getBoundingClientRect().height / (root.offsetHeight || 1) || 1;
-    const box = root.getBoundingClientRect();
-    const own = field.getBoundingClientRect();
-    const below = (own.bottom - box.bottom) / scale + 16;
-    const above = (box.top - own.top) / scale + 16;
-    if (below > 0) root.scrollTop += below;
-    else if (above > 0) root.scrollTop -= above;
+    if (holder.current && focus && room) focusInView(holder.current, focus);
   }, [holder, focus, room]);
 }
 
@@ -884,14 +875,16 @@ function Body({
   };
   const inner = childAxis(root);
   const holder = useRef<HTMLDivElement>(null);
-  useScrolls(holder);
-  useFocusInView(holder, beneath ? undefined : keyboard?.focus, keys);
+  const focus = beneath ? undefined : keyboard?.focus;
+  useScrolls(holder, capture);
+  useFocusInView(holder, capture ? undefined : focus, keys);
   return (
     <>
       <div
         ref={holder}
         data-layer={beneath ? undefined : root.id}
         data-root=""
+        data-focus={capture ? focus : undefined}
         data-motion={
           !still && typeof root.motion === "string" && root.motion !== "none"
             ? root.motion
@@ -933,17 +926,6 @@ const underCss: CSSProperties = {
   isolation: "isolate",
   pointerEvents: "none",
 };
-
-/** What every screen draws from beside its own layers; the pages only reach it through `under`. */
-export const drawnFrom = [
-  "tokens",
-  "components",
-  "motions",
-  "libraries",
-  "breakpoints",
-  "data",
-  "assets",
-] as const satisfies readonly (keyof DesignFile)[];
 
 const drawsUnder = (screen: Screen) =>
   screen.under !== undefined || (screen.states ?? []).some((state) => state.under !== undefined);

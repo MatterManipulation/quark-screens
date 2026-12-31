@@ -13,7 +13,9 @@ export { customFontFamily };
 
 type Face = (typeof fonts)[number];
 
-const url = (face: Face) => new URL(`./files/${face.file}`, import.meta.url).href;
+/** With this code's own `?revision=`: Matter lets a browser keep such a file for good. */
+const url = (face: Face) =>
+  new URL(`./files/${face.file}${new URL(import.meta.url).search}`, import.meta.url).href;
 let registered: Promise<void> | undefined;
 const registeredCustom = new Map<string, Promise<void>>();
 
@@ -37,7 +39,7 @@ export function registerFonts(): Promise<void> {
 
 /** Register any project-uploaded WOFF2 fonts in `doc.assets` so live views and captures use them. */
 export function registerDocFonts(
-  doc: DesignFile | undefined,
+  doc: Pick<DesignFile, "assets"> | undefined,
   assetUrl: (id: string) => string | undefined,
 ): Promise<void> {
   if (typeof FontFace === "undefined" || typeof document === "undefined" || !doc?.assets)

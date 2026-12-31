@@ -7,13 +7,13 @@ import { act, type ReactNode, Suspense } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, expect, test } from "vitest";
 import type { Note } from "../src/model/comments.js";
+import { partsOf, readParts } from "../src/model/parts.js";
 import type { DesignFile, Screen } from "../src/model/types.js";
 import { type CardAnswer, type CardWire, Library, Notes, type OpenFile } from "../src/service.js";
 import { Art } from "../ui/art/Art.js";
 import { Deck } from "../ui/deck/Deck.js";
 import { clearDeck } from "../ui/deck/store.js";
 import { useBoardComments } from "../ui/editor/comments/useBoardComments.js";
-import { parseDoc } from "../ui/editor/useDesign.js";
 import { ReviewPlace } from "../ui/review/Review.js";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -119,7 +119,7 @@ const waiting = (rev: number, cards: readonly CardWire[]): OpenFile => ({
   id: "f1",
   title: "Studio",
   rev,
-  doc: JSON.stringify(doc),
+  doc: partsOf(doc),
   touched: true,
   proposals: [
     {
@@ -129,7 +129,7 @@ const waiting = (rev: number, cards: readonly CardWire[]): OpenFile => ({
       by: { kind: "matter", name: "Tomas" },
       note: "",
       at: 0,
-      options: [{ name: "", doc: JSON.stringify(doc), screens: [], tokens: 0, cards }],
+      options: [{ name: "", patch: {}, screens: [], tokens: 0, cards }],
     },
   ],
 });
@@ -138,7 +138,7 @@ function Review() {
   const open = read.kind === "ready" ? read.value : undefined;
   if (!open) return null;
   return (
-    <Deck open={open} current={parseDoc(open.doc)} place="window" assetUrlOf={() => () => ""} />
+    <Deck open={open} current={readParts(open.doc)} place="window" assetUrlOf={() => () => ""} />
   );
 }
 /** The review of two changed screens on its page, and the answers it sent. */

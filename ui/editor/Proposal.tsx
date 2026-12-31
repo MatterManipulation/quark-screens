@@ -24,7 +24,7 @@ import { changedIn, nameList } from "./keep/bar-words.js";
 import { ClashChoice } from "./keep/ClashChoice.js";
 import { Compare } from "./keep/Compare.js";
 import type { AssetUrlOf } from "./keep/SideView.js";
-import { parseDoc } from "./useDesign.js";
+import { useOptionDoc } from "./use-parts.js";
 import { useProposal } from "./useProposal.js";
 
 type Props = {
@@ -74,6 +74,8 @@ export function ProposalBar({
   const showDeck = Boolean((deck && comparing) || holdingDeck);
   const bar = useBarHeight(Boolean(proposal && option && !showDeck));
   const { ask, clearAsk, keep, discard, busy } = useProposal(open, option?.name);
+  // What Keep would make: the proposal over the file as it is now.
+  const proposed = useOptionDoc(open, option);
   const choices = proposal ? optionChoices(proposal) : [];
   const parts: readonly PartWire[] = option?.parts ?? none;
 
@@ -94,13 +96,10 @@ export function ProposalBar({
 
   if (!proposal && !holdingDeck) return null;
 
-  const proposed = option ? parseDoc(option.doc) : undefined;
-  // What Keep would make: the proposal over the file as it is now, when the person changed it.
-  const candidate = option ? (option.merged ? parseDoc(option.merged) : proposed) : undefined;
   // Measured on what Keep would make, so a token the person changed since is not the agent's.
   // Read only where it is said: it looks through every screen for each colour changed.
-  const said = option && candidate && !showDeck && !(deck && proposal?.note);
-  const what = said ? changedIn(option, current, candidate) : "";
+  const said = option && proposed && !showDeck && !(deck && proposal?.note);
+  const what = said ? changedIn(option, current, proposed) : "";
   const cardCount = deck?.cards.length ?? 0;
   const several = choices.length > 1;
   const keepWords = several ? `Keep ${option?.name}` : "Keep";
@@ -265,11 +264,11 @@ export function ProposalBar({
       ) : (
         proposal &&
         option &&
-        candidate &&
+        proposed &&
         comparing && (
           <Compare
             current={current}
-            proposed={candidate}
+            proposed={proposed}
             option={option}
             mode={mode}
             assetUrlOf={assetUrlOf}

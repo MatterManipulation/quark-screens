@@ -8,13 +8,14 @@ import { testClient, testWindowPort } from "@matter/testing";
 import { act, Suspense, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeAll, expect, test } from "vitest";
+import { partsOf, readParts } from "../src/model/parts.js";
 import type { DesignFile } from "../src/model/types.js";
 import { type CardWire, Library, type OpenFile, ProposalClashes } from "../src/service.js";
 import { Deck } from "../ui/deck/Deck.js";
 import { clearDeck } from "../ui/deck/store.js";
 import { ProposalBar } from "../ui/editor/Proposal.js";
-import { parseDoc } from "../ui/editor/useDesign.js";
 import { HeldDesign } from "../ui/held/Held.js";
+import { listing } from "./held-fixture.js";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -73,8 +74,8 @@ const design = (homeText: string, askText?: string): DesignFile => ({
   tokens: { modes: ["light", "dark"], set: {} },
 });
 
-const before = JSON.stringify(design("Quiet edge"));
-const after = JSON.stringify(design("Amber edge", "Run a command"));
+const before = partsOf(design("Quiet edge"));
+const after = partsOf(design("Amber edge", "Run a command"));
 
 const cardHome: CardWire = {
   id: "screen:home",
@@ -102,7 +103,7 @@ const twoCards: readonly CardWire[] = [cardHome, cardAsk];
 
 const firstOption = {
   name: "",
-  doc: after,
+  patch: after,
   screens: ["home", "ask"],
   tokens: 0,
   cards: twoCards,
@@ -186,7 +187,7 @@ async function mount(run: ReturnType<typeof testWindowPort>) {
 
 test("Almost with no words marks and focuses the comment box and sends nothing; comments travel with whichever verdict is pressed", async () => {
   const run = testWindowPort();
-  run.set(Library.files, { files: [], assets: "/assets", trash: [] });
+  run.set(Library.files, listing(waiting));
   run.set(Library.file, waiting, { file: "f1" });
   run.on(Library.answer, () => {
     run.set(
@@ -270,7 +271,7 @@ test("clashes ask in place and retry with replace; failed telling keeps Done and
     ],
   };
   const run = testWindowPort();
-  run.set(Library.files, { files: [], assets: "/assets", trash: [] });
+  run.set(Library.files, listing(waiting));
   run.set(Library.file, oneCardWaiting, { file: "f1" });
   run.on(Library.answer, (input) => {
     if (!input.replace) throw new ProposalClashes({ names: ["Home"] });
@@ -319,7 +320,7 @@ test("arrow keys act only in the focused chat deck when two Screens cards sit in
     ],
   };
   const run = testWindowPort();
-  run.set(Library.files, { files: [], assets: "/assets", trash: [] });
+  run.set(Library.files, listing(oneCardF1, oneCardF2));
   run.set(Library.file, oneCardF1, { file: "f1" });
   run.set(Library.file, oneCardF2, { file: "f2" });
   run.on(Library.answer, (input) => {
@@ -389,7 +390,7 @@ test("arrow keys act only in the focused chat deck when two Screens cards sit in
 
 test("a verdict and comment given in the chat card carry over when opening card 2 big", async () => {
   const run = testWindowPort();
-  run.set(Library.files, { files: [], assets: "/assets", trash: [] });
+  run.set(Library.files, listing(waiting));
   run.set(Library.file, waiting, { file: "f1" });
   run.on(Library.answer, () => {
     run.set(Library.file, { ...waiting, rev: 5, doc: after, proposals: [] }, { file: "f1" });
@@ -441,7 +442,7 @@ test("a verdict and comment given in the chat card carry over when opening card 
   const bigWin = run.window(
     <Deck
       open={waiting}
-      current={parseDoc(waiting.doc)}
+      current={readParts(waiting.doc)}
       place="window"
       mode="light"
       assetUrlOf={() => () => undefined}
@@ -486,7 +487,7 @@ test("in the window, answering the last card keeps Done and Undo visible after t
     return (
       <ProposalBar
         open={openFile}
-        current={parseDoc(openFile.doc)}
+        current={readParts(openFile.doc)}
         mode="light"
         saved
         assetUrlOf={() => () => undefined}
@@ -541,7 +542,7 @@ test("wide deck keeps the head on one line with an expandable sentence and parts
   };
 
   const run = testWindowPort();
-  run.set(Library.files, { files: [], assets: "/assets", trash: [] });
+  run.set(Library.files, listing(waiting));
   run.set(Library.file, fileWithParts, { file: "f1" });
 
   const wideHost = document.createElement("div");
@@ -553,7 +554,7 @@ test("wide deck keeps the head on one line with an expandable sentence and parts
   const wideWin = run.window(
     <Deck
       open={fileWithParts}
-      current={parseDoc(fileWithParts.doc)}
+      current={readParts(fileWithParts.doc)}
       place="window"
       mode="dark"
       assetUrlOf={() => () => undefined}
@@ -562,7 +563,7 @@ test("wide deck keeps the head on one line with an expandable sentence and parts
   const previewWin = run.window(
     <Deck
       open={fileWithParts}
-      current={parseDoc(fileWithParts.doc)}
+      current={readParts(fileWithParts.doc)}
       place="preview"
       framed
       mode="dark"

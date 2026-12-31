@@ -5,6 +5,7 @@ import { strFromU8, unzipSync } from "fflate";
 import { assetId, sniff } from "../assets.js";
 import { readNote } from "../model/comments.js";
 import { isIcon } from "../model/icons.js";
+import { like } from "../model/like.js";
 import type { Asset, DesignFile } from "../model/types.js";
 import { checkFile } from "../model/validate.js";
 import type { VersionRow } from "../store.js";
@@ -19,8 +20,10 @@ import {
   type Manifest,
   sha256,
   versionPathIn,
+  versionsFolder,
 } from "./format.js";
 import { countsOf } from "./pack.js";
+import { atOnce, type Steps } from "./steps.js";
 
 export type Unpacked =
   | { readonly ok: true; readonly bundle: Bundle; readonly manifest: Manifest }
@@ -55,24 +58,44 @@ function parse(bytes: Uint8Array): unknown {
   }
 }
 
-/** The archive's entries, refused unread when they would unpack past the limits. */
-function entriesOf(bytes: Uint8Array): Record<string, Uint8Array> | string {
+/** Why an archive is more than Screens opens, by its list of entries alone, none unpacked. */
+export function tooLarge(bytes: Uint8Array): string | undefined {
   if (bytes.byteLength > archiveLimits.fileBytes) return "This file is too large to open.";
   let count = 0;
   let total = 0;
-  let over = false;
+  unzipSync(bytes, {
+    filter: (file) => {
+      count += 1;
+      // An entry stored as it is gives its `size`, whatever `originalSize` claims.
+      total += Math.max(file.size, file.originalSize);
+      return false;
+    },
+  });
+  return count > archiveLimits.entries || total > archiveLimits.unpackedBytes
+    ? "This file holds more than Screens opens at once."
+    : undefined;
+}
+
+/** The archive's entries but its Versions, refused unread when all would unpack past the limits. */
+function entriesOf(bytes: Uint8Array): Record<string, Uint8Array> | string {
   try {
-    const entries = unzipSync(bytes, {
-      filter: (file) => {
-        count += 1;
-        total += file.originalSize;
-        if (count > archiveLimits.entries || total > archiveLimits.unpackedBytes) over = true;
-        return !over;
-      },
-    });
-    return over ? "This file holds more than Screens opens at once." : entries;
+    return (
+      tooLarge(bytes) ??
+      unzipSync(bytes, { filter: (file) => !file.name.startsWith(versionsFolder) })
+    );
   } catch {
     return DAMAGED;
+  }
+}
+
+/** One Version's entry, unpacked only when it is read: all of them at once are most of a large
+ * archive, held beside the Versions already read. */
+function versionBytes(bytes: Uint8Array, rev: number): Uint8Array | undefined {
+  const name = versionPathIn(rev);
+  try {
+    return unzipSync(bytes, { filter: (file) => file.name === name })[name];
+  } catch {
+    return undefined;
   }
 }
 
@@ -140,7 +163,9 @@ const missingPicture = (doc: DesignFile, assets: ReadonlyMap<string, BundleAsset
     return !carried || carried.type !== meta.type;
   })?.[1];
 
-function versionOf(value: unknown, rev: number): BundleVersion | undefined {
+type ReadVersion = Omit<BundleVersion, "doc"> & { readonly doc: Record<string, unknown> };
+
+function versionOf(value: unknown, rev: number): ReadVersion | undefined {
   if (!record(value) || value.rev !== rev || !whole(value.at) || typeof value.note !== "string")
     return;
   const kind = kinds.find((k) => k === value.kind);
@@ -158,27 +183,33 @@ function versionOf(value: unknown, rev: number): BundleVersion | undefined {
   };
 }
 
-/** Every saved Version, each a whole design whose pictures the archive carries. */
-function versionsOf(
+/** Every saved Version, each a whole design whose pictures the archive carries; one a step. */
+function* versionsOf(
   manifest: Manifest,
-  entries: Record<string, Uint8Array>,
+  archive: Uint8Array,
   assets: ReadonlyMap<string, BundleAsset>,
-): BundleVersion[] | string {
+  design: DesignFile,
+): Steps<BundleVersion[] | string> {
+  // Each is read as the one before it but for what differs, so only that is checked again.
+  let before: unknown = design;
   const out: BundleVersion[] = [];
   const seen = new Set<number>();
   for (const item of manifest.versions as readonly unknown[]) {
     if (!record(item) || !revision(item.rev) || !hex(item.sha256) || seen.has(item.rev))
       return DAMAGED;
+    yield;
     seen.add(item.rev);
-    const bytes = entries[versionPathIn(item.rev)];
+    const bytes = versionBytes(archive, item.rev);
     if (!bytes || sha256(bytes) !== item.sha256) return `Version ${item.rev} in it is damaged.`;
     const version = versionOf(parse(bytes), item.rev);
     if (!version) return `Version ${item.rev} in it doesn't read.`;
-    const design = checkFile(version.doc, { icon: isIcon });
+    const read = like(before, version.doc);
+    const design = checkFile(read, { icon: isIcon });
     if (!design.ok) return `Version ${item.rev} in it doesn't read.`;
+    before = read;
     if (missingPicture(design.value, assets))
       return `A picture Version ${item.rev} uses is missing.`;
-    out.push(version);
+    out.push({ ...version, doc: Buffer.from(JSON.stringify(version.doc)) });
   }
   return out;
 }
@@ -210,7 +241,7 @@ function notesOf(
 }
 
 /** The archive checked whole, or the one line that says why it can't be opened. */
-export function unpackArchive(bytes: Uint8Array): Unpacked {
+export function* unpackSteps(bytes: Uint8Array): Steps<Unpacked> {
   const entries = entriesOf(bytes);
   if (typeof entries === "string") return { ok: false, reason: entries };
   const head = entries["manifest.json"];
@@ -229,7 +260,7 @@ export function unpackArchive(bytes: Uint8Array): Unpacked {
   if (typeof assets === "string") return { ok: false, reason: assets };
   const missing = missingPicture(checked.value, assets);
   if (missing) return { ok: false, reason: `A picture it uses is missing: ${missing.name}.` };
-  const versions = versionsOf(manifest, entries, assets);
+  const versions = yield* versionsOf(manifest, bytes, assets, checked.value);
   if (typeof versions === "string") return { ok: false, reason: versions };
   const notes = notesOf(manifest, entries, assets);
   if (typeof notes === "string") return { ok: false, reason: notes };
@@ -249,3 +280,5 @@ export function unpackArchive(bytes: Uint8Array): Unpacked {
     return { ok: false, reason: "What it holds doesn't match its list." };
   return { ok: true, manifest, bundle };
 }
+
+export const unpackArchive = (bytes: Uint8Array): Unpacked => atOnce(unpackSteps(bytes));

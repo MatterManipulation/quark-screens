@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { runQuark } from "@matter/testing";
 import * as Effect from "effect/Effect";
 import { describe, expect, test } from "vitest";
+import { partsOf, withPatch } from "../src/model/parts.js";
 import type { DesignFile } from "../src/model/types.js";
 import { Design, Library } from "../src/service.js";
 
@@ -63,7 +64,7 @@ describe("proposal merge and option checks through the tools", () => {
             yield* quark.call(Library.save, {
               file: made.file,
               base: opened.rev,
-              doc: desk(JSON.parse(opened.doc) as DesignFile, "#1e66f5") as never,
+              patch: partsOf(desk(JSON.parse(opened.doc) as DesignFile, "#1e66f5")),
             });
             yield* quark.agent.call(Design.edit, {
               file: made.file,
@@ -108,7 +109,7 @@ describe("proposal merge and option checks through the tools", () => {
             const saved = yield* quark.call(Library.save, {
               file: made.file,
               base: opened.rev,
-              doc: start as never,
+              patch: partsOf(start),
             });
             yield* quark.agent.call(Design.edit, {
               file: made.file,
@@ -118,24 +119,26 @@ describe("proposal merge and option checks through the tools", () => {
 
             // Nothing changed since the agent began: the proposal is what Keep makes.
             const waiting = yield* quark.call(Library.open, { file: made.file });
-            expect(waiting.proposals[0]?.options[0]?.merged).toBeUndefined();
+            const first = waiting.proposals[0]?.options[0];
+            if (!first) throw new Error("no waiting change");
+            const offered = withPatch(JSON.parse(waiting.doc) as DesignFile, first.patch);
+            expect(offered.tokens.set["color.brand"]).toMatchObject({ value: "#1e66f5" });
+            expect(JSON.stringify(offered.pages)).toContain("Mira's desk");
 
             // Mira changes the shared brand colour while the proposal waits.
             yield* quark.call(Library.save, {
               file: made.file,
               base: saved.rev,
-              doc: desk(start, "#d20f39") as never,
+              patch: partsOf(desk(start, "#d20f39")),
             });
             const later = yield* quark.call(Library.open, { file: made.file });
             const option = later.proposals[0]?.options[0];
-            if (!option?.merged) throw new Error("no merged candidate");
-            const merged = JSON.parse(option.merged) as DesignFile;
+            if (!option) throw new Error("no waiting change");
+            const merged = withPatch(JSON.parse(later.doc) as DesignFile, option.patch);
             expect(merged.tokens.set["color.brand"]).toMatchObject({ value: "#d20f39" });
             expect(JSON.stringify(merged.pages)).toContain("Mira's desk");
-            // The agent's own design is still there as it wrote it.
-            expect(JSON.parse(option.doc).tokens.set["color.brand"]).toMatchObject({
-              value: "#1e66f5",
-            });
+            // The colour is no part of the change: Keep leaves Mira's as it is.
+            expect(option.patch.tokens).toBeUndefined();
           }),
         ),
       ),

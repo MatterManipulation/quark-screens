@@ -3,6 +3,7 @@
 import { sniff } from "../assets.js";
 import { readNote } from "../model/comments.js";
 import { isIcon } from "../model/icons.js";
+import { like } from "../model/like.js";
 import type { DesignFile } from "../model/types.js";
 import { checkFile } from "../model/validate.js";
 import type { Author, VersionRow } from "../store.js";
@@ -22,8 +23,8 @@ export type Source = {
     readonly note: string;
     readonly kind: VersionRow["kind"];
     readonly saved?: boolean;
-    /** As stored: JSON text. */
-    readonly doc: string;
+    /** As stored: JSON in bytes (BundleVersion). */
+    readonly doc: Buffer;
   }[];
   /** As stored: JSON text each. */
   readonly notes: readonly string[];
@@ -75,14 +76,17 @@ export function* collectSteps(source: Source): Steps<Collected> {
   // writes is one it opens (src/archive/unpack.ts checks the same).
   const notCarried: string[] = [];
   const versions: BundleVersion[] = [];
+  // Each is read as the one before it but for what differs, so only that is checked again.
+  let before: unknown = source.doc;
   for (const version of source.versions) {
     yield;
-    const doc = parse(version.doc);
-    const design = checkFile(doc, { icon: isIcon });
+    const read = like(before, parse(version.doc.toString()));
+    const design = checkFile(read, { icon: isIcon });
     if (!design.ok) {
       notCarried.push(`Version ${version.rev}`);
       continue;
     }
+    before = read;
     // Check all assets of this version atomically against the remaining font budget before committing.
     const staged: [string, BundleAsset][] = [];
     let budget = remainingFontDecoded;
@@ -111,7 +115,7 @@ export function* collectSteps(source: Source): Steps<Collected> {
     for (const [id, item] of staged) assets.set(id, item);
     remainingFontDecoded = budget;
     const { saved, ...rest } = version;
-    versions.push({ ...rest, ...(saved && { saved: true as const }), doc });
+    versions.push({ ...rest, ...(saved && { saved: true as const }), doc: version.doc });
   }
   const notes: { readonly n: number }[] = [];
   for (const text of source.notes) {

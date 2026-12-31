@@ -2,6 +2,7 @@ import * as Effect from "effect/Effect";
 import type * as Schema from "effect/Schema";
 import { assetId, assetRefusal, maxAssetBytes, sniff } from "../assets.js";
 import { isIcon } from "../model/icons.js";
+import { like } from "../model/like.js";
 import type { DesignFile } from "../model/types.js";
 import { checkFile } from "../model/validate.js";
 import { StoreFailed } from "../service.js";
@@ -48,8 +49,9 @@ export const json = <T>(value: T) => value as unknown as Schema.Json;
 
 export const store = (action: () => unknown) =>
   Effect.try({ try: action, catch: (cause) => new StoreFailed({ cause }) });
-export const decodeDoc = (text: string): DesignFile | undefined => {
-  const checked = checkFile(decodeJson(text), { icon: isIcon });
+/** A stored design, checked. What reads the same in `near`, one checked before, passed there. */
+export const decodeDoc = (text: string, near?: DesignFile): DesignFile | undefined => {
+  const checked = checkFile(like(near, decodeJson(text)), { icon: isIcon });
   return checked.ok ? checked.value : undefined;
 };
 

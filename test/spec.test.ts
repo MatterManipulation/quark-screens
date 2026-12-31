@@ -4,6 +4,7 @@ import { runQuark } from "@matter/testing";
 import * as Effect from "effect/Effect";
 import { describe, expect, test } from "vitest";
 import { screenById } from "../src/model/edit.js";
+import { partsOf } from "../src/model/parts.js";
 import {
   className,
   cssText,
@@ -182,7 +183,7 @@ describe("read spec and Ready through the quark", () => {
             yield* quark.call(Library.save, {
               file: made.file,
               base: opened.rev,
-              doc: file as never,
+              patch: partsOf(file),
             });
             const saved = yield* quark.call(Library.open, { file: made.file });
             const ready: DesignFile = {
@@ -195,7 +196,7 @@ describe("read spec and Ready through the quark", () => {
             yield* quark.call(Library.save, {
               file: made.file,
               base: saved.rev,
-              doc: ready as never,
+              patch: partsOf(ready),
             });
             const parse = (value: unknown) =>
               (typeof value === "string" ? JSON.parse(value) : value) as Record<string, unknown>;

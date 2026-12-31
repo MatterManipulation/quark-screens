@@ -116,7 +116,7 @@ describe("runs in the code packet", () => {
   });
 
   test("spec.json carries each run as an object, tokens by name", () => {
-    const spec = JSON.parse(specJson(deck(), { title: "Deck", version: 1, steps: [] }));
+    const spec = JSON.parse(specJson(deck(), { title: "Deck", version: 1, steps: [] }).toString());
     const intro = spec.screens[0].states[0].tree.children[0];
     expect(intro.runs).toEqual([
       { text: "From a template", weight: 600 },

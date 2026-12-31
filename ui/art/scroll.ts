@@ -72,12 +72,13 @@ export function applyScrolls(holder: HTMLElement, owned?: Set<HTMLElement>): voi
   }
 }
 
-/** Keep the frames inside `holder` scrolled as they ask, as they are drawn and resized. */
-export function useScrolls(holder: RefObject<HTMLElement | null>): void {
+/** Keep the frames inside `holder` scrolled as they ask, as they are drawn and resized. A
+ * picture's are left alone: capture places them once, when fonts and pictures are in. */
+export function useScrolls(holder: RefObject<HTMLElement | null>, capture: boolean): void {
   const owned = useRef(new Set<HTMLElement>());
   useLayoutEffect(() => {
     const root = holder.current;
-    if (!root) return;
+    if (!root || capture) return;
     applyScrolls(root, owned.current);
     const frames = scrolledIn(root);
     if (!frames.length || typeof ResizeObserver === "undefined") return;
@@ -88,4 +89,24 @@ export function useScrolls(holder: RefObject<HTMLElement | null>): void {
     }
     return () => observer.disconnect();
   });
+}
+
+/** Scroll the root so the focused field sits above the keyboard, as a phone does. */
+export function focusInView(root: HTMLElement, focus: string): void {
+  const field = root.querySelector<HTMLElement>(`[data-layer="${CSS.escape(focus)}"]`);
+  if (!field) return;
+  const scale = root.getBoundingClientRect().height / (root.offsetHeight || 1) || 1;
+  const box = root.getBoundingClientRect();
+  const own = field.getBoundingClientRect();
+  const below = (own.bottom - box.bottom) / scale + 16;
+  const above = (box.top - own.top) / scale + 16;
+  if (below > 0) root.scrollTop += below;
+  else if (above > 0) root.scrollTop -= above;
+}
+
+/** Place a picture's scrolled frames, then its focused field, on what is fully drawn. */
+export function placeForPicture(surface: HTMLElement): void {
+  applyScrolls(surface);
+  for (const root of surface.querySelectorAll<HTMLElement>("[data-focus]"))
+    focusInView(root, root.dataset.focus ?? "");
 }

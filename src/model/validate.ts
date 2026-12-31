@@ -2,7 +2,14 @@
 // and screens, links and start, then its checks, data and journeys. Each part's own checks
 // live in check-context, field-check, node-check, token-check and screen-check.
 import { briefProblem } from "./brief.js";
-import { type Context, maxProblems, type Problem, record, report } from "./check-context.js";
+import {
+  type Context,
+  maxProblems,
+  type Problem,
+  record,
+  report,
+  statesOf,
+} from "./check-context.js";
 import { checksProblems } from "./check-shape.js";
 import { checkComponents } from "./component-check.js";
 import { dataProblems } from "./data-check.js";
@@ -19,6 +26,7 @@ import {
 } from "./library-view.js";
 import { checkMotionsInto } from "./motions.js";
 import { checkNode, checkState } from "./node-check.js";
+import { type Once, remembering } from "./passed.js";
 import { checkLinks, checkPages } from "./screen-check.js";
 import { aliasProblem, checkTokens } from "./token-check.js";
 import { tokenPath } from "./tokens.js";
@@ -41,6 +49,10 @@ export type { Problem };
 export type ReadResult<T> =
   | { readonly ok: true; readonly value: T }
   | { readonly ok: false; readonly problems: readonly Problem[] };
+
+const passed = new WeakSet<DesignFile>();
+/** Whether this very object is a design `checkFile` answered. */
+export const passedCheck = (doc: DesignFile) => passed.has(doc);
 
 const fileKeys =
   "format pages tokens links start assets components motions journeys data checks brief breakpoints libraries";
@@ -65,7 +77,7 @@ export function checkFile(
   // Library tokens sit beneath the file's own, one namespace: aliases resolve across both.
   const linked = {
     libraries,
-    components: record(value.components) ? value.components : {},
+    ...(record(value.components) && { components: value.components }),
     motions: record(value.motions) ? value.motions : {},
   };
   const asFile = tokensOk ? ({ ...linked, tokens: value.tokens } as DesignFile) : undefined;
@@ -113,18 +125,34 @@ export function checkFile(
   // A library's width changes name its own breakpoints; they draw where the file has them.
   const kitWidths =
     libraries && new Set([...(breakpoints ?? []), ...libraryBreakpoints(libraries)]);
-  const checkWith = (ctx: Context, set: unknown, prefix = "") =>
-    checkComponents(set, {
-      tree: (root, at) => {
-        const ahead = context.problems.length;
-        checkNode(ctx, normalizeNode(root), `${prefix}${at}`, new Set<string>(), 1);
-        return context.problems.length === ahead;
-      },
-      state: (root, delta, at) => checkState(ctx, root, delta, `${prefix}${at}`),
-      report: (at, message) => report(context, `${prefix}${at}`, message),
-      ...(options.icon && { icon: options.icon }),
-      motions,
-    });
+  // A shared part with a problem of its own vouches for nothing: then every part is checked.
+  const sound = context.problems.length === 0;
+  const once = (ctx: Context) =>
+    sound ? remembering(ctx) : (((_part, _as, check) => check(ctx)) satisfies Once);
+  const checkWith = (ctx: Context, set: unknown, prefix = "") => {
+    const each = once({ ...ctx, siblings: record(set) ? set : {} });
+    checkComponents(
+      set,
+      (at, message) => report(context, `${prefix}${at}`, message),
+      (component, where, check) =>
+        each(component, `${prefix}${where}`, (own) =>
+          check(
+            {
+              tree: (root, at) => {
+                const ahead = own.problems.length;
+                checkNode(own, normalizeNode(root), `${prefix}${at}`, new Set<string>(), 1);
+                return own.problems.length === ahead;
+              },
+              state: (root, delta, at) => checkState(own, root, delta, `${prefix}${at}`),
+              report: (at, message) => report(own, `${prefix}${at}`, message),
+              ...(own.icon && { icon: own.icon }),
+              ...(own.motions && { motions: own.motions }),
+            },
+            own.siblings ?? {},
+          ),
+        ),
+    );
+  };
   const checkAll = (ctx: Context) => {
     if (value.components !== undefined) checkWith(ctx, value.components);
     for (const [kit, library] of Object.entries(libraries ?? {}))
@@ -133,10 +161,10 @@ export function checkFile(
   };
   const clean = context.problems.length;
   checkAll(known);
-  const full: Context = { ...known, componentsOk: context.problems.length === clean };
+  const componentsOk = context.problems.length === clean;
   // Once components hold together, the instances inside them are checked against each other.
-  if (full.componentsOk) checkAll(full);
-  const screens = checkPages(context, full, value.pages, { assets, components, tokens });
+  if (componentsOk) checkAll({ ...known, componentsOk });
+  const screens = checkPages(context, value.pages, once({ ...known, componentsOk }));
   checkLinks(context, value.links, screens);
   for (const problem of underProblems(screens)) report(context, problem.at, problem.message);
   if (value.start !== undefined) {
@@ -145,7 +173,7 @@ export function checkFile(
       report(context, "start", "start: name a screen of this file.");
     else if (
       start.state !== undefined &&
-      !screens.get(start.screen)?.states?.some((state) => state.id === start.state)
+      !statesOf(screens.get(start.screen)).some((state) => state.id === start.state)
     )
       report(context, "start", `start.state: ${String(start.state)} isn't a state of that screen.`);
   }
@@ -156,7 +184,9 @@ export function checkFile(
     ...dataProblems(file),
     ...journeysProblems(file.journeys),
   ].slice(0, maxProblems);
-  return late.length ? { ok: false, problems: late } : { ok: true, value: file };
+  if (late.length) return { ok: false, problems: late };
+  passed.add(file);
+  return { ok: true, value: file };
 }
 
 function normalizeFile(file: DesignFile): DesignFile {

@@ -5,6 +5,7 @@ import { testClient, testFrame, testWindowPort } from "@matter/testing";
 import { act, Suspense } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { partsOf } from "../src/model/parts.js";
 import type { DesignFile } from "../src/model/types.js";
 import { type CardWire, Library, Notes } from "../src/service.js";
 import { clearDeck } from "../ui/deck/store.js";
@@ -73,7 +74,6 @@ const card: CardWire = {
 /** The design's page on a phone, its change waiting: judged card by card, or whole. */
 async function changed(cards?: readonly CardWire[]) {
   const run = testWindowPort();
-  const text = JSON.stringify(doc);
   run.set(Library.files, {
     files: [
       {
@@ -96,7 +96,7 @@ async function changed(cards?: readonly CardWire[]) {
       id: "f1",
       title: "Sprout",
       rev: 1,
-      doc: text,
+      doc: partsOf(doc),
       touched: true,
       proposals: [
         {
@@ -106,7 +106,7 @@ async function changed(cards?: readonly CardWire[]) {
           by: { kind: "matter", name: "Tomas" },
           note: "Warmer",
           at: 0,
-          options: [{ name: "", doc: text, screens: [], tokens: 0, ...(cards && { cards }) }],
+          options: [{ name: "", patch: {}, screens: [], tokens: 0, ...(cards && { cards }) }],
         },
       ],
     },

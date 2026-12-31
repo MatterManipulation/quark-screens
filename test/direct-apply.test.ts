@@ -6,6 +6,7 @@ import * as Effect from "effect/Effect";
 import { describe, expect, test } from "vitest";
 import { applyOps } from "../src/model/edit.js";
 import { mergeDocs } from "../src/model/merge.js";
+import { partsOf } from "../src/model/parts.js";
 import { blankFile } from "../src/model/starters.js";
 import type { DesignFile, Node } from "../src/model/types.js";
 import { Design, Feedback, Library, Notes } from "../src/service.js";
@@ -146,7 +147,7 @@ describe("direct apply by default; proposals on option, boundary or conflict", (
             const afterPerson1 = yield* quark.call(Library.save, {
               file,
               base: opened.rev,
-              doc: personDoc1 as never,
+              patch: partsOf(personDoc1),
             });
 
             // 1. Normal agent edit applies DIRECTLY — no proposal bar, and Undo names the agent!
@@ -207,7 +208,7 @@ describe("direct apply by default; proposals on option, boundary or conflict", (
             const afterPerson2 = yield* quark.call(Library.save, {
               file,
               base: baseBeforePerson2,
-              doc: personDoc2 as never,
+              patch: partsOf(personDoc2),
             });
 
             const merged = answer(
@@ -245,7 +246,7 @@ describe("direct apply by default; proposals on option, boundary or conflict", (
             yield* quark.call(Library.save, {
               file,
               base: baseBeforeConflict,
-              doc: personDoc3 as never,
+              patch: partsOf(personDoc3),
             });
 
             const conflicted = answer(

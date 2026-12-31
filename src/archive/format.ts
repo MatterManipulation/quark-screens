@@ -18,12 +18,13 @@ import type { Author, VersionRow } from "../store.js";
 export const ARCHIVE_FORMAT = 2;
 export const ARCHIVE_EXTENSION = "screens";
 
-/** Bounds an archive is read within, so a hostile or broken one can't exhaust the machine. */
+/** Bounds an archive is read within, so a hostile or broken one can't exhaust the machine; a
+ * file past them isn't saved as one either (tools/carry.ts archiveOf). */
 export const archiveLimits = {
   /** The archive file itself (the Android app with 23 Versions is about 6 MB). */
   fileBytes: 512 * 1024 * 1024,
-  /** Everything inside it, unpacked. */
-  unpackedBytes: 1024 * 1024 * 1024,
+  /** Everything inside it, unpacked: opening one takes about this much memory. */
+  unpackedBytes: 2 * 1024 * 1024 * 1024,
   /** Aggregate decoded WOFF2 font bytes carried in one archive. */
   fontDecodedBytes: 32 * 1024 * 1024,
   entries: 20_000,
@@ -44,8 +45,9 @@ export type BundleVersion = {
   readonly kind: VersionRow["kind"];
   /** Saved on purpose (format 2); absent for automatic Versions and format 1. */
   readonly saved?: true;
-  /** The Version's design as stored; read through the model when it is used. */
-  readonly doc: unknown;
+  /** The Version's design as stored, JSON in bytes: hundreds of them don't fit in memory as
+   * text or read, so each is read only while it is used. */
+  readonly doc: Buffer;
 };
 
 /** A design file whole, as it leaves one store and enters another. */
@@ -100,4 +102,5 @@ export const sha256 = (bytes: Uint8Array | string): string =>
   createHash("sha256").update(bytes).digest("hex");
 
 export const assetPathIn = (id: string, type: Asset["type"]) => `assets/${id}.${extensionOf[type]}`;
-export const versionPathIn = (rev: number) => `versions/${rev}.json`;
+export const versionsFolder = "versions/";
+export const versionPathIn = (rev: number) => `${versionsFolder}${rev}.json`;

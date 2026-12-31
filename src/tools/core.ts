@@ -5,6 +5,7 @@ import { makeNotes } from "../comments.js";
 import { makeExports } from "../export/run.js";
 import { allScreens, screenById } from "../model/edit.js";
 import { isIcon } from "../model/icons.js";
+import { partsOf } from "../model/parts.js";
 import type { DesignFile } from "../model/types.js";
 import { checkFile } from "../model/validate.js";
 import { makePictures } from "../pictures.js";
@@ -19,7 +20,16 @@ import {
   VersionGone,
 } from "../service.js";
 import { type Author, openStore, type VersionMeta, type VersionRow } from "../store.js";
+import { mend, mendRows } from "./live.js";
 import { decodeDoc, type Entry, encode, gluonId, sameAuthor, store } from "./shared.js";
+import { makeChecked } from "./trusted.js";
+
+/** What `follow` uses of a file's live state. */
+type Following<A> = {
+  readonly get: Effect.Effect<unknown>;
+  readonly set: (value: A | null) => Effect.Effect<void>;
+  readonly change: (change: (draft: object) => void) => Effect.Effect<void>;
+};
 
 /** What every tool shares: the store, the files and proposals held in memory, and the
  * helpers that change them. Built once as the quark starts. */
@@ -61,9 +71,10 @@ export const makeCore = Effect.gen(function* () {
   const lastAct = new Map<string, NonNullable<OpenFile["last"]>>();
   /** The last time an agent took back its waiting change, per file, for the window to say. */
   const tookBack = new Map<string, NonNullable<OpenFile["tookBack"]>>();
+  const designs = makeChecked(dataDir);
   for (const row of db.files()) {
     const text = db.doc(row.id);
-    const doc = text && decodeDoc(text);
+    const doc = text && designs.read(text);
     if (doc) {
       library.set(row.id, { row, doc });
       rememberRev(row.id, row.rev, doc);
@@ -73,12 +84,25 @@ export const makeCore = Effect.gen(function* () {
   for (const entry of library.values()) {
     const list: Proposal[] = [];
     for (const row of db.proposals(entry.row.id)) {
-      const proposal = proposalOf(row, decodeDoc);
+      const proposal = proposalOf(row, designs.read);
       if (proposal) list.push(proposal);
       else yield* Effect.logWarning(`Screens dropped an unreadable proposal on ${entry.row.id}.`);
     }
     if (list.length) proposals.set(entry.row.id, list);
   }
+  yield* Effect.addFinalizer(() =>
+    Effect.try(() => {
+      const waiting = [...proposals.values()].flat();
+      designs.close([
+        ...[...library.values()].map((entry) => entry.doc),
+        ...waiting.flatMap((item) => [item.baseDoc, ...item.options.map(({ doc }) => doc)]),
+      ]);
+    }).pipe(
+      Effect.catch(({ cause }) =>
+        Effect.logWarning(`Screens will check its designs again at its next start: ${cause}`),
+      ),
+    ),
+  );
   // The sample comes only into an empty store: files in Deleted count, so deleting every
   // file never brings it back.
   if (library.size === 0 && db.trash().length === 0) {
@@ -107,7 +131,7 @@ export const makeCore = Effect.gen(function* () {
   const trashScreens = (id: string) => {
     const known = trashCounts.get(id);
     if (known !== undefined) return known;
-    const doc = decodeDoc(db.doc(id) ?? "");
+    const doc = designs.read(db.doc(id) ?? "");
     const count = doc ? allScreens(doc).length : 0;
     trashCounts.set(id, count);
     return count;
@@ -140,25 +164,60 @@ export const makeCore = Effect.gen(function* () {
     };
   };
   const files = yield* State.memory(Library.files, summaries());
-  const held = new Map<string, Set<{ set: (value: OpenFile | null) => Effect.Effect<void> }>>();
+  /** What brings each live state of a file up to date with it. */
+  const followed = new Map<string, Set<(entry: Entry | undefined) => Effect.Effect<void>>>();
+  /** The saved Version read last of each file a window or a card follows: the next is mostly the same. */
+  const versionRead = new Map<string, { readonly rev: number; readonly doc: DesignFile }>();
+  /** Keeps `state` at what `read` makes of the file, or of its being gone, while it is followed. */
+  const follow = <A extends object, S extends Following<A>>(
+    file: string,
+    state: S,
+    read: (entry: Entry | undefined) => A | null,
+  ) => {
+    const update = (entry: Entry | undefined) =>
+      Effect.gen(function* () {
+        const next = read(entry);
+        if (next && (yield* state.get)) yield* state.change((draft) => mend(draft, next));
+        else yield* state.set(next);
+      });
+    const updates = followed.get(file) ?? new Set();
+    updates.add(update);
+    followed.set(file, updates);
+    const stop = Effect.addFinalizer(() =>
+      Effect.sync(() => {
+        updates.delete(update);
+        if (updates.size) return;
+        followed.delete(file);
+        versionRead.delete(file);
+      }),
+    );
+    return Effect.as(stop, { state });
+  };
 
-  const openOf = (entry: Entry): OpenFile => ({
+  const aboutOf = (entry: Entry): Omit<OpenFile, "doc"> => ({
     id: entry.row.id,
     title: entry.row.title,
     rev: entry.row.rev,
-    doc: encode(entry.doc),
     touched: entry.row.touched,
     proposals: (proposals.get(entry.row.id) ?? []).map((item) => wireOf(item, entry.doc)),
     ...(lastAct.get(entry.row.id)?.rev === entry.row.rev && { last: lastAct.get(entry.row.id) }),
     ...(tookBack.has(entry.row.id) && { tookBack: tookBack.get(entry.row.id) }),
   });
+  const openOf = (entry: Entry): OpenFile => ({ ...aboutOf(entry), doc: partsOf(entry.doc) });
   const announce = (id: string) =>
     Effect.gen(function* () {
       const entry = library.get(id);
       if (entry) rememberRev(id, entry.row.rev, entry.doc);
-      else recentDocs.delete(id);
-      yield* files.set(summaries());
-      for (const state of held.get(id) ?? []) yield* state.set(entry ? openOf(entry) : null);
+      else {
+        recentDocs.delete(id);
+        versionRead.delete(id);
+      }
+      const listed = summaries();
+      yield* files.change((draft) => {
+        mendRows(draft.files, listed.files);
+        mendRows(draft.trash, listed.trash);
+      });
+      for (const update of followed.get(id) ?? []) yield* update(entry);
       yield* Gluons.changed("design");
     });
 
@@ -231,8 +290,15 @@ export const makeCore = Effect.gen(function* () {
         ...(proposals.get(file) ?? []).filter((item) => item.id !== proposal.id),
         proposal,
       ]);
-      yield* announce(file);
-    });
+    }).pipe(Effect.ensuring(announce(file)));
+  const dropProposal = (file: string, proposal: string) =>
+    Effect.gen(function* () {
+      yield* store(() => db.dropProposal(file, proposal));
+      proposals.set(
+        file,
+        (proposals.get(file) ?? []).filter((item) => item.id !== proposal),
+      );
+    }).pipe(Effect.ensuring(announce(file)));
 
   const checkpoint = (entry: Entry, note: string) => {
     const latest = db.versions(entry.row.id, 1, 0)[0];
@@ -255,6 +321,8 @@ export const makeCore = Effect.gen(function* () {
       touched: boolean;
       version?: { by: Author | null; note: string; kind: VersionRow["kind"] };
       screens?: readonly string[];
+      /** The proposal this settles is put or dropped next, which tells the windows of both. */
+      quiet?: true;
     },
   ) =>
     Effect.gen(function* () {
@@ -270,7 +338,7 @@ export const makeCore = Effect.gen(function* () {
         for (const id of options.screens) set.add(screenById(doc, id)?.name ?? id);
         sinceVersion.set(entry.row.id, set);
       }
-      yield* announce(entry.row.id);
+      if (!options.quiet) yield* announce(entry.row.id);
       return rev;
     });
 
@@ -328,7 +396,10 @@ export const makeCore = Effect.gen(function* () {
     tookBack,
     summaries,
     files,
-    held,
+    followed,
+    follow,
+    versionRead,
+    aboutOf,
     openOf,
     announce,
     titled,
@@ -340,6 +411,7 @@ export const makeCore = Effect.gen(function* () {
     agentView,
     optionView,
     putProposal,
+    dropProposal,
     commit,
     cutVersion,
     personVersion,

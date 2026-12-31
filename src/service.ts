@@ -66,13 +66,13 @@ const id = Schema.String.check(Schema.isMinCodePoints(1), Schema.isMaxCodePoints
 const title = Schema.String.check(Schema.isMinCodePoints(1), Schema.isMaxCodePoints(120));
 const note = Schema.String.check(Schema.isMinCodePoints(1), Schema.isMaxCodePoints(200));
 const rev = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1));
-const cursor = Schema.optionalKey(
-  Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)).annotate({
-    description: "Next page from the last answer.",
-  }),
-);
+/** Each answer that has more says which cursor to send, so no description repeats it. */
+const cursor = Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)));
+/** Said where agents start; the other tools take the same and are given what these answered. */
 const fileRef = id.annotate({ description: "File ID or exact title." });
 const optional = Schema.optionalKey;
+/** A file with hundreds of large Versions takes minutes to leave or enter whole. */
+const carryTime = "10 minutes";
 const exportPath = Schema.String.check(Schema.isMinCodePoints(1), Schema.isMaxCodePoints(4096));
 const stillScale = Schema.Literals([1, 2]);
 const stillFormat = Schema.Literals(["png", "webp"]);
@@ -175,25 +175,22 @@ const CardAnswer = Schema.Struct({
 });
 export type CardAnswer = typeof CardAnswer.Type;
 
-/** What to look for on one changed screen or component, in the agent's words. */
+/** What to look for on one changed screen or component, in the agent's words; `story` says how. */
 const StoryLine = Schema.Struct({
-  screen: optional(id.annotate({ description: "The changed screen; or name component." })),
-  component: optional(id.annotate({ description: "The changed component, by ID." })),
-  state: optional(id.annotate({ description: "The state that shows the change." })),
-  mode: optional(id.annotate({ description: "The mode that shows it (light, dark)." })),
-  layer: optional(
-    Schema.String.check(Schema.isMinCodePoints(1), Schema.isMaxCodePoints(200)).annotate({
-      description: "The layer to fit the picture to, so a small change is seen.",
-    }),
-  ),
-  title: Schema.String.check(Schema.isMinCodePoints(1), Schema.isMaxCodePoints(60)).annotate({
-    description: "What changed, in the person's words.",
-  }),
-  look: Schema.String.check(Schema.isMinCodePoints(1), Schema.isMaxCodePoints(200)).annotate({
-    description: "What to look at to judge it, in one short sentence, under 100 characters.",
-  }),
+  screen: optional(id),
+  component: optional(id),
+  /** Where the change shows, and the layer the picture is fitted to, so a small one is seen. */
+  state: optional(id),
+  mode: optional(id),
+  layer: optional(Schema.String.check(Schema.isMinCodePoints(1), Schema.isMaxCodePoints(200))),
+  title: Schema.String.check(Schema.isMinCodePoints(1), Schema.isMaxCodePoints(60)),
+  look: Schema.String.check(Schema.isMinCodePoints(1), Schema.isMaxCodePoints(200)),
 });
 export type StoryLine = typeof StoryLine.Type;
+
+/** A design, or a change to one, in parts (src/model/parts.ts): JSON texts, as states carry
+ * plain values. */
+const Parts = Schema.Record(Schema.String, Schema.String);
 
 const partIds = Schema.Array(Schema.String.check(Schema.isMaxCodePoints(2000))).check(
   Schema.isMaxLength(4000),
@@ -212,13 +209,8 @@ export const ProposalWire = Schema.Struct({
     Schema.Struct({
       /** Empty for a change without options. */
       name: Schema.String,
-      /** The proposed design as JSON text (states carry plain values). */
-      doc: Schema.String,
-      /**
-       * What Keep would make of it: the proposal merged over the file as it is now, when the
-       * person changed the file since the agent's base. Compare draws this side.
-       */
-      merged: optional(Schema.String),
+      /** What Keep would change: laid over the file's `doc`, the design Keep would make. */
+      patch: Parts,
       /** Screens it changes, by ID, for Compare. */
       screens: Schema.Array(Schema.String),
       tokens: Schema.Int,
@@ -238,8 +230,7 @@ export const OpenFile = Schema.Struct({
   id,
   title,
   rev,
-  /** The design as JSON text (states carry plain values). */
-  doc: Schema.String,
+  doc: Parts,
   touched: Schema.Boolean,
   proposals: Schema.Array(ProposalWire),
   /** What made this revision, when it was a Keep, restore or agent edit: Undo names it. */
@@ -261,6 +252,14 @@ export const OpenFile = Schema.Struct({
   ),
 });
 export type OpenFile = typeof OpenFile.Type;
+
+/** What a card at rest draws (src/model/still.ts). */
+const StillFile = Schema.Struct({
+  drawn: Parts,
+  /** The names of all the file's screens, as JSON text. */
+  names: Schema.String,
+});
+export type StillFile = typeof StillFile.Type;
 
 export const VersionWire = Schema.Struct({
   rev,
@@ -293,9 +292,17 @@ export const Library = defineService("library", {
     trash: Schema.Array(DeletedSummary),
   }),
   file: { input: { file: id }, state: Schema.NullOr(OpenFile) },
-  open: { input: { file: id }, output: OpenFile, errors: [FileGone] },
+  /** One screen of a file to look at (its first without `screen`), not to change. */
+  still: { input: { file: id, screen: optional(id) }, state: Schema.NullOr(StillFile) },
+  /** A file once, its design whole as JSON text. */
+  open: {
+    input: { file: id },
+    output: Schema.Struct({ ...OpenFile.fields, doc: Schema.String }),
+    errors: [FileGone],
+  },
+  /** `patch` holds the parts that differ from the design at `base`. */
   save: {
-    input: { file: id, base: rev, doc: Schema.Json, note: optional(note) },
+    input: { file: id, base: rev, patch: Parts, note: optional(note) },
     output: Schema.Struct({ rev }),
     errors: [FileGone, FileChanged, EditRejected, StoreFailed],
   },
@@ -312,14 +319,14 @@ export const Library = defineService("library", {
     input: { file: id, path: exportPath },
     output: Schema.Struct({ path: Schema.String, bytes: Schema.Int }),
     errors: [FileGone, ExportRefused, ExportFailed, StoreFailed],
-    timeout: "2 minutes",
+    timeout: carryTime,
   },
   /** Open a copy…: a .screens archive the person picked, as a new file. */
   importFile: {
     input: { path: exportPath },
     output: Schema.Struct({ id, title }),
     errors: [ImportRefused, StoreFailed],
-    timeout: "2 minutes",
+    timeout: carryTime,
   },
   safetyCopies: {
     output: Schema.Struct({ copies: Schema.Array(SafetyCopy) }),
@@ -330,14 +337,23 @@ export const Library = defineService("library", {
     input: { copy: Schema.String.check(Schema.isMaxCodePoints(120)), file: id },
     output: Schema.Struct({ id, title }),
     errors: [CopyGone, ImportRefused, StoreFailed],
-    timeout: "2 minutes",
+    timeout: carryTime,
   },
   versions: {
     input: { file: id, offset: Schema.Int },
     output: Schema.Struct({ versions: Schema.Array(VersionWire), more: Schema.Boolean }),
     errors: [FileGone],
   },
-  version: { input: { file: id, rev }, output: Schema.Json, errors: [FileGone, VersionGone] },
+  /**
+   * A saved Version, in parts. `over` is a revision the window holds: when the backend still has
+   * it, only the parts unlike it are sent, and the answer names it. One whose texts would be too
+   * large to send comes as the plain design, which takes fewer bytes.
+   */
+  version: {
+    input: { file: id, rev, over: optional(rev) },
+    output: Schema.Union([Schema.Struct({ parts: Parts, over: optional(rev) }), Schema.Json]),
+    errors: [FileGone, VersionGone],
+  },
   restore: {
     input: { file: id, rev, base: rev },
     output: Schema.Struct({ rev }),
@@ -442,7 +458,7 @@ export const Library = defineService("library", {
       /** The library Version it would pin. */
       rev,
       note: optional(Schema.String),
-      /** Both sides as JSON text, as OpenFile.doc. */
+      /** Both sides whole, as JSON text. */
       currentDoc: Schema.String,
       updatedDoc: Schema.String,
       /** Screens the update changes, by ID. */
@@ -521,7 +537,20 @@ export const Library = defineService("library", {
   },
 });
 
-const Op = Schema.Json.annotate({ description: "One op object; formats: kit ops." });
+const Op = Schema.Json;
+/** The ops most edits need, where an agent writes them, so a small edit needs no kit. */
+export const opsWords = [
+  "In order; empty when story alone describes your change. The usual ops (? is optional; op names each, as in set; all others and more on these: kit ops):",
+  '{"op":"set","screen":"home","state"?,"layers":["title"],"fields":{"text":"Hi","w":null}} (null removes a field)',
+  "layer {screen, state?, parent?, at?, node:{id, type, …}} adds, or replaces the layer with that id",
+  "remove {screen, state?, layers}",
+  "move {screen, state?, layer, parent, at?}",
+  "state {screen, id, name}",
+  'link {from:{screen, state?, layer?}, to:{screen, state?}|"back"|null, on?:"after"|"event", after?:ms, event?}',
+  "unlink {from}",
+  'tokens {modes?:["light","dark"], set:{"color.ink":{type:"color", modes:{light:"#111", dark:"#eee"}}}}',
+  "link_library {id, from:file}",
+].join("\n");
 const option = optional(
   Schema.String.check(Schema.isMinCodePoints(1), Schema.isMaxCodePoints(40)).annotate({
     description: "Your proposal's option by name.",
@@ -598,7 +627,7 @@ export const Design = defineService("design", {
     },
     output: Schema.Json,
     errors: [StoreFailed, ImportRefused],
-    timeout: "2 minutes",
+    timeout: carryTime,
     tool: {
       title: "Create a design file",
       description: "Start a design file with one blank screen and a token set; then edit it.",
@@ -607,7 +636,7 @@ export const Design = defineService("design", {
   },
   file: {
     input: {
-      file: fileRef,
+      file: id,
       act: Schema.Literals(["rename", "duplicate", "restore"]).annotate({
         description:
           "rename needs title; duplicate makes a copy (title names it); restore brings a file back from Deleted.",
@@ -623,7 +652,7 @@ export const Design = defineService("design", {
     },
   },
   delete: {
-    input: { file: fileRef },
+    input: { file: id },
     output: Schema.Json,
     errors: [FileGone, DeleteMoved, StoreFailed],
     tool: {
@@ -647,7 +676,9 @@ export const Design = defineService("design", {
         }),
       ),
       components: optional(
-        Schema.Boolean.annotate({ description: "Every component, linked ones too, not pages." }),
+        Schema.Boolean.annotate({
+          description: "Every component, linked ones too, not pages; find narrows by name.",
+        }),
       ),
       cursor,
     },
@@ -719,13 +750,13 @@ export const Design = defineService("design", {
     tool: {
       title: "Read the design kit",
       description:
-        "Topics first; then layer fields, edit ops, icon search, fonts, ready parts or starter token sets.",
+        "Layer fields, every edit op, components, motions, icon search, fonts, ready parts or starter token sets; query narrows. No topic lists them.",
       read: true,
     },
   },
   tokens: {
     input: {
-      file: fileRef,
+      file: id,
       query: optional(Schema.String.check(Schema.isMaxCodePoints(80))),
       unchanged: optional(
         Schema.Boolean.annotate({ description: "Also list tokens equal to their library's." }),
@@ -743,9 +774,7 @@ export const Design = defineService("design", {
   edit: {
     input: {
       file: fileRef,
-      ops: Schema.Array(Op).check(Schema.isMaxLength(400)).annotate({
-        description: "The ops, in order; may be empty when story alone describes your change.",
-      }),
+      ops: Schema.Array(Op).check(Schema.isMaxLength(400)).annotate({ description: opsWords }),
       note: optional(note.annotate({ description: "What changed, in a few words." })),
       base: optional(
         rev.annotate({
@@ -767,7 +796,7 @@ export const Design = defineService("design", {
       story: optional(
         Schema.Array(StoryLine).check(Schema.isMinLength(1), Schema.isMaxLength(40)).annotate({
           description:
-            "Offer this as one waiting change the person judges card by card: per changed screen or component, what changed and what to look at (one short sentence, under 100 characters). A later line for the same one replaces it.",
+            "Offer this as one waiting change. Per changed screen or component: title, what changed; look, what to look at (one sentence, under 100 characters); state, mode, layer frame its picture. A later line for the same one replaces it.",
         }),
       ),
     },
@@ -803,7 +832,7 @@ export const Design = defineService("design", {
   },
   try: {
     input: {
-      file: fileRef,
+      file: id,
       from: optional(id.annotate({ description: "Screen to start from." })),
       kind: optional(
         Schema.Literals(findingKinds).annotate({ description: "List every finding of this kind." }),
@@ -824,7 +853,7 @@ export const Design = defineService("design", {
   // Journeys replayed as tests.
   replay: {
     input: {
-      file: fileRef,
+      file: id,
       journey: optional(id.annotate({ description: "Journey ID or name; none lists them." })),
       picture: optional(Schema.Boolean.annotate({ description: "Attach the failing step." })),
       option,
@@ -841,7 +870,7 @@ export const Design = defineService("design", {
   },
 
   show: {
-    input: { file: fileRef, screen: optional(id), state: optional(id) },
+    input: { file: id, screen: optional(id), state: optional(id) },
     output: Schema.Json,
     errors: [FileGone, ScreenGone, StateGone],
     tool: {
@@ -853,7 +882,7 @@ export const Design = defineService("design", {
   },
 
   saveVersion: {
-    input: { file: fileRef, note },
+    input: { file: id, note },
     output: Schema.Json,
     errors: [FileGone, StoreFailed],
     tool: {
@@ -865,7 +894,7 @@ export const Design = defineService("design", {
 
   export: {
     input: {
-      file: fileRef,
+      file: id,
       kind: Schema.Literals(["packet", "still", "file"]).annotate({
         description:
           "packet: a folder with the app, tokens, assets and spec. still: one picture. file: the whole design file (.screens) for another Matter.",
@@ -895,7 +924,7 @@ export const Design = defineService("design", {
       ExportFailed,
       StoreFailed,
     ],
-    timeout: "3 minutes",
+    timeout: carryTime,
     // Allowed once in Settings; each export still shows its place, format and size first.
     permission: "export",
     tool: {
@@ -910,6 +939,7 @@ export const Design = defineService("design", {
 
 // ── Notes: comments pinned on a design, a shared review, and the agent's feedback tool ──
 const noteNumber = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1));
+const noteNumbers = Schema.Array(noteNumber).check(Schema.isMinLength(1), Schema.isMaxLength(100));
 const noteWords = Schema.String.check(Schema.isMinCodePoints(1), Schema.isMaxCodePoints(2000));
 const px = Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 20_000 }));
 
@@ -995,7 +1025,7 @@ export const Feedback = defineService("feedback", {
           ),
         }),
       ),
-      resolve: optional(noteNumber),
+      resolve: optional(Schema.Union([noteNumber, noteNumbers])),
       reopen: optional(noteNumber),
       cursor,
     },

@@ -57,10 +57,12 @@ const source = (over: Partial<Source> = {}): Source => ({
       by: { kind: "person", name: "You" },
       note: "Before the dock",
       kind: "person",
-      doc: JSON.stringify({
-        ...doc,
-        assets: { [oldId]: { name: "old.png", type: "image/png", w: 2, h: 2, bytes: 64 } },
-      }),
+      doc: Buffer.from(
+        JSON.stringify({
+          ...doc,
+          assets: { [oldId]: { name: "old.png", type: "image/png", w: 2, h: 2, bytes: 64 } },
+        }),
+      ),
     },
   ],
   notes: [JSON.stringify(note(1, "p-missing")), JSON.stringify(note(2, oldId))],
@@ -109,17 +111,26 @@ describe("collecting a file", () => {
     const broken = source({
       versions: [
         ...source().versions,
-        { rev: 4, at: 2000, by: null, note: "Broken", kind: "agent", doc: '{"format":9}' },
+        {
+          rev: 4,
+          at: 2000,
+          by: null,
+          note: "Broken",
+          kind: "agent",
+          doc: Buffer.from('{"format":9}'),
+        },
         {
           rev: 5,
           at: 3000,
           by: null,
           note: "Lost picture",
           kind: "agent",
-          doc: JSON.stringify({
-            ...doc,
-            assets: { "p-gone": { name: "gone.png", type: "image/png", w: 1, h: 1, bytes: 1 } },
-          }),
+          doc: Buffer.from(
+            JSON.stringify({
+              ...doc,
+              assets: { "p-gone": { name: "gone.png", type: "image/png", w: 1, h: 1, bytes: 1 } },
+            }),
+          ),
         },
       ],
     });
@@ -129,6 +140,12 @@ describe("collecting a file", () => {
     expect(collected.notCarried).toEqual(["Version 4", "Version 5", "note 1's picture"]);
     const packed = packBundle(collected.bundle, "0.1.0", new Date()).bytes;
     expect(unpackArchive(packed).ok).toBe(true);
+  });
+  test("holds each Version as the bytes it came in, so hundreds of large ones fit in memory", () => {
+    const from = source();
+    const collected = collectBundle(from);
+    if (!collected.ok) throw new Error(collected.reason);
+    expect(collected.bundle.versions[0]?.doc).toBe(from.versions[0]?.doc);
   });
   test("refuses when a picture the design draws is missing", () => {
     expect(collectBundle(source({ asset: () => undefined }))).toEqual({
@@ -147,7 +164,7 @@ describe("a .screens archive", () => {
     expect(result.bundle.title).toBe("Studio desk, Mira & Tomas.");
     expect(result.bundle.rev).toBe(7);
     expect(result.bundle.touched).toBe(true);
-    expect(result.bundle.versions).toMatchObject([{ rev: 3, note: "Before the dock" }]);
+    expect(result.bundle.versions).toEqual(source().versions);
     expect(result.bundle.notes).toEqual([note(1), note(2, oldId)]);
     expect(result.bundle.assets.get(pictureId)?.bytes).toEqual(picture);
     expect(result.manifest.counts).toMatchObject({ pictures: 2, versions: 1, notes: 2 });
@@ -302,6 +319,13 @@ describe("damaged history is refused before anything is written", () => {
       ok: false,
       reason: "A picture Version 3 uses is missing.",
     });
+  });
+  test("a saved Version that doesn't unpack, by its name", () => {
+    const bytes = Buffer.from(packed());
+    const name = Buffer.from("versions/3.json");
+    const start = bytes.indexOf(name) + name.length;
+    bytes.fill(0xff, start, start + 20);
+    expect(unpackArchive(bytes)).toEqual({ ok: false, reason: "Version 3 in it is damaged." });
   });
   test("counts that don't match what it holds", () => {
     const bad = manifestChanged(packed(), (manifest) => {

@@ -5,6 +5,7 @@ import { findAnswer } from "../src/answers-find.js";
 import { lookPlan, lookWidths } from "../src/look.js";
 import { findNode } from "../src/model/states.js";
 import type { DesignFile, Node, Screen } from "../src/model/types.js";
+import { opsWords } from "../src/service.js";
 
 const bytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).length;
 
@@ -72,6 +73,22 @@ describe("agent answers for widths", () => {
     expect(screen?.states).toEqual(["typing (keyboard)"]);
   });
 
+  test("a size every screen shares is said once, one that differs on its screen", () => {
+    const [page] = file.pages;
+    const [screen] = page?.screens ?? [];
+    const pair = (w: number) =>
+      ({
+        ...file,
+        pages: [{ ...page, screens: [screen, { ...screen, id: "second", w }] }],
+      }) as unknown as DesignFile;
+    const same = outline(pair(screen?.w ?? 0), 3);
+    expect(same).toMatchObject({ size: `every screen ${screen?.w}×${screen?.h}` });
+    expect(same.pages[0]?.screens[0]).not.toHaveProperty("size");
+    const apart = outline(pair(1440), 3);
+    expect(apart).not.toHaveProperty("size");
+    expect(apart.pages[0]?.screens[1]?.size).toBe(`1440×${screen?.h}`);
+  });
+
   test("outline finds a page by its name too, and names the pages when none matches", () => {
     const name = file.pages[0]?.name ?? "";
     expect(outline(file, 3, name.toUpperCase()).pages).toHaveLength(1);
@@ -136,7 +153,9 @@ describe("agent answers for widths", () => {
 
   test("the kit has one line for each new op", () => {
     const ops = (kitAnswer("ops") as { ops: Record<string, string> }).ops;
-    expect(ops.breakpoints).toMatch(/"op":"breakpoints"/);
+    const rare = (kitAnswer("ops", "breakpoints") as { ops: Record<string, string> }).ops;
+    expect(rare.breakpoints).toMatch(/"op":"breakpoints"/);
+    expect((kitAnswer("ops") as { more: string }).more).toContain("breakpoints");
     expect(ops.replace).toMatch(/"op":"replace"/);
     expect(ops.set).toMatch(/"at"\?:"desk"/);
   });
@@ -148,5 +167,17 @@ describe("agent answers for widths", () => {
     );
     expect(descriptions.length).toBeGreaterThan(10);
     for (const text of descriptions) expect(bytes(text) - 2).toBeLessThanOrEqual(240);
+  });
+
+  // The one longer description: it spares most edits a call to the kit.
+  test("edit's list of the usual ops stays within 850 bytes, each op one the kit explains", () => {
+    expect(bytes(opsWords)).toBeLessThanOrEqual(850);
+    const [, set = "", ...rest] = opsWords.split("\n");
+    const named = [set.slice('{"op":"'.length).split('"')[0], ...rest.map((l) => l.split(" ")[0])];
+    const { ops } = kitAnswer("ops") as { ops: Record<string, string> };
+    for (const name of named) {
+      const more = (kitAnswer("ops", name) as { ops: Record<string, string> }).ops;
+      expect({ ...ops, ...more }).toHaveProperty([name ?? ""]);
+    }
   });
 });

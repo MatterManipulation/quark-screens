@@ -2,7 +2,7 @@
 // screen ops a mode change needs), so it is one undo step and the board redraws at once.
 // No React here.
 
-import { drawnTree } from "../../../src/model/components.js";
+import { changedComponents, drawnTree, screensUsing } from "../../../src/model/components.js";
 import type { Op } from "../../../src/model/edit.js";
 import {
   effectiveComponents,
@@ -12,6 +12,7 @@ import {
 import { applyDelta } from "../../../src/model/states.js";
 import { ownValue, tokenPath, tokenUses } from "../../../src/model/tokens.js";
 import {
+  type Components,
   type DesignFile,
   limits,
   type Token,
@@ -89,30 +90,81 @@ export function groupTokens(tokens: Tokens, query = ""): readonly TokenGroup[] {
 
 const byNatural = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true });
 
+type Counts = ReadonlyMap<string, number>;
+type Kept = { readonly components: Components | undefined; readonly counts: Counts };
+/** Each screen's and component's counts, kept while it and the components it draws stay the same. */
+const counted = new WeakMap<object, Kept>();
+
+function countsOf(
+  part: object,
+  components: Components | undefined,
+  isSame: (kept: Kept) => boolean,
+  roots: () => readonly unknown[],
+): Counts {
+  const kept = counted.get(part);
+  if (kept && isSame(kept)) {
+    counted.set(part, { components, counts: kept.counts });
+    return kept.counts;
+  }
+  const uses = tokenUses(
+    roots().map((root) => ({ screen: "", root })),
+    new Set(),
+  );
+  const counts = new Map(
+    [...uses].map(([name, list]) => [name, new Set(list.map((use) => use.layer)).size]),
+  );
+  counted.set(part, { components, counts });
+  return counts;
+}
+
 /** How many layers use each token: the layers each screen and state draws (instances
  * expanded, so overrides count), and each component's root and variants. */
-export function layerUses(doc: DesignFile): ReadonlyMap<string, number> {
+export function layerUses(doc: DesignFile): Counts {
   const view = withLibraries(doc);
-  const roots: { screen: string; root: unknown }[] = [];
-  for (const page of view.pages)
-    for (const screen of page.screens) {
-      roots.push({ screen: screen.id, root: drawnTree(view, screen) });
-      for (const state of screen.states ?? [])
-        roots.push({ screen: screen.id, root: drawnTree(view, screen, state.id) });
-    }
-  for (const [id, component] of Object.entries(effectiveComponents(doc) ?? {})) {
-    roots.push({ screen: `component:${id}`, root: component.root });
-    for (const prop of Object.values(component.props ?? {}))
-      if (prop.kind === "variant")
-        for (const delta of Object.values(prop.deltas ?? {}))
-          roots.push({ screen: `component:${id}`, root: applyDelta(component.root, delta) });
-  }
-  const counts = new Map<string, number>();
-  for (const [name, uses] of tokenUses(roots)) {
-    const layers = new Set(uses.map((use) => `${use.screen}/${use.layer}`));
-    counts.set(name, layers.size);
-  }
-  return counts;
+  const components = effectiveComponents(doc);
+  const redrawn = new Map<Components | undefined, ReadonlySet<string>>();
+  /** The screens that draw a component changed since `before`. */
+  const redrawnSince = (before: Components | undefined) => {
+    const screens =
+      redrawn.get(before) ??
+      screensUsing(view, changedComponents(before && { components: before }, view));
+    redrawn.set(before, screens);
+    return screens;
+  };
+  const parts = [
+    ...view.pages
+      .flatMap((page) => page.screens)
+      .map((screen) =>
+        countsOf(
+          screen,
+          components,
+          (kept) => !redrawnSince(kept.components).has(screen.id),
+          () => [
+            drawnTree(view, screen),
+            ...(screen.states ?? []).map((state) => drawnTree(view, screen, state.id)),
+          ],
+        ),
+      ),
+    ...Object.values(components ?? {}).map((component) =>
+      countsOf(
+        component,
+        undefined,
+        () => true,
+        () => [
+          component.root,
+          ...Object.values(component.props ?? {}).flatMap((prop) =>
+            prop.kind === "variant"
+              ? Object.values(prop.deltas ?? {}).map((delta) => applyDelta(component.root, delta))
+              : [],
+          ),
+        ],
+      ),
+    ),
+  ];
+  const total = new Map<string, number>();
+  for (const counts of parts)
+    for (const [name, count] of counts) total.set(name, (total.get(name) ?? 0) + count);
+  return total;
 }
 
 /** Tokens whose own values point at `name`, wholly or inside a type style or shadow. */

@@ -5,7 +5,8 @@
 import { freeId } from "../../src/model/duplicate.js";
 import { allScreens, type Op, pageOf, screenById } from "../../src/model/edit.js";
 import { nextPosition } from "../../src/model/edit-parts.js";
-import type { DesignFile } from "../../src/model/types.js";
+import type { DesignFile, Screen } from "../../src/model/types.js";
+import { sameWidthAs } from "../../src/model/under.js";
 
 /** The first of `base`, `base 2`… no item in `names` has. */
 function freeLabel(names: readonly string[], base: string): string {
@@ -43,6 +44,28 @@ export function duplicateScreenOps(
       },
     ],
   };
+}
+
+/** A screen's new width, or a device's width and height. A screen drawn over another keeps its
+ * width, so all of them take the new one in the same step; those as tall as the screen was take
+ * a device's height too. */
+export function resizeScreenOps(
+  doc: DesignFile,
+  screen: Screen,
+  size: { readonly w: number; readonly h?: Screen["h"] },
+): readonly Op[] {
+  const others = size.w === screen.w ? [] : sameWidthAs(allScreens(doc), screen.id).slice(1);
+  return [
+    { op: "screen", id: screen.id, ...size },
+    ...others.map(
+      ({ id, h }): Op => ({
+        op: "screen",
+        id,
+        w: size.w,
+        ...(size.h !== undefined && h === screen.h && { h: size.h }),
+      }),
+    ),
+  ];
 }
 
 /** Move a screen to another page, right of the screens already there. */

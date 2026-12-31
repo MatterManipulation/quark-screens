@@ -35,7 +35,9 @@ export function VersionBar({ file, view, onList, covered = false, onRestored }: 
   const rev = view.showing;
   useEscapeToClose(done, inHand && rev !== undefined && !covered);
   if (rev === undefined) return null;
-  const line = view.facts ? versionOnBoard(view.facts) : `Version ${rev} · read only`;
+  const line = view.facts
+    ? versionOnBoard(view.facts)
+    : `Version ${view.board?.rev ?? rev} · read only`;
   const restoreIt = async () => {
     const restored = await restore.run({ file, rev, base: view.nowRev });
     if (!restored.ok) return;

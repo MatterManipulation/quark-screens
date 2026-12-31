@@ -987,6 +987,42 @@ describe("MotionCanvas & settleMotions", () => {
     pool.dispose();
   });
 
+  it("pauses while the whole page is hidden and plays on in the same worker when it shows", async () => {
+    let page: DocumentVisibilityState = "visible";
+    const shown = vi.spyOn(document, "visibilityState", "get").mockImplementation(() => page);
+    const turn = (next: DocumentVisibilityState) =>
+      act(() => {
+        page = next;
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+    const workers = fakeMotionWorkers({ onStart: (worker) => worker.ready() });
+    const pool = new MotionPool();
+    mountHost = document.createElement("div");
+    document.body.appendChild(mountHost);
+    const root = createRoot(mountHost);
+    const playing = () => workers[0]?.posted.map((m) => m.type !== "capture" && m.state.playing);
+    act(() => root.render(createElement(MotionCanvas, canvasProps({ pool, active: true }))));
+    await flush();
+    workers[0]?.started();
+    await flush();
+    const canvas = mountHost.querySelector("canvas[data-motion-live]");
+    expect(playing()).toEqual([true]);
+
+    turn("hidden");
+    expect(playing()).toEqual([true, false]);
+    turn("visible");
+    expect(playing()).toEqual([true, false, true]);
+    // The same worker and canvas: the motion goes on from where it was, its last frame still up.
+    expect(workers).toHaveLength(1);
+    expect(workers[0]?.terminated).toBe(false);
+    expect(mountHost.querySelector("canvas[data-motion-live]")).toBe(canvas);
+    expect(mountHost.querySelector("img[data-motion-still]")).toBeNull();
+
+    act(() => root.unmount());
+    pool.dispose();
+    shown.mockRestore();
+  });
+
   it("fixing the code of a motion that failed plays it live again at once", async () => {
     const workers = fakeMotionWorkers({ onStart: (worker) => worker.ready() });
     const pool = new MotionPool();

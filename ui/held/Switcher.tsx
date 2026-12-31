@@ -1,14 +1,15 @@
 // The card's quiet row at rest: which screen and state it shows (or Now / Proposed
 // while comparing), and Play at its end.
 import { Button, Icon, MenuField, Tooltip } from "@matter/ui";
-import type { DesignFile, Screen } from "../../src/model/types.js";
+import type { Names } from "../../src/model/still.js";
+import type { Screen } from "../../src/model/types.js";
 import { Glyph } from "../editor/glyph.js";
 import { screenChoices, stateChoices } from "./choices.js";
 
 type Side = "now" | "proposed";
 
 type Props = {
-  readonly doc: DesignFile;
+  readonly names: Names;
   readonly screen: Screen;
   readonly state: string;
   readonly attached: { readonly screen?: string; readonly state?: string };
@@ -20,6 +21,8 @@ type Props = {
   readonly onState: (id: string) => void;
   readonly onSide: (side: Side) => void;
   readonly onPlay: () => void;
+  /** The screen picked, while the one before still shows. */
+  readonly next: string | undefined;
   /** Point a note at this still; on while a note is being pointed. */
   readonly commenting?: boolean;
   readonly onComment?: () => void;
@@ -31,7 +34,7 @@ const sides = [
 ] as const;
 
 export function Switcher({
-  doc,
+  names,
   screen,
   state,
   attached,
@@ -41,10 +44,11 @@ export function Switcher({
   onState,
   onSide,
   onPlay,
+  next,
   commenting,
   onComment,
 }: Props) {
-  const screens = screenChoices(doc, attached.screen);
+  const screens = screenChoices(names, attached.screen);
   const states = stateChoices(screen, screen.id === attached.screen ? attached.state : undefined);
   return (
     <div className="screens-card-row" role="toolbar" aria-label="Design">
@@ -54,7 +58,7 @@ export function Switcher({
             label="Screen"
             size="sm"
             className="screens-card-pick"
-            value={screen.id}
+            value={next ?? screen.id}
             options={screens}
             onChange={onScreen}
           />
@@ -78,6 +82,7 @@ export function Switcher({
             ))}
           </fieldset>
         ) : (
+          !next &&
           states.length > 0 && (
             <MenuField
               label="State"

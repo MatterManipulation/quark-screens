@@ -5,9 +5,12 @@ import { act, Suspense } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeAll, expect, test } from "vitest";
 import type { Note } from "../src/model/comments.js";
+import { partsOf } from "../src/model/parts.js";
+import { stillOf } from "../src/model/still.js";
 import type { DesignFile } from "../src/model/types.js";
 import { Library, Notes, type OpenFile } from "../src/service.js";
 import { HeldDesign } from "../ui/held/Held.js";
+import { listing } from "./held-fixture.js";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -50,7 +53,7 @@ const open: OpenFile = {
   id: "f1",
   title: "Studio desk",
   rev: 7,
-  doc: JSON.stringify(doc),
+  doc: partsOf(doc),
   touched: true,
   proposals: [],
 };
@@ -77,8 +80,8 @@ const pointer = (target: Element, type: string, x: number, y: number) =>
 
 test("Comment, a drag over a region and words pin a note from the card", async () => {
   const run = testWindowPort();
-  run.set(Library.files, { files: [], assets: "/assets", trash: [] });
-  run.set(Library.file, open, { file: "f1" });
+  run.set(Library.files, listing(open));
+  run.set(Library.still, stillOf(doc, "pair"), { file: "f1", screen: "pair" });
   run.set(Notes.file, { notes: JSON.stringify([pinned]), review: null }, { file: "f1" });
   run.on(Notes.pin, () => ({ n: 2 }));
 
@@ -145,25 +148,22 @@ test("Comment, a drag over a region and words pin a note from the card", async (
 
 test("the card offers no Comment while it shows an agent's waiting change", async () => {
   const run = testWindowPort();
-  run.set(Library.files, { files: [], assets: "/assets", trash: [] });
-  run.set(
-    Library.file,
-    {
-      ...open,
-      proposals: [
-        {
-          id: "pr1",
-          base: 7,
-          rev: 1,
-          by: { kind: "matter", name: "Tomas" },
-          note: "Bolder",
-          at: 0,
-          options: [{ name: "", doc: open.doc, screens: ["pair"], tokens: 0 }],
-        },
-      ],
-    },
-    { file: "f1" },
-  );
+  const waiting: OpenFile = {
+    ...open,
+    proposals: [
+      {
+        id: "pr1",
+        base: 7,
+        rev: 1,
+        by: { kind: "matter", name: "Tomas" },
+        note: "Bolder",
+        at: 0,
+        options: [{ name: "", patch: open.doc, screens: ["pair"], tokens: 0 }],
+      },
+    ],
+  };
+  run.set(Library.files, listing(waiting));
+  run.set(Library.file, waiting, { file: "f1" });
   run.set(Notes.file, { notes: "[]", review: null }, { file: "f1" });
   const container = document.createElement("div");
   document.body.append(container);

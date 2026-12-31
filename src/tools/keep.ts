@@ -18,14 +18,14 @@ import {
   ProposalGone,
 } from "../service.js";
 import type { Core } from "./core.js";
-import { type InputOf, store } from "./shared.js";
+import type { InputOf } from "./shared.js";
 
 type LibraryIn<K extends keyof Handlers<typeof Library>> = InputOf<Handlers<typeof Library>, K>;
 
 /** The person's answer to a proposal: keep it (whole, an option, or part by part), answer
  * its cards, or discard it. */
 export function libraryKeep(core: Core) {
-  const { db, lane, library, proposals, announce, putProposal, commit, notes, lastAct } = core;
+  const { lane, library, proposals, putProposal, dropProposal, commit, notes, lastAct } = core;
   const settle = settleAnswers(core);
   return {
     // The agent is told once the answers are in the file, outside the store's lane: telling
@@ -76,6 +76,7 @@ export function libraryKeep(core: Core) {
         lastAct.set(file, { rev: rev + 1, kind: "keep", by: found.by.name, proposal });
         rev = yield* commit(entry, checked.value, {
           touched: true,
+          quiet: true,
           version: {
             by: found.by,
             note: kept.name ? `${kept.name}: ${found.note}` : found.note,
@@ -94,12 +95,7 @@ export function libraryKeep(core: Core) {
         });
         return { rev };
       }
-      yield* store(() => db.dropProposal(file, proposal));
-      proposals.set(
-        file,
-        (proposals.get(file) ?? []).filter((item) => item.id !== proposal),
-      );
-      yield* announce(file);
+      yield* dropProposal(file, proposal);
       // A note the agent named this proposal the fix for is resolved only by taking some of it.
       if (took) yield* notes.kept(file, proposal);
       return { rev };
@@ -108,12 +104,7 @@ export function libraryKeep(core: Core) {
       if (!library.has(file)) return yield* new FileGone();
       if (!proposals.get(file)?.some((item) => item.id === proposal))
         return yield* new ProposalGone();
-      yield* store(() => db.dropProposal(file, proposal));
-      proposals.set(
-        file,
-        (proposals.get(file) ?? []).filter((item) => item.id !== proposal),
-      );
-      yield* announce(file);
+      yield* dropProposal(file, proposal);
     }, lane.withPermit),
   };
 }
@@ -138,7 +129,7 @@ type Answered = {
  * waiting on the new base. Nothing of a verdict is stored.
  */
 function settleAnswers(core: Core) {
-  const { db, lane, library, proposals, announce, putProposal, commit, notes, lastAct } = core;
+  const { lane, library, proposals, putProposal, dropProposal, commit, notes, lastAct } = core;
   return Effect.fn(function* (input: LibraryIn<"answer">) {
     const { file, proposal, base, proposalRev, answers, replace } = input;
     const entry = library.get(file);
@@ -223,6 +214,7 @@ function settleAnswers(core: Core) {
       lastAct.set(file, { rev: rev + 1, kind: "keep", by: found.by.name, proposal });
       rev = yield* commit(entry, checked.value, {
         touched: true,
+        quiet: true,
         version: { by: found.by, note: found.note, kind: "keep" },
       }).pipe(Effect.tapError(() => Effect.sync(() => lastAct.delete(file))));
     }
@@ -238,12 +230,7 @@ function settleAnswers(core: Core) {
       });
     } else if (plan.wait.size === 0) {
       waiting = undefined;
-      yield* store(() => db.dropProposal(file, proposal));
-      proposals.set(
-        file,
-        (proposals.get(file) ?? []).filter((item) => item.id !== proposal),
-      );
-      yield* announce(file);
+      yield* dropProposal(file, proposal);
       // A note the agent named this proposal the fix for is resolved by taking it; with a card
       // refused, the fix may be what was refused, so the note stays open.
       if (plan.keep.size > 0 && !answers.some((item) => item.verdict === "drop"))

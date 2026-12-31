@@ -5,8 +5,8 @@ import { useCall } from "@matter/sdk/window";
 import { Button, ProblemNotice, useWindowKeys } from "@matter/ui";
 import { useLayoutEffect, useMemo, useRef } from "react";
 import type { DesignFile } from "../../../src/model/types.js";
-import { type BrokenWire, Library, type OptionWire } from "../../../src/service.js";
-import { Compare } from "../keep/Compare.js";
+import { type BrokenWire, Library } from "../../../src/service.js";
+import { Compare, type ComparedOption } from "../keep/Compare.js";
 import type { AssetUrlOf } from "../keep/SideView.js";
 import { buildLibraryUpdateParts } from "./model.js";
 
@@ -20,7 +20,6 @@ export type LibraryUpdatePreview = {
   readonly note?: string;
   readonly currentDoc: DesignFile;
   readonly updatedDoc: DesignFile;
-  readonly updatedDocText: string;
   readonly screens: readonly string[];
   readonly broken: readonly BrokenWire[];
   readonly canKeepRemoved: boolean;
@@ -74,10 +73,9 @@ export function LibraryUpdateBar({
     [preview],
   );
 
-  const option: OptionWire = useMemo(
+  const option: ComparedOption = useMemo(
     () => ({
       name: `${preview.title} v${preview.toRev}`,
-      doc: preview.updatedDocText,
       screens: preview.screens,
       tokens: parts.filter((part) => part.kind === "token").length,
       parts,

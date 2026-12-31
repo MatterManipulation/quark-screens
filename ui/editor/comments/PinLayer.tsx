@@ -52,6 +52,16 @@ function layerBox(art: HTMLElement, id: string): NoteBox | undefined {
   return { x: (r.x - a.x) / k, y: (r.y - a.y) / k, w: r.width / k, h: r.height / k };
 }
 
+/** What is drawn under a point. A still is inert, which hides it from the question too, so it
+ * is lifted for as long as the question takes. */
+function drawnUnder(art: HTMLElement, x: number, y: number): Element[] {
+  const inert = art.hasAttribute("inert");
+  art.removeAttribute("inert");
+  const found = document.elementsFromPoint(x, y);
+  art.toggleAttribute("inert", inert);
+  return found;
+}
+
 function nameOf(el: Element): string | undefined {
   const text = el.textContent?.trim().replace(/\s+/g, " ");
   return text ? [...text].slice(0, 40).join("") : undefined;
@@ -135,11 +145,12 @@ export function PinLayer({
   /** What a click points at: the deepest layer under it, or the spot on the screen's ground. */
   const pointed = (clientX: number, clientY: number, at: { x: number; y: number }): Draft => {
     const art = artOf(ref.current);
-    const root = art?.firstElementChild;
+    // The screen's own root: a screen drawn beneath comes before it.
+    const root = art?.querySelector(":scope > [data-layer]");
     const deepest = art
-      ? document
-          .elementsFromPoint(clientX, clientY)
-          .find((el) => art.contains(el) && el.hasAttribute("data-layer") && el !== root)
+      ? drawnUnder(art, clientX, clientY).find(
+          (el) => art.contains(el) && el.hasAttribute("data-layer") && el !== root,
+        )
       : undefined;
     // A tap on a button's words means the button: the part a person presses.
     const hit = art && deepest ? pressedLayer(deepest, art, linked) : deepest;

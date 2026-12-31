@@ -2,18 +2,17 @@
 // the screen's own size (the reference scaled once, by its declared factor); the verdict
 // follows from per-layer facts (judge.ts). The picture is ours | reference | difference, with
 // boxes on what differs, resized for display only after measuring.
-import pixelmatch from "pixelmatch";
 import { assetPath } from "../../src/model/files.js";
 import { pictureBlank, pictureSheet } from "../../src/model/paint.js";
 import type { DesignFile } from "../../src/model/types.js";
 import type { CaseDiff, Declared as PinnedNotes } from "../../src/pictures.js";
 import { drawBoxes, type LayerBox } from "./boxes.js";
-import { contentMismatch, contentPixels } from "./content.js";
+import { contentMismatch } from "./content.js";
 
 import { jpegStorage } from "./jpeg.js";
-import { judge } from "./judge.js";
+import { measuredApart } from "./measured-host.js";
 import type { Picture, Rect } from "./pixels.js";
-import { factorOf, toDesignPx } from "./resample.js";
+import { factorOf } from "./resample.js";
 import { factWords, frameWords, isOff, leftoverWords, viewed } from "./verdict.js";
 
 export type FileUrl = (path: string) => string;
@@ -21,9 +20,6 @@ let fileUrl: FileUrl = (path) => `file://${path}`;
 export function setFileUrl(next: FileUrl) {
   fileUrl = next;
 }
-
-/** pixelmatch's settings for the difference picture (it judges nothing). */
-const matching = { threshold: 0.12, includeAA: false, alpha: 0.25 } as const;
 
 /** The sheet's scale: about 1600 px wide, so labels read at a glance. */
 const sheetScale = (wide: number) => Math.min(2, Math.max(1, 1600 / wide));
@@ -83,6 +79,8 @@ export type Measuring = {
   readonly allBoxes?: boolean;
   /** Pixel budget for the finished comparison attachment (applied only after measuring). */
   readonly maxPixels?: number;
+  /** Aborted once nobody waits for the look. */
+  readonly signal: AbortSignal;
 };
 
 export async function compare(
@@ -91,7 +89,8 @@ export async function compare(
   const read = await readReference(job.assetsDir, job.asset, job.file);
   if (!read) return;
   try {
-    return compared(job, read);
+    job.signal.throwIfAborted();
+    return await compared(job, read);
   } finally {
     // The decoded reference is drawn into the sheet; its memory isn't needed after.
     read.image.close();
@@ -100,11 +99,13 @@ export async function compare(
 
 type Read = NonNullable<Awaited<ReturnType<typeof readReference>>>;
 
-function compared(job: Measuring, read: Read): { canvas: HTMLCanvasElement; report: CaseDiff } {
+async function compared(
+  job: Measuring,
+  read: Read,
+): Promise<{ canvas: HTMLCanvasElement; report: CaseDiff }> {
   const { image } = read;
   const ours = pictureOf(job.ours, job.ours.width, job.ours.height);
   const factor = factorOf(image.width, ours.width, job.declared?.scale);
-  const reference = toDesignPx(pictureOf(image, image.width, image.height), factor);
   const declared = {
     ...(job.declared?.ignore && {
       ignore: job.declared.ignore.map(([x, y, w, h]) => ({ x0: x, y0: y, x1: x + w, y1: y + h })),
@@ -115,38 +116,31 @@ function compared(job: Measuring, read: Read): { canvas: HTMLCanvasElement; repo
     ...(read.jpeg && { jpeg: read.storage ?? (true as const) }),
     factor,
   };
-  const judged = judge(ours, reference, job.layers, { tolerance: job.tolerance }, declared);
-  const { facts, leftovers, frame, verdict } = viewed(judged, job.view, judged.reference);
-  // The difference picture and the share: where to look, not a verdict.
-  const width = judged.reference.width;
-  const height = judged.reference.height;
-  const oursCut =
-    width === ours.width && height === ours.height ? ours : pictureOf(job.ours, width, height);
-  const diff = new ImageData(width, height);
-  const changed = pixelmatch(
-    oursCut.data,
-    judged.reference.data,
-    diff.data,
-    width,
-    height,
-    matching,
+  const found = await measuredApart(
+    {
+      ours,
+      reference: pictureOf(image, image.width, image.height),
+      factor,
+      layers: job.layers,
+      tolerance: job.tolerance,
+      declared,
+    },
+    job.signal,
   );
+  const { width, height } = found.diff;
+  const { facts, leftovers, frame, verdict } = viewed(found, job.view, found.diff);
   const counts: Record<string, number> = {};
   for (const fact of facts) counts[fact.status] = (counts[fact.status] ?? 0) + 1;
   const report: CaseDiff = {
     verdict,
     tolerance: job.tolerance,
-    mismatch: contentMismatch(
-      changed,
-      contentPixels(oursCut.data, judged.reference.data, width, height),
-      width * height,
-    ),
+    mismatch: contentMismatch(found.changed, found.content, width * height),
     counts,
     facts: facts.map((fact) => ({ status: fact.status, words: factWords(fact) })),
     leftovers: leftovers.map(leftoverWords),
     ...(frameWords(frame).length > 0 && { frame: frameWords(frame) }),
     ...(factor !== 1 && { factor: Math.round(factor * 1000) / 1000 }),
-    ...(judged.specks > 0 && { specks: judged.specks }),
+    ...(found.specks > 0 && { specks: found.specks }),
   };
   const named = facts.filter(isOff);
   const boxes: LayerBox[] = [
@@ -171,14 +165,7 @@ function compared(job: Measuring, read: Read): { canvas: HTMLCanvasElement; repo
     ...named.map((fact) => fact.layer),
     ...leftovers.map((_, i) => `leftover ${i + 1}`),
   ]);
-  const canvas = sheet(
-    job,
-    image,
-    factor,
-    canvasOf({ data: diff.data, width, height }),
-    boxes,
-    hot,
-  );
+  const canvas = sheet(job, image, factor, canvasOf(found.diff), boxes, hot);
   return { canvas, report };
 }
 

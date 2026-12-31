@@ -1,7 +1,8 @@
 // What the chat card offers to switch between, and the words it says about a waiting change.
 // Plain values in and out, so the card's choices are tested without a window.
-import { allScreens, pageOf, screenById } from "../../src/model/edit.js";
+import { allScreens, screenById } from "../../src/model/edit.js";
 import { EARLIER, pickOption } from "../../src/model/options.js";
+import type { Names } from "../../src/model/still.js";
 import type { DesignFile, Screen } from "../../src/model/types.js";
 import type { OptionWire, ProposalWire } from "../../src/service.js";
 
@@ -11,7 +12,10 @@ export type Choice = { readonly value: string; readonly label: string; readonly 
 export const DEFAULT_STATE = "default";
 
 /** The screen the card holds: the attached one, else the file's first. */
-export function heldScreen(doc: DesignFile, screen: string | undefined): Screen | undefined {
+export function heldScreen(
+  doc: Pick<DesignFile, "pages">,
+  screen: string | undefined,
+): Screen | undefined {
   return (screen && screenById(doc, screen)) || allScreens(doc)[0];
 }
 
@@ -22,17 +26,15 @@ export function heldState(screen: Screen, state: string | undefined): string {
 
 /** Screens to switch between: the attached one first, the rest in the file's order,
  * under their page's name when the file has more than one page. */
-export function screenChoices(doc: DesignFile, attached: string | undefined): readonly Choice[] {
-  const paged = doc.pages.length > 1;
-  const choice = (screen: Screen): Choice => {
-    const page = paged ? pageOf(doc, screen.id)?.name : undefined;
-    return { value: screen.id, label: screen.name, ...(page && { group: page }) };
-  };
-  const screens = allScreens(doc);
-  const first = screens.find((screen) => screen.id === attached);
-  const rest = screens.filter((screen) => screen !== first).map(choice);
+export function screenChoices({ pages }: Names, attached: string | undefined): readonly Choice[] {
+  const choices: readonly Choice[] = pages.flatMap(({ name, screens }) => {
+    const group = pages.length > 1 && name && { group: name };
+    return screens.map((screen) => ({ value: screen.id, label: screen.name, ...group }));
+  });
+  const first = choices.find((choice) => choice.value === attached);
+  const rest = choices.filter((choice) => choice !== first);
   // The attached screen leads on its own, ahead of any page's heading.
-  return first ? [{ value: first.id, label: first.name }, ...rest] : rest;
+  return first ? [{ value: first.value, label: first.label }, ...rest] : rest;
 }
 
 /** The screen's states, the attached one first; none when it has only Default. */

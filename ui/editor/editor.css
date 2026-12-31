@@ -424,6 +424,11 @@
 .screens-board[data-easing] .screens-world {
   transition: transform var(--matter-motion-move) var(--matter-ease-move);
 }
+/* On a phone a finger scrolls a screen, or a frame in it, up and down; across, it is the
+   board's swipe to the next screen. A frame that scrolls sideways still does. */
+.screens-board[data-single] .screens-art [style*="overflow-y"] {
+  touch-action: pan-y;
+}
 .screens-frame {
   position: absolute;
 }
@@ -572,6 +577,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
+  width: max-content;
   max-width: min(560px, calc(100% - 32px));
   padding: 6px 6px 6px 14px;
   border-radius: var(--matter-radius-pill);
@@ -581,6 +587,13 @@
     var(--matter-shadow-small);
   font-size: 12.5px;
   color: var(--matter-text);
+}
+.screens-notice > span:only-child {
+  padding: 3px 8px 3px 0;
+}
+/* A phone's screen has its name up there. */
+.screens-stage[data-compact] > .screens-notice {
+  top: 40px;
 }
 .screens-clash {
   position: absolute;
@@ -725,6 +738,10 @@
   box-shadow:
     0 0 0 1px var(--matter-glass-edge),
     var(--matter-shadow-small);
+}
+/* Far from the view: drawing one more pair doesn't restyle these too. */
+.screens-compare-pair[data-far] .screens-fitted-art {
+  content-visibility: hidden;
 }
 @keyframes screens-arrive {
   from {

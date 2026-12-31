@@ -1,7 +1,7 @@
 // Project asset metadata and usage counts across layers, states, components, tokens, and refs.
 import { effectiveComponents, effectiveTokens } from "../../../src/model/library-view.js";
 import type { Asset, DesignFile, Node, Typography } from "../../../src/model/types.js";
-import { findUses } from "../../../src/model/uses.js";
+import { pictureUses } from "../../../src/model/uses.js";
 import { customFontFamily } from "../../art/fonts.js";
 
 export type AssetEntry = {
@@ -61,6 +61,7 @@ export function assetCatalog(doc: DesignFile): AssetEntry[] {
     }
   }
 
+  const uses = pictureUses(doc);
   return Object.entries(doc.assets ?? {})
     .map(([id, asset]) => {
       const isFont = asset.type === "font/woff2";
@@ -70,9 +71,7 @@ export function assetCatalog(doc: DesignFile): AssetEntry[] {
         asset,
         label,
         kind: assetKindLabel(asset.type),
-        uses: isFont
-          ? countFontUses(doc, customFontFamily(asset))
-          : findUses(doc, { kind: "picture", key: id }).length,
+        uses: isFont ? countFontUses(doc, customFontFamily(asset)) : (uses.get(id) ?? 0),
         refs: isFont ? 0 : (refCounts.get(id) ?? 0),
       };
     })

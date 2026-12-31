@@ -1,5 +1,6 @@
 // spec.json: the design as a platform-neutral spec for native teams. Each state's layer tree
 // with components drawn as layers and tokens kept by name, the links, events and timers.
+import { randomUUID } from "node:crypto";
 import { allScreens } from "../model/edit.js";
 import { startOf } from "../model/routes.js";
 import { runOf } from "../model/runs.js";
@@ -17,10 +18,15 @@ function specTree(node: Node): Node {
     : node;
 }
 
+/** The spec's bytes: a large design's is more than one text can hold (about 512 MB). */
 export function specJson(
   file: DesignFile,
   facts: { readonly title: string; readonly version: number; readonly steps: readonly StepFacts[] },
-): string {
+): Buffer {
+  // Each tree goes on one line, not indented: a deep one would be three quarters spaces. An ID
+  // no design can hold keeps its place until the pieces are joined.
+  const place = randomUUID();
+  const trees: Buffer[] = [];
   const { events, timers, endings } = behaviours(file, facts.steps);
   const spec = {
     format: "screens-spec/1",
@@ -39,6 +45,7 @@ export function specJson(
       ...(screen.mode && { mode: screen.mode }),
       states: statesOf(screen).map((state) => {
         const own = screen.states?.find((item) => item.id === state);
+        trees.push(Buffer.from(JSON.stringify(specTree(exportTree(file, screen, state)))));
         return {
           id: state,
           name: own?.name ?? "Default",
@@ -46,7 +53,7 @@ export function specJson(
           ...(own?.keyboard && { keyboard: own.keyboard }),
           // The screen drawn beneath this one (a sheet over Home): draw it first.
           ...((own?.under ?? screen.under) && { under: own?.under ?? screen.under }),
-          tree: specTree(exportTree(file, screen, state)),
+          tree: place,
         };
       }),
     })),
@@ -57,5 +64,8 @@ export function specJson(
     journeys: file.journeys ?? [],
     ...(file.data && { data: file.data }),
   };
-  return `${JSON.stringify(spec, null, 2)}\n`;
+  const around = `${JSON.stringify(spec, null, 2)}\n`.split(`"${place}"`);
+  return Buffer.concat(
+    around.flatMap((words, at) => [Buffer.from(words), ...trees.slice(at, at + 1)]),
+  );
 }

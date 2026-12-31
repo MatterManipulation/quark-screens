@@ -9,6 +9,8 @@ import { SidebarLayout } from "@matter/ui";
 import { act, Suspense, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
+import { partsOf } from "../src/model/parts.js";
+import { stillOf } from "../src/model/still.js";
 import type { DesignFile } from "../src/model/types.js";
 import {
   type DeletedSummary,
@@ -85,7 +87,7 @@ const fileAt = (id: string, title: string, rev: number, doc: DesignFile): OpenFi
   id,
   title,
   rev,
-  doc: JSON.stringify(doc),
+  doc: partsOf(doc),
   touched: true,
   proposals: [],
 });
@@ -346,7 +348,7 @@ test("in the hand a cover asks this computer for the pictures of its own designs
   };
   await act(async () => {
     for (const run of [mac, spark])
-      run.set(LibraryService.file, fileAt("sample", "Sprout", 1, pictured), { file: "sample" });
+      run.set(LibraryService.still, stillOf(pictured, undefined), { file: "sample" });
   });
   expect(new Set(asked)).toEqual(new Set(["/mac/assets/leaf.png"]));
   vi.unstubAllGlobals();

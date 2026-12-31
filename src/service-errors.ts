@@ -48,7 +48,7 @@ export class EditRejected extends CodedError<EditRejected>()("SCREENS_EDIT_REJEC
   fields: { step: Schema.Int, problems: Schema.String },
   message: ({ step, problems }) => `Nothing changed. Step ${step}: ${problems}`,
   agentGuidance:
-    "Fix that step and send the whole batch again. Field and op formats: kit fields, kit ops.",
+    "Fix that step and send the whole batch again. Field and op formats: kit fields or kit ops, with query.",
 }) {}
 export class FileChanged extends CodedError<FileChanged>()("SCREENS_FILE_CHANGED", {
   fields: { rev: Schema.Int },
@@ -101,7 +101,7 @@ export class VersionGone extends CodedError<VersionGone>()("SCREENS_VERSION_GONE
 export class ExportRefused extends CodedError<ExportRefused>()("SCREENS_EXPORT_REFUSED", {
   fields: { reason: Schema.String },
   message: ({ reason }) => reason,
-  agentGuidance: "Fix the path as it says, then export again.",
+  agentGuidance: "Do as it says, then export again.",
 }) {}
 export class ExportFailed extends CodedError<ExportFailed>()("SCREENS_EXPORT_FAILED", {
   fields: { reason: Schema.String },

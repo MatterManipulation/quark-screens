@@ -1,5 +1,6 @@
 // Checks for the width axis: the file's breakpoints, a screen's widths and safe areas,
 // and a state's keyboard. validate.ts calls these; each reports in plain words.
+import { deltaShape } from "./node-check.js";
 import { applyDelta, findNode } from "./states.js";
 import { limits, type Node, type NodeDelta } from "./types.js";
 import { widthLimits } from "./widths.js";
@@ -62,6 +63,11 @@ export function checkScreenWidths(
     report("insets: give [top, bottom] in px, 0 to 200.");
 }
 
+/** Every layer in a tree is one, and holds a list of them. */
+const isTree = (node: unknown): boolean =>
+  record(node) &&
+  (node.children === undefined || (Array.isArray(node.children) && node.children.every(isTree)));
+
 /** A state's keyboard: true, or a field it focuses in that state. */
 export function checkStateKeyboard(
   root: Node,
@@ -74,7 +80,10 @@ export function checkStateKeyboard(
     report("keyboard: give true or a field's layer ID.");
     return;
   }
-  const tree = record(state.delta) ? applyDelta(root, state.delta as NodeDelta) : root;
+  // A delta that doesn't read, or draws no tree, was refused with its state.
+  if (!deltaShape({ problems: [] }, state.delta, "", 1)) return;
+  const tree = applyDelta(root, state.delta as NodeDelta);
+  if (!isTree(tree)) return;
   const field = findNode(tree, keyboard);
   if (field?.type !== "field")
     report(`keyboard: ${keyboard} isn't a field in this state; give true or a field's ID.`);

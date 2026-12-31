@@ -2,12 +2,13 @@
 // The board keeps what it fitted: a picked screen stays in view when the window snaps to
 // half width, until the person pans or zooms. On a phone, a drag that starts on the comment
 // layer is that layer's: it never swipes to the next screen.
+import { readFileSync } from "node:fs";
 import { act, createRef } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import type { DesignFile, Screen } from "../src/model/types.js";
 import { Board, type BoardHandle } from "../ui/editor/Board.js";
-import { refitArea } from "../ui/editor/board-view.js";
+import { anyInView, refitArea } from "../ui/editor/board-view.js";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -63,11 +64,17 @@ afterEach(() => {
   room.h = 1000;
 });
 
-function draw(extra: Partial<Parameters<typeof Board>[0]> = {}) {
-  const ref = createRef<BoardHandle>();
-  host = document.createElement("div");
-  document.body.append(host);
-  root = createRoot(host);
+/** A board, or `again`, one drawn before, with other props. */
+function draw(
+  extra: Partial<Parameters<typeof Board>[0]> = {},
+  again?: ReturnType<typeof createRef<BoardHandle>>,
+) {
+  const ref = again ?? createRef<BoardHandle>();
+  if (!again) {
+    host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+  }
   const nothing = () => undefined;
   act(() =>
     root?.render(
@@ -110,6 +117,56 @@ const resize = (w: number) =>
   });
 
 describe("the board keeps what it fitted", () => {
+  test("old Versions stay where the person put them, unless one has nothing there", () => {
+    const [welcome, done] = page.screens as [Screen, Screen];
+    const board = draw({ still: true });
+    const shows = (...screens: Screen[]) =>
+      draw({ still: true, page: { ...page, screens } }, board);
+    act(() => board.current?.goTo("done"));
+    act(() => board.current?.zoomBy(1.5));
+    const moved = camera();
+
+    shows({ ...done, y: 40 }, welcome);
+    expect(camera()).toEqual(moved);
+
+    shows(welcome);
+    expect(middleOf(welcome)).toBeCloseTo(800, 0);
+  });
+
+  /** Moves the view by hand, as a wheel or two fingers do. */
+  const pan = (across: number) =>
+    act(() => {
+      const wheel = new WheelEvent("wheel", { deltaX: across, bubbles: true, cancelable: true });
+      host?.querySelector(".screens-board")?.dispatchEvent(wheel);
+    });
+
+  test("a Version of the same size is fitted when every screen was panned out of view", () => {
+    const board = draw({ still: true });
+    const step = () =>
+      draw({ still: true, page: { ...page, screens: page.screens.map((s) => ({ ...s })) } }, board);
+    const fitted = camera();
+    pan(99_999);
+    expect(camera()).not.toEqual(fitted);
+    step();
+    expect(camera()).toEqual(fitted);
+
+    // In view again by hand, the view is the person's: neither a step nor a resize moves it.
+    pan(200);
+    const moved = camera();
+    step();
+    resize(700);
+    expect(camera()).toEqual(moved);
+  });
+
+  test("a screen's extra widths are in view too: a step stays on them", () => {
+    const [welcome] = page.screens as [Screen];
+    const wide = { ...welcome, widths: [1280] };
+    // Zoom 1, the screen's own width off to the left and its extra width across the room.
+    const view = { x: -welcome.w - 10, y: 0, zoom: 1 };
+    expect(anyInView([wide], view, 800, 600)).toBe(true);
+    expect(anyInView([welcome], view, 800, 600)).toBe(false);
+  });
+
   test("a picked screen is fitted again when the window snaps to half width", () => {
     const board = draw();
     const done = page.screens[1] as Screen;
@@ -240,6 +297,41 @@ describe("a phone's swipe and the comment layer", () => {
     const layer = host?.querySelector(".screens-pins") as Element;
     gesture(layer, 300, 120);
     expect(onSwipe).not.toHaveBeenCalled();
+  });
+
+  test("on a phone, a finger's way across a screen is the swipe's, save where a frame scrolls sideways", () => {
+    const sheet = document.createElement("style");
+    sheet.textContent = readFileSync("ui/editor/editor.css", "utf8");
+    document.head.append(sheet);
+    const rules = [...(sheet.sheet?.cssRules ?? [])].filter(
+      (rule): rule is CSSStyleRule =>
+        "style" in rule &&
+        (rule as CSSStyleRule).style.getPropertyValue("touch-action") === "pan-y",
+    );
+    const upAndDown = () =>
+      [...(host?.querySelectorAll(".screens-art [data-layer]") ?? [])]
+        .filter((layer) => rules.some((rule) => layer.matches(rule.selectorText)))
+        .map((layer) => layer.getAttribute("data-layer"));
+    const list: Screen = {
+      ...screen("list", 0),
+      root: {
+        id: "root",
+        type: "frame",
+        children: [
+          { id: "rows", type: "frame", scroll: true, children: [{ id: "one", type: "frame" }] },
+          { id: "chips", type: "frame", dir: "row", scroll: true, children: [] },
+        ],
+      },
+    };
+    const shown = { ...page, screens: [list] };
+    const on = { doc: { ...file, pages: [shown] }, page: shown, screen: "list" };
+    draw({ ...on, single: { onSwipe: () => {} } });
+    expect(upAndDown()).toEqual(["root", "rows"]);
+    act(() => root?.unmount());
+    host?.remove();
+    draw(on);
+    expect(upAndDown()).toEqual([]);
+    sheet.remove();
   });
 
   test("off Comment, the same drag across the screen still swipes", () => {

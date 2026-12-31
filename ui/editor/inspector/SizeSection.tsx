@@ -41,7 +41,7 @@ export function SizeSection({
   if (t.isRoot)
     return (
       <Section title="Size">
-        <ScreenSize screen={t.screen} apply={apply} />
+        <ScreenSize doc={t.doc} screen={t.screen} apply={apply} />
       </Section>
     );
   const missing = extras.filter((name) => t.has(name) && t.get(name) === undefined);

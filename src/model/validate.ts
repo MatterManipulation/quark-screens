@@ -19,6 +19,7 @@ import {
 } from "./library-view.js";
 import { checkMotionsInto } from "./motions.js";
 import { checkNode, checkState } from "./node-check.js";
+import { type Once, remembering } from "./passed.js";
 import { checkLinks, checkPages } from "./screen-check.js";
 import { aliasProblem, checkTokens } from "./token-check.js";
 import { tokenPath } from "./tokens.js";
@@ -65,7 +66,7 @@ export function checkFile(
   // Library tokens sit beneath the file's own, one namespace: aliases resolve across both.
   const linked = {
     libraries,
-    components: record(value.components) ? value.components : {},
+    ...(record(value.components) && { components: value.components }),
     motions: record(value.motions) ? value.motions : {},
   };
   const asFile = tokensOk ? ({ ...linked, tokens: value.tokens } as DesignFile) : undefined;
@@ -113,18 +114,34 @@ export function checkFile(
   // A library's width changes name its own breakpoints; they draw where the file has them.
   const kitWidths =
     libraries && new Set([...(breakpoints ?? []), ...libraryBreakpoints(libraries)]);
-  const checkWith = (ctx: Context, set: unknown, prefix = "") =>
-    checkComponents(set, {
-      tree: (root, at) => {
-        const ahead = context.problems.length;
-        checkNode(ctx, normalizeNode(root), `${prefix}${at}`, new Set<string>(), 1);
-        return context.problems.length === ahead;
-      },
-      state: (root, delta, at) => checkState(ctx, root, delta, `${prefix}${at}`),
-      report: (at, message) => report(context, `${prefix}${at}`, message),
-      ...(options.icon && { icon: options.icon }),
-      motions,
-    });
+  // A shared part with a problem of its own vouches for nothing: then every part is checked.
+  const sound = context.problems.length === 0;
+  const once = (ctx: Context) =>
+    sound ? remembering(ctx) : (((_part, _as, check) => check(ctx)) satisfies Once);
+  const checkWith = (ctx: Context, set: unknown, prefix = "") => {
+    const each = once({ ...ctx, siblings: record(set) ? set : {} });
+    checkComponents(
+      set,
+      (at, message) => report(context, `${prefix}${at}`, message),
+      (component, where, check) =>
+        each(component, `${prefix}${where}`, (own) =>
+          check(
+            {
+              tree: (root, at) => {
+                const ahead = own.problems.length;
+                checkNode(own, normalizeNode(root), `${prefix}${at}`, new Set<string>(), 1);
+                return own.problems.length === ahead;
+              },
+              state: (root, delta, at) => checkState(own, root, delta, `${prefix}${at}`),
+              report: (at, message) => report(own, `${prefix}${at}`, message),
+              ...(own.icon && { icon: own.icon }),
+              ...(own.motions && { motions: own.motions }),
+            },
+            own.siblings ?? {},
+          ),
+        ),
+    );
+  };
   const checkAll = (ctx: Context) => {
     if (value.components !== undefined) checkWith(ctx, value.components);
     for (const [kit, library] of Object.entries(libraries ?? {}))
@@ -133,10 +150,10 @@ export function checkFile(
   };
   const clean = context.problems.length;
   checkAll(known);
-  const full: Context = { ...known, componentsOk: context.problems.length === clean };
+  const componentsOk = context.problems.length === clean;
   // Once components hold together, the instances inside them are checked against each other.
-  if (full.componentsOk) checkAll(full);
-  const screens = checkPages(context, full, value.pages, { assets, components, tokens });
+  if (componentsOk) checkAll({ ...known, componentsOk });
+  const screens = checkPages(context, value.pages, once({ ...known, componentsOk }));
   checkLinks(context, value.links, screens);
   for (const problem of underProblems(screens)) report(context, problem.at, problem.message);
   if (value.start !== undefined) {

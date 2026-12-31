@@ -5,6 +5,7 @@ import { act, Suspense } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeAll, expect, test } from "vitest";
 import type { Note } from "../src/model/comments.js";
+import { partsOf } from "../src/model/parts.js";
 import type { DesignFile } from "../src/model/types.js";
 import { Library, Notes, type OpenFile } from "../src/service.js";
 import { HeldDesign } from "../ui/held/Held.js";
@@ -50,7 +51,7 @@ const open: OpenFile = {
   id: "f1",
   title: "Studio desk",
   rev: 7,
-  doc: JSON.stringify(doc),
+  doc: partsOf(doc),
   touched: true,
   proposals: [],
 };
@@ -158,7 +159,7 @@ test("the card offers no Comment while it shows an agent's waiting change", asyn
           by: { kind: "matter", name: "Tomas" },
           note: "Bolder",
           at: 0,
-          options: [{ name: "", doc: open.doc, screens: ["pair"], tokens: 0 }],
+          options: [{ name: "", patch: open.doc, screens: ["pair"], tokens: 0 }],
         },
       ],
     },

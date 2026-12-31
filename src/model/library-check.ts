@@ -95,7 +95,11 @@ export function checkLibraries(
       report(context, at, "assets: name pictures this file holds.");
     if (context.problems.length === ahead) ok[kit] = library as LinkedLibrary;
   }
-  return Object.keys(ok).length ? ok : undefined;
+  const read = Object.keys(ok).length;
+  // The file's own object when all of them read: then the check draws with the very set of
+  // components the file does, and what either drew is there for both.
+  if (read === entries.length) return read ? (value as typeof ok) : undefined;
+  return read ? ok : undefined;
 }
 
 /** Breakpoint names a library's layers use: a library's width changes draw only where the file has them. */

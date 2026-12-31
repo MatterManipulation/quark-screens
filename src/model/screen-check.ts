@@ -4,30 +4,18 @@ import { type Context, record, report } from "./check-context.js";
 import { drawnProblem } from "./component-check.js";
 import { idPattern, normalizeNode } from "./field-check.js";
 import { checkNode, checkState } from "./node-check.js";
+import type { Once } from "./passed.js";
 import { checkRefNotes } from "./ref-notes-check.js";
-import {
-  limits,
-  type Node,
-  outcomeKinds,
-  type Screen,
-  type Tokens,
-  transitions,
-  triggers,
-} from "./types.js";
+import { limits, type Node, outcomeKinds, type Screen, transitions, triggers } from "./types.js";
 import { checkScreenWidths, checkStateKeyboard } from "./width-check.js";
 
 /** Each page and its screens; answers the screens that read, by ID, for the links. */
 export function checkPages(
   context: Context,
-  full: Context,
   pages: unknown,
-  parts: {
-    readonly assets: Record<string, unknown>;
-    readonly components: Record<string, unknown>;
-    readonly tokens: Tokens | undefined;
-  },
+  /** Runs a screen's check, or skips it when it passed before. */
+  once: Once,
 ): Map<string, Screen> {
-  const { assets, components, tokens } = parts;
   if (!Array.isArray(pages) || !pages.length || pages.length > limits.pages)
     report(context, "pages", `pages: give 1 to ${limits.pages} pages.`);
   const screens = new Map<string, Screen>();
@@ -62,80 +50,83 @@ export function checkPages(
       }
       const at = `screens/${screen.id}`;
       if (screens.has(screen.id)) report(context, at, `id: ${screen.id} names two screens.`);
-      if (
-        typeof screen.name !== "string" ||
-        !screen.name.trim() ||
-        [...screen.name].length > limits.name
-      )
-        report(context, at, "name: give a screen name of up to 120 characters.");
-      const widthOk = (n: unknown) =>
-        Number.isInteger(n) && (n as number) >= 120 && (n as number) <= limits.device;
-      const heightOk = (n: unknown) =>
-        Number.isInteger(n) && (n as number) >= 120 && (n as number) <= limits.screenHeight;
-      if (!widthOk(screen.w)) report(context, at, "w: give the device width in px, 120 to 4000.");
-      if (screen.h !== "hug" && !heightOk(screen.h))
-        report(
-          context,
-          at,
-          `h: give the device height in px, 120 to ${limits.screenHeight}, or "hug".`,
-        );
-      for (const axis of ["x", "y"] as const)
-        if (
-          !(Number.isInteger(screen[axis]) && Math.abs(screen[axis] as number) <= limits.position)
-        )
-          report(context, at, `${axis}: give a whole number of px on the board.`);
-      const root = normalizeNode(screen.root);
-      const before = context.problems.length;
-      checkNode(full, root, at, new Set<string>(), 1);
-      const rootOk = context.problems.length === before;
-      const heavy = rootOk && full.componentsOk && drawnProblem(root as Node, components);
-      if (heavy) report(context, at, heavy);
-      if (record(root) && root.type !== "frame")
-        report(context, at, "root: a screen's root is a frame.");
-      if (screen.mode !== undefined && !(tokens?.modes.includes(String(screen.mode)) ?? false))
-        report(context, at, `mode: ${String(screen.mode)} isn't one of the file's modes.`);
-      if (screen.ref !== undefined) {
-        const refId = String(screen.ref);
-        if (!Object.hasOwn(assets, refId))
-          report(context, at, "ref: that picture isn't in the file.");
-        else if ((assets[refId] as { readonly type?: unknown } | undefined)?.type === "font/woff2")
-          report(context, at, "ref: that asset is a font, not a picture.");
-      }
-      checkPictures(context, at, screen, assets, tokens?.modes ?? []);
-      checkRefNotes(context, at, screen, tokens?.modes ?? []);
-      checkScreenWidths(screen, (message) => report(context, at, message));
-      const states = screen.states;
-      if (states !== undefined) {
-        if (!Array.isArray(states) || states.length > limits.states)
-          report(context, at, `states: give up to ${limits.states} states.`);
-        else {
-          const stateIds = new Set<string>();
-          for (const state of states) {
-            if (
-              !record(state) ||
-              typeof state.id !== "string" ||
-              !idPattern.test(state.id) ||
-              stateIds.has(state.id) ||
-              state.id === "default"
-            ) {
-              report(context, at, "Give each state a unique id (not default) and a name.");
-              continue;
-            }
-            stateIds.add(state.id);
-            if (typeof state.name !== "string" || !state.name.trim())
-              report(context, `${at}/${state.id}`, "name: give the state a name.");
-            if (rootOk) checkState(full, root as Node, state.delta, `${at}/${state.id}`);
-            if (rootOk && state.keyboard !== undefined)
-              checkStateKeyboard(root as Node, state, (message) =>
-                report(context, `${at}/${state.id}`, message),
-              );
-          }
-        }
-      }
+      once(screen, "screen", (full) => checkScreen(full, screen, at));
       screens.set(screen.id, screen as unknown as Screen);
     }
   }
   return screens;
+}
+
+/** One screen's own checks: its name, size, tree, pictures, widths and states. */
+function checkScreen(context: Context, screen: Record<string, unknown>, at: string) {
+  const { assets = {}, components = {}, tokens } = context;
+  if (
+    typeof screen.name !== "string" ||
+    !screen.name.trim() ||
+    [...screen.name].length > limits.name
+  )
+    report(context, at, "name: give a screen name of up to 120 characters.");
+  const widthOk = (n: unknown) =>
+    Number.isInteger(n) && (n as number) >= 120 && (n as number) <= limits.device;
+  const heightOk = (n: unknown) =>
+    Number.isInteger(n) && (n as number) >= 120 && (n as number) <= limits.screenHeight;
+  if (!widthOk(screen.w)) report(context, at, "w: give the device width in px, 120 to 4000.");
+  if (screen.h !== "hug" && !heightOk(screen.h))
+    report(
+      context,
+      at,
+      `h: give the device height in px, 120 to ${limits.screenHeight}, or "hug".`,
+    );
+  for (const axis of ["x", "y"] as const)
+    if (!(Number.isInteger(screen[axis]) && Math.abs(screen[axis] as number) <= limits.position))
+      report(context, at, `${axis}: give a whole number of px on the board.`);
+  const root = normalizeNode(screen.root);
+  const before = context.problems.length;
+  checkNode(context, root, at, new Set<string>(), 1);
+  const rootOk = context.problems.length === before;
+  const heavy = rootOk && context.componentsOk && drawnProblem(root as Node, components);
+  if (heavy) report(context, at, heavy);
+  if (record(root) && root.type !== "frame")
+    report(context, at, "root: a screen's root is a frame.");
+  if (screen.mode !== undefined && !(tokens?.modes.includes(String(screen.mode)) ?? false))
+    report(context, at, `mode: ${String(screen.mode)} isn't one of the file's modes.`);
+  if (screen.ref !== undefined) {
+    const refId = String(screen.ref);
+    if (!Object.hasOwn(assets, refId)) report(context, at, "ref: that picture isn't in the file.");
+    else if ((assets[refId] as { readonly type?: unknown } | undefined)?.type === "font/woff2")
+      report(context, at, "ref: that asset is a font, not a picture.");
+  }
+  checkPictures(context, at, screen, assets, tokens?.modes ?? []);
+  checkRefNotes(context, at, screen, tokens?.modes ?? []);
+  checkScreenWidths(screen, (message) => report(context, at, message));
+  const states = screen.states;
+  if (states !== undefined) {
+    if (!Array.isArray(states) || states.length > limits.states)
+      report(context, at, `states: give up to ${limits.states} states.`);
+    else {
+      const stateIds = new Set<string>();
+      for (const state of states) {
+        if (
+          !record(state) ||
+          typeof state.id !== "string" ||
+          !idPattern.test(state.id) ||
+          stateIds.has(state.id) ||
+          state.id === "default"
+        ) {
+          report(context, at, "Give each state a unique id (not default) and a name.");
+          continue;
+        }
+        stateIds.add(state.id);
+        if (typeof state.name !== "string" || !state.name.trim())
+          report(context, `${at}/${state.id}`, "name: give the state a name.");
+        if (rootOk) checkState(context, root as Node, state.delta, `${at}/${state.id}`);
+        if (rootOk && state.keyboard !== undefined)
+          checkStateKeyboard(root as Node, state, (message) =>
+            report(context, `${at}/${state.id}`, message),
+          );
+      }
+    }
+  }
 }
 
 export function checkLinks(context: Context, links: unknown, screens: Map<string, Screen>) {
@@ -202,7 +193,7 @@ function checkPictures(
   context: Context,
   at: string,
   screen: Record<string, unknown>,
-  assets: Record<string, unknown>,
+  assets: Readonly<Record<string, unknown>>,
   modes: readonly string[],
 ) {
   const refs = screen.refs;

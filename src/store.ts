@@ -12,7 +12,8 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { openDatabase } from "./store-open.js";
+import { openDatabase, STORE_VERSION, upgrade } from "./store-open.js";
+import { versionPacks, versionReader } from "./store-pack.js";
 
 export type Author = {
   readonly kind: "person" | "matter" | "quark" | "outside";
@@ -122,6 +123,13 @@ export function openStore(dataDir: string) {
   const assetsDir = join(dataDir, "assets");
   mkdirSync(assetsDir, { recursive: true, mode: 0o700 });
   const db = openDatabase(dataDir);
+  let packing: ReturnType<typeof versionPacks> | undefined;
+  /** None while the store waits for its last step (store-open.ts): Versions are kept as text. */
+  const packs = () => {
+    if (!packing && db.pragma("user_version", { simple: true }) === STORE_VERSION)
+      packing = versionPacks(db);
+    return packing;
+  };
 
   const q = {
     files: db.prepare(
@@ -145,7 +153,8 @@ export function openStore(dataDir: string) {
         || '|' || (SELECT count(*) || ':' || ifnull(sum(length(note)), 0) FROM notes)
         || '|' || (SELECT count(*) || ':' || ifnull(max(at), 0) || ':' || ifnull(sum(rev), 0) FROM proposals)
         || '|' || (SELECT count(*) FROM assets)
-        || '|' || (SELECT count(*) || ':' || ifnull(max(at), 0) FROM reviews) AS print`,
+        || '|' || (SELECT count(*) || ':' || ifnull(max(at), 0) FROM reviews)
+        || '|' || (SELECT ifnull(sum(saved), 0) FROM versions) AS print`,
     ),
     doc: db.prepare("SELECT doc FROM files WHERE id = ?"),
     insertFile: db.prepare(
@@ -158,6 +167,8 @@ export function openStore(dataDir: string) {
     archive: db.prepare("UPDATE files SET archived = ? WHERE id = ?"),
     remove: db.prepare("DELETE FROM files WHERE id = ?"),
     insertVersion: db.prepare(
+      // A revision cut again takes its old pack with it (the cascade). Only a file's newest
+      // revision is; one that others are packed against is refused (the packs table's own key).
       "INSERT OR REPLACE INTO versions (file, rev, at, by, note, kind, doc, saved) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
     ),
     versions: db.prepare(
@@ -208,19 +219,26 @@ export function openStore(dataDir: string) {
     }
     return true;
   };
+  const insertVersion = (
+    id: string,
+    v: { rev: number; at: number; doc: string | Buffer } & VersionMeta,
+  ) => {
+    const packed = packs();
+    q.insertVersion.run(
+      id,
+      v.rev,
+      v.at,
+      v.by && JSON.stringify(v.by),
+      v.note,
+      v.kind,
+      packed ? packed.held : v.doc.toString(),
+      savedFlag(v),
+    );
+    packed?.add(id, v.rev, v.doc);
+  };
   const insertFile = (row: ImportedFile, now: number) => {
     q.insertImported.run(row.id, row.title, now, now, row.rev, row.touched ? 1 : 0, row.doc);
-    for (const v of row.versions)
-      q.insertVersion.run(
-        row.id,
-        v.rev,
-        v.at,
-        v.by && JSON.stringify(v.by),
-        v.note,
-        v.kind,
-        v.doc.toString(),
-        savedFlag(v),
-      );
+    for (const v of row.versions) insertVersion(row.id, v);
     for (const note of row.notes) q.putNote.run(row.id, note.n, JSON.stringify(note));
   };
   const rowOf = (row: RawFile): FileRow => ({
@@ -286,8 +304,9 @@ export function openStore(dataDir: string) {
     },
     /** Every saved Version of a file with its design as stored, in bytes, oldest first. */
     allVersions(id: string): (VersionRow & { readonly doc: Buffer })[] {
+      const read = versionReader(db, id).bytesAt;
       return (q.allVersions.all(id) as (Omit<RawVersion, "file"> & { doc: Buffer })[]).map(
-        (row) => ({ ...versionOf({ ...row, file: id }), doc: row.doc }),
+        (row) => ({ ...versionOf({ ...row, file: id }), doc: read(row.rev, row.doc) }),
       );
     },
     /** What the store holds, in short: it moves with every change a safety copy would keep. */
@@ -310,16 +329,14 @@ export function openStore(dataDir: string) {
       const now = Date.now();
       db.transaction(() => {
         q.insertFile.run(row.id, row.title, now, now, 1, row.touched ? 1 : 0, row.doc);
-        q.insertVersion.run(
-          row.id,
-          1,
-          now,
-          row.by && JSON.stringify(row.by),
-          row.note,
-          "create",
-          row.doc,
-          0,
-        );
+        insertVersion(row.id, {
+          rev: 1,
+          at: now,
+          by: row.by,
+          note: row.note,
+          kind: "create",
+          doc: row.doc,
+        });
       })();
     },
     /** Write the current document; a Version is kept only when `version` is given. */
@@ -327,17 +344,7 @@ export function openStore(dataDir: string) {
       const now = Date.now();
       db.transaction(() => {
         q.writeFile.run(doc, rev, now, touched ? 1 : 0, id);
-        if (version)
-          q.insertVersion.run(
-            id,
-            rev,
-            now,
-            version.by && JSON.stringify(version.by),
-            version.note,
-            version.kind,
-            doc,
-            savedFlag(version),
-          );
+        if (version) insertVersion(id, { ...version, rev, at: now, doc });
       })();
     },
     rename: (id: string, title: string) => q.rename.run(title, Date.now(), id),
@@ -360,8 +367,18 @@ export function openStore(dataDir: string) {
       return new Map(rows.map((row) => [row.file, row.rev]));
     },
     version(id: string, rev: number): string | undefined {
-      return (q.version.get(id, rev) as { doc: string } | undefined)?.doc;
+      const row = q.version.get(id, rev) as { doc: string } | undefined;
+      return row && versionReader(db, id).at(rev, row.doc);
     },
+    /** Whether it is still as an older Screens left it: a whole copy comes before packOld. */
+    waiting: () => packs() === undefined,
+    /** Packs the Versions an older Screens kept as text, one a step (store-pack.ts), after the
+     * store's last step if that waited. */
+    *packOld() {
+      if (!packs()) upgrade(db, STORE_VERSION - 1);
+      yield* packs()?.packOld() ?? [];
+    },
+    shrink: () => packs()?.shrink(),
     proposals(file: string): ProposalRow[] {
       return (q.proposals.all(file) as RawProposal[]).map((row) => ({
         ...row,

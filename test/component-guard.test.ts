@@ -73,6 +73,69 @@ describe("a component edit doesn't strand a link from a layer inside its instanc
     expect(done.file.links?.map((link) => link.from.layer)).toEqual(["tag"]);
     expect(done.notes.join("\n")).toContain("tag/label on Home");
   });
+
+  test("also when another component draws it, or only a state does", () => {
+    const ops = [
+      ...setup.slice(0, 3),
+      {
+        op: "component",
+        id: "card",
+        root: { id: "root", type: "frame", children: [{ id: "in", type: "instance", of: "chip" }] },
+      },
+      { op: "screen", id: "away", name: "Away" },
+      { op: "state", screen: "away", id: "busy" },
+      {
+        op: "layer",
+        screen: "away",
+        state: "busy",
+        node: { id: "c", type: "instance", of: "card" },
+      },
+      { op: "link", from: { screen: "away", state: "busy", layer: "c/in/label" }, to: null },
+    ] as unknown as Op[];
+    const first = applyOps(blank(), ops);
+    if (!first.ok) throw new Error(JSON.stringify(first.problems));
+    expect(first.file.links).toHaveLength(1);
+    const done = applyOps(first.file, [chip("title")]);
+    if (!done.ok) throw new Error(JSON.stringify(done.problems));
+    expect(done.file.links).toEqual([]);
+  });
+
+  test.each([
+    ["Look", "over"],
+    ["Look", "props"],
+    ["over", "on"],
+    ["props", "on"],
+  ])("also when only a variant draws it: %s, option %s", (prop, option) => {
+    const ops = [
+      chip("label"),
+      {
+        op: "component",
+        id: "card",
+        root: { id: "root", type: "frame", children: [] },
+        props: {
+          [prop]: {
+            kind: "variant",
+            options: ["plain", option],
+            default: "plain",
+            deltas: { [option]: { add: [{ id: "in", type: "instance", of: "chip" }] } },
+          },
+        },
+      },
+      {
+        op: "layer",
+        screen: "home",
+        node: { id: "c", type: "instance", of: "card", props: { [prop]: option } },
+      },
+      { op: "link", from: { screen: "home", layer: "c/in/label" }, to: null },
+    ] as unknown as Op[];
+    const first = applyOps(blank(), ops);
+    if (!first.ok) throw new Error(JSON.stringify(first.problems));
+    expect(first.file.links).toHaveLength(1);
+    const done = applyOps(first.file, [chip("title")]);
+    if (!done.ok) throw new Error(JSON.stringify(done.problems));
+    expect(done.file.links ?? []).toEqual([]);
+    expect(done.notes.join("\n")).toContain("c/in/label on Home");
+  });
 });
 
 describe("a slot on the component's root", () => {

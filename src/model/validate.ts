@@ -19,6 +19,7 @@ import {
 } from "./library-view.js";
 import { checkMotionsInto } from "./motions.js";
 import { checkNode, checkState } from "./node-check.js";
+import { checkOnce } from "./passed.js";
 import { checkLinks, checkPages } from "./screen-check.js";
 import { aliasProblem, checkTokens } from "./token-check.js";
 import { tokenPath } from "./tokens.js";
@@ -131,12 +132,26 @@ export function checkFile(
       if (library.components)
         checkWith({ ...ctx, breakpoints: kitWidths }, library.components, `libraries/${kit}/`);
   };
-  const clean = context.problems.length;
-  checkAll(known);
-  const full: Context = { ...known, componentsOk: context.problems.length === clean };
-  // Once components hold together, the instances inside them are checked against each other.
-  if (full.componentsOk) checkAll(full);
-  const screens = checkPages(context, full, value.pages, { assets, components, tokens });
+  // Everything a component's and a screen's checks read besides itself: `known` comes from these.
+  const against = [
+    value.tokens,
+    value.assets,
+    value.components,
+    value.motions,
+    value.breakpoints,
+    value.libraries,
+    options.icon,
+  ];
+  let componentsOk = true;
+  checkOnce(context, value.components ?? value.libraries, against, () => {
+    const clean = context.problems.length;
+    checkAll(known);
+    componentsOk = context.problems.length === clean;
+    // Once components hold together, the instances inside them are checked against each other.
+    if (componentsOk) checkAll({ ...known, componentsOk });
+  });
+  const full: Context = { ...known, componentsOk };
+  const screens = checkPages(context, full, value.pages, { assets, components, tokens, against });
   checkLinks(context, value.links, screens);
   for (const problem of underProblems(screens)) report(context, problem.at, problem.message);
   if (value.start !== undefined) {

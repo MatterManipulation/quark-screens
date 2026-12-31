@@ -286,6 +286,65 @@ describe("read trims the layers a state hides", () => {
     }
   });
 
+  test("a whole screen drawn out stops at the depth that fits, and says so", () => {
+    const deep = (level: number): Node =>
+      ({
+        id: `level-${level}`,
+        type: "frame",
+        children:
+          level > 6
+            ? [{ id: `words-${level}`, type: "text", text: "Mira ".repeat(700) }]
+            : [{ id: `t-${level}`, type: "text", text: "Tomas" }, deep(level + 1)],
+      }) as unknown as Node;
+    const screen = { id: "deep", name: "Deep", w: 390, h: 844, root: deep(1) } as Screen;
+    const file = {
+      tokens: { modes: ["light"], set: {} },
+      pages: [{ id: "p", name: "P", screens: [screen] }],
+    };
+    const small = readScreen(
+      file as unknown as DesignFile,
+      1,
+      screen,
+      undefined,
+      undefined,
+      undefined,
+      0,
+      true,
+    );
+    expect(small.folded).toBeUndefined();
+    const many = {
+      ...screen,
+      root: {
+        ...screen.root,
+        children: [1, 2, 3, 4].map((n) => ({ ...deep(1), id: `part-${n}` })),
+      },
+    } as Screen;
+    const answer = readScreen(
+      file as unknown as DesignFile,
+      1,
+      many,
+      undefined,
+      undefined,
+      undefined,
+      0,
+      true,
+    );
+    expect(bytes(answer.tree)).toBeLessThanOrEqual(12 * 1024);
+    expect(answer.folded).toMatch(/levels deep.*with layer/);
+    const asked = readScreen(
+      file as unknown as DesignFile,
+      1,
+      many,
+      undefined,
+      undefined,
+      40,
+      0,
+      true,
+    );
+    expect(asked.folded).toBeUndefined();
+    expect(bytes(asked.tree)).toBeGreaterThan(12 * 1024);
+  });
+
   test("outline says how many layers each screen has, hidden ones too", () => {
     const answer = outline(desk, 3);
     expect(answer.pages[0]?.screens[0]).toMatchObject({ id: "desk", layers: 7 });

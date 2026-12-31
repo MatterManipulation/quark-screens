@@ -51,6 +51,40 @@ describe("look's touch rule follows the width the screen is drawn at", () => {
     expect(measure(surfaceOf(900), file, "desk").join("\n")).not.toContain("touch target");
   });
 
+  test("problems past the twelfth are counted, not dropped", () => {
+    const surface = surfaceOf(390);
+    const button = surface.firstElementChild as HTMLElement;
+    for (let n = 0; n < 14; n++) {
+      const copy = button.cloneNode() as HTMLElement;
+      copy.getBoundingClientRect = () => box(30, 30);
+      surface.append(copy);
+    }
+    const problems = measure(surface, file, "desk");
+    expect(problems).toHaveLength(13);
+    expect(problems.at(-1)).toBe("3 more problems: look with a layer, whose own come first");
+  });
+
+  test("with a layer, its own problems come before the screen's others", () => {
+    const surface = surfaceOf(390);
+    const button = surface.firstElementChild as HTMLElement;
+    for (let n = 0; n < 14; n++) {
+      const copy = button.cloneNode() as HTMLElement;
+      copy.getBoundingClientRect = () => box(30, 30);
+      surface.append(copy);
+    }
+    const card = document.createElement("div");
+    card.setAttribute("data-layer", "card");
+    card.getBoundingClientRect = () => box(100, 100);
+    const inside = document.createElement("div");
+    inside.setAttribute("data-layer", "inside");
+    inside.getBoundingClientRect = () => box(500, 20);
+    card.append(inside);
+    surface.append(card);
+    const hidden = "inside runs past the screen's edge";
+    expect(measure(surface, file, "desk")).not.toContain(hidden);
+    expect(measure(surface, file, "desk", undefined, "card")[0]).toBe(hidden);
+  });
+
   test("a failing contrast just below its line prints the real ratio, never equal to the line", () => {
     const surface = document.createElement("div");
     surface.className = "screens-art";

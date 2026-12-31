@@ -72,6 +72,22 @@ describe("agent answers for widths", () => {
     expect(screen?.states).toEqual(["typing (keyboard)"]);
   });
 
+  test("a size every screen shares is said once, one that differs on its screen", () => {
+    const [page] = file.pages;
+    const [screen] = page?.screens ?? [];
+    const pair = (w: number) =>
+      ({
+        ...file,
+        pages: [{ ...page, screens: [screen, { ...screen, id: "second", w }] }],
+      }) as unknown as DesignFile;
+    const same = outline(pair(screen?.w ?? 0), 3);
+    expect(same).toMatchObject({ size: `every screen ${screen?.w}×${screen?.h}` });
+    expect(same.pages[0]?.screens[0]).not.toHaveProperty("size");
+    const apart = outline(pair(1440), 3);
+    expect(apart).not.toHaveProperty("size");
+    expect(apart.pages[0]?.screens[1]?.size).toBe(`1440×${screen?.h}`);
+  });
+
   test("outline finds a page by its name too, and names the pages when none matches", () => {
     const name = file.pages[0]?.name ?? "";
     expect(outline(file, 3, name.toUpperCase()).pages).toHaveLength(1);

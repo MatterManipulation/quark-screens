@@ -89,7 +89,7 @@ async function draw(
       const zoom = zoomOf(surface);
       const rect = boundsOf(surface, zoom);
       const problems = [
-        ...measure(surface, file, item.screen, item.state),
+        ...measure(surface, file, item.screen, item.state, job.layer),
         ...(motionErrors[index] ?? []),
       ];
       const target = job.layer

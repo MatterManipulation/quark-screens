@@ -159,7 +159,10 @@ export function feedbackAnswer(
     ...counts,
     ...clashHead,
     notes: page.taken,
-    ...(page.next !== undefined && { next: page.next }),
-    more: "note: N reads one with every reply; reply, resolve or reopen act on it.",
+    ...(page.next !== undefined && {
+      more: `${rows.length - page.next} more notes; call again with cursor ${page.next}.`,
+      cursor: page.next,
+    }),
+    act: "note: N reads one with every reply; reply, resolve or reopen act on it.",
   };
 }

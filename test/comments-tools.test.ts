@@ -110,7 +110,21 @@ describe("notes through the window and the feedback tool", { timeout: 30_000 }, 
             }),
           );
           expect(replied.done).toBe("Replied to note 1; keeping your proposal resolves it.");
-          expect(replied).toMatchObject({ note: 1, fix: "your waiting proposal" });
+          expect(replied).toMatchObject({ fix: "your waiting proposal", open: 2 });
+          // Another note resolved in the same call leaves the fix said, each note named once.
+          const together = answer(
+            yield* quark.agent.call(Feedback.feedback, {
+              file,
+              reply: { note: 1, text: "And the other.", fix: true },
+              resolve: [2, 2],
+            }),
+          );
+          expect(together).toEqual({
+            done: "Replied to note 1; keeping your proposal resolves it. Resolved note 2.",
+            fix: "your waiting proposal",
+            open: 1,
+          });
+          yield* quark.agent.call(Feedback.feedback, { file, reopen: 2 });
 
           const waiting = yield* quark.call(Library.open, { file });
           const proposal = waiting.proposals[0];
@@ -126,13 +140,27 @@ describe("notes through the window and the feedback tool", { timeout: 30_000 }, 
           expect(after.notes[1]).toMatchObject({ note: 1, resolved: "kept the fix" });
 
           const resolved = answer(yield* quark.agent.call(Feedback.feedback, { file, resolve: 2 }));
-          expect(resolved).toMatchObject({
-            done: "Resolved note 2.",
-            resolved: expect.any(String),
-          });
+          expect(resolved).toEqual({ done: "Resolved note 2.", open: 0 });
           const reopened = answer(yield* quark.agent.call(Feedback.feedback, { file, reopen: 2 }));
           expect(reopened.done).toBe("Reopened note 2.");
-          expect(reopened).not.toHaveProperty("resolved");
+          expect(reopened.open).toBe(1);
+
+          // Several at once: all of them, or none when one isn't there.
+          const some = yield* Effect.flip(
+            quark.agent.call(Feedback.feedback, { file, resolve: [2, 9] }),
+          );
+          expect(some).toMatchObject({ code: "SCREENS_NOTE_GONE" });
+          const still = answer(yield* quark.agent.call(Feedback.feedback, { file }));
+          expect(still.open).toBe(1);
+          const gone = quark.agent.call(Feedback.feedback, { file, resolve: 2, picture: 9 });
+          expect(yield* Effect.flip(gone)).toMatchObject({ code: "SCREENS_NOTE_GONE" });
+          const kept = answer(yield* quark.agent.call(Feedback.feedback, { file }));
+          expect(kept.open).toBe(1);
+          const both = answer(
+            yield* quark.agent.call(Feedback.feedback, { file, resolve: [1, 2] }),
+          );
+          expect(both).toEqual({ done: "Resolved note 1. Resolved note 2.", open: 0 });
+          yield* quark.agent.call(Feedback.feedback, { file, reopen: 2 });
 
           const missing = yield* Effect.flip(
             quark.agent.call(Feedback.feedback, { file, resolve: 9 }),

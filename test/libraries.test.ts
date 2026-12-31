@@ -168,6 +168,21 @@ describe("tokens: one flat namespace, the file's own wins", () => {
     expect(answer.tokens["color.text"]?.from).toBeUndefined();
   });
 
+  test("more tokens than a page holds say how to read the rest", () => {
+    const set = Object.fromEntries(
+      Array.from({ length: 230 }, (_, n) => [`space.t${n}`, { type: "dimension", value: n }]),
+    );
+    const many = { ...linkedApp(), libraries: {}, tokens: { modes: ["light"], set } };
+    const first = tokensAnswer(many as unknown as DesignFile, undefined);
+    expect(first).toMatchObject({
+      more: "30 more tokens; read them with cursor 200.",
+      cursor: 200,
+    });
+    const rest = tokensAnswer(many as unknown as DesignFile, undefined, first.cursor);
+    expect(Object.keys(rest.tokens)).toHaveLength(30);
+    expect(rest).not.toHaveProperty("more");
+  });
+
   test("tokens a file repeats unchanged from its library are counted, and listed on asking", () => {
     const doc = linkedApp();
     const own = {

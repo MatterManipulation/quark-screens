@@ -83,6 +83,14 @@ describe("libraries through the window and the agent's tools", () => {
             yield* quark.until(Library.files, (state) =>
               state.files.some((item) => item.id === kit && item.latestSavedRev === saved.rev),
             );
+            const found = answer(
+              yield* quark.agent.call(Design.outline, {
+                file: app,
+                components: true,
+                find: "button",
+              }),
+            );
+            expect(Object.keys(found.components)).toEqual(["studio.button"]);
             const head = answer(yield* quark.agent.call(Design.outline, { file: app }));
             expect(head.libraries).toEqual({
               studio: {

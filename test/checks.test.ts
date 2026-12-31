@@ -277,16 +277,12 @@ describe("findings that never block", () => {
 describe("try's answer", () => {
   test("names and counts come first, findings and checks apart from what blocks", () => {
     const answer = tryAnswer(edited(promises), undefined);
-    expect(Object.keys(answer).slice(0, 5)).toEqual([
-      "blocking",
-      "routes",
-      "findings",
-      "checks",
-      "fromLook",
-    ]);
+    expect(Object.keys(answer).slice(0, 4)).toEqual(["routes", "findings", "checks", "fromLook"]);
     expect(answer.checks).toEqual({ passed: 3 });
     expect(answer.findings).toEqual({ contrast: 4, unlinked: 4 });
-    expect(answer.fromLook).toContain("look");
+    expect(answer.fromLook).toBe(
+      "Cut-off text and hugging sizes aren't checked here: look measures them.",
+    );
     expect(answer.items?.[0]).toMatchObject({ check: "save-shown", result: "passed" });
   });
 

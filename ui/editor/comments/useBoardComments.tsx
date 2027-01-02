@@ -1,12 +1,14 @@
 // Comment mode on the board: pins on every frame, a click or a drag to point a note, the
 // Comments panel in the inspector's place. The editor holds one of these.
 import { useComputer } from "@matter/sdk/window";
-import { useFinger } from "@matter/ui";
+import { useFinger, useInHand } from "@matter/ui";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type Note, notesAt } from "../../../src/model/comments.js";
 import { screenById } from "../../../src/model/edit.js";
 import type { DesignFile, Screen } from "../../../src/model/types.js";
+import { noteDraft } from "../../drafts.js";
 import { CommentsPanel } from "./CommentsPanel.js";
+import { NoteSheet } from "./NoteSheet.js";
 import { type Draft, PinLayer } from "./PinLayer.js";
 import { pressableLayers } from "./pin-place.js";
 import { type PinInput, useNotes } from "./useNotes.js";
@@ -49,6 +51,8 @@ export function draftWords(
 export function useBoardComments({ file, doc, rev, mode, cropUrl, onGo, sheet }: Options) {
   const api = useNotes(file);
   const finger = useFinger();
+  // In the hand a note's words are asked in a sheet over the design, not on the notes' page.
+  const inHand = useInHand();
   const [on, setOn] = useState(false);
   const [active, setActive] = useState<number>();
   const [pointed, setPointed] = useState<Pointed>();
@@ -123,9 +127,10 @@ export function useBoardComments({ file, doc, rev, mode, cropUrl, onGo, sheet }:
     };
     const started = sessionRef.current;
     const done = await api.pin(input);
-    if (sessionRef.current !== started) return undefined;
     if ("problem" in done) return done.problem;
-    setPointed(undefined);
+    if (sessionRef.current !== started) return undefined;
+    // Another place may have been pointed at while it was on its way.
+    setPointed((now) => (now === pointed ? undefined : now));
     setActive(done.n);
     return undefined;
   };
@@ -142,18 +147,25 @@ export function useBoardComments({ file, doc, rev, mode, cropUrl, onGo, sheet }:
       onOpen={open}
       onDraft={(draft) => {
         setPointed({ screen: screen.id, ...(state && { state }), draft });
-        ask();
+        if (!inHand) ask();
       }}
     />
   );
 
+  const draftKey =
+    pointed &&
+    noteDraft(api.key, { ...pointed, ...(pointed.draft.layer && { layer: pointed.draft.layer }) });
   const panel = (
     <CommentsPanel
       api={api}
       doc={doc}
       active={active}
       cropUrl={cropUrl}
-      draft={pointed && { draft: pointed.draft, where: draftWords(doc, pointed) }}
+      draft={
+        pointed && draftKey && !inHand
+          ? { draft: pointed.draft, key: draftKey, where: draftWords(doc, pointed) }
+          : undefined
+      }
       onSend={send}
       onCancelDraft={() => setPointed(undefined)}
       onGo={(note) => {
@@ -163,6 +175,15 @@ export function useBoardComments({ file, doc, rev, mode, cropUrl, onGo, sheet }:
       canRemove={(note) => note.by.kind === "person"}
       sheet={sheet}
       empty={`No open notes. ${finger ? "Tap" : "Click"} a layer or drag over a region to pin one.`}
+    />
+  );
+
+  const composer = inHand && pointed && draftKey && (
+    <NoteSheet
+      draft={draftKey}
+      where={draftWords(doc, pointed)}
+      onSend={send}
+      onClose={() => setPointed(undefined)}
     />
   );
 
@@ -176,6 +197,7 @@ export function useBoardComments({ file, doc, rev, mode, cropUrl, onGo, sheet }:
     onKey,
     pins,
     panel,
+    composer,
     hasOpen: openCount > 0,
     openCount,
     asked,

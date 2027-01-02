@@ -1,0 +1,564 @@
+/* Screens in the hand. Its sizes are Matter's variables; `data-hand` is the editor's own. */
+
+/* ━━ The list: two columns of covers ━━ */
+.screens-library[data-hand] {
+  --matter-computer-inset: 0px;
+  gap: 16px;
+  padding: 8px var(--matter-gutter) 24px;
+}
+.screens-library-notice-slot:empty,
+.screens-library[data-hand] .screens-library-head:empty {
+  display: none;
+}
+.screens-phone > .screens-empty,
+:is(.screens-editor, .screens-review)[data-hand] .screens-comments-list > .screens-empty {
+  margin-inline: var(--matter-gutter);
+}
+/* An empty list is one line where its first row would be. */
+:is(
+    .screens-library[data-hand],
+    .screens-phone,
+    :is(.screens-editor, .screens-review)[data-hand] .screens-comments
+  )
+  .screens-empty {
+  padding: 8px 0;
+  color: var(--matter-text-secondary);
+  font-size: var(--matter-size-body);
+  text-align: start;
+}
+.screens-covers {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 20px 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.screens-cover {
+  min-width: 0;
+}
+.screens-cover-pick {
+  all: unset;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  color: var(--matter-text);
+  font-size: var(--matter-size-small);
+  line-height: 1.35;
+  cursor: pointer;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.screens-cover-picture {
+  position: relative;
+  display: block;
+  aspect-ratio: 3 / 4;
+  margin-bottom: 8px;
+  overflow: hidden;
+  border-radius: var(--matter-radius-large);
+  background: var(--matter-sunken);
+  transition: opacity var(--matter-motion-quick) var(--matter-ease-out);
+}
+/* Its edge over the picture, so a design the ground's colour still has one. */
+.screens-cover-picture::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px var(--matter-border-subtle);
+}
+.screens-cover-pick:active .screens-cover-picture {
+  opacity: 0.8;
+}
+.screens-cover-pick:focus-visible .screens-cover-picture::after {
+  box-shadow: inset 0 0 0 2px var(--matter-accent);
+}
+.screens-cover-title,
+.screens-cover-said {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.screens-cover-title {
+  font-size: var(--matter-size-body);
+  font-weight: 500;
+}
+.screens-cover-said {
+  color: var(--matter-text-secondary);
+}
+.screens-cover-said[data-waiting] {
+  color: var(--matter-warn);
+}
+.screens-library[data-hand] .screens-archived-toggle {
+  min-height: var(--matter-row);
+  padding: 0;
+  color: var(--matter-text-secondary);
+  font-size: var(--matter-size-small);
+}
+.screens-library[data-hand] .screens-deleted-words {
+  min-height: var(--matter-row-tall);
+  padding: 0;
+  padding-inline-end: calc(var(--matter-target) + 4px);
+  font-size: var(--matter-size-body);
+}
+.screens-library[data-hand] .screens-row-meta {
+  font-size: var(--matter-size-small);
+}
+
+/* ━━ A design: its screens under each other, running under the head and the bar ━━ */
+:is(.screens-editor, .screens-review)[data-hand] :is(.screens-stage, .screens-review-stage) {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  padding-top: var(--matter-head-room);
+  background: none;
+}
+.screens-phone {
+  /* Its pins stay under the screen that fills the phone. */
+  isolation: isolate;
+  flex: 1;
+  min-height: 0;
+  margin-top: calc(-1 * var(--matter-head-room));
+  padding-block: var(--matter-head-room) calc(var(--matter-bar-room) + 8px);
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scroll-padding-top: var(--matter-head-room);
+}
+/* Under a line of its own, over what it says, it starts there. */
+:is(.screens-proposal, .screens-version-bar) ~ .screens-phone {
+  margin-top: 0;
+  padding-top: 0;
+}
+.screens-editor[data-hand] .screens-stage > :is(.screens-notice, .screens-clash, .screens-lead) {
+  top: calc(var(--matter-head-room) + 8px);
+}
+/* Over a screen or Try it that fills the phone too: an edit not saved never goes unseen. */
+.screens-editor[data-hand] .screens-stage > :is(.screens-notice, .screens-clash) {
+  z-index: 4;
+}
+.screens-editor[data-hand] .screens-stage[data-playing] > :is(.screens-notice, .screens-clash) {
+  visibility: visible;
+}
+.screens-phone-page {
+  margin: 0;
+  padding: 16px var(--matter-gutter) 0;
+  color: var(--matter-text-secondary);
+  font-size: var(--matter-size-caption);
+  font-weight: 500;
+}
+.screens-phone-name {
+  all: unset;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: var(--matter-target);
+  padding: 0 var(--matter-gutter);
+  color: var(--matter-text-secondary);
+  font-size: var(--matter-size-small);
+}
+.screens-phone-name:active:not(:disabled) {
+  background: var(--matter-press);
+}
+.screens-phone-name:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--matter-accent);
+}
+.screens-phone-title {
+  overflow: hidden;
+  color: var(--matter-text);
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.screens-phone-state {
+  flex-shrink: 0;
+}
+.screens-phone-name > svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin-inline-start: auto;
+}
+.screens-phone-art {
+  position: relative;
+  overflow: hidden;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.screens-scaled {
+  position: relative;
+  margin-inline: auto;
+}
+.screens-phone-open {
+  all: unset;
+  position: absolute;
+  inset: 0;
+  cursor: pointer;
+}
+.screens-phone-open:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--matter-accent);
+}
+/* A finger points with a tap, and goes down the page as ever. */
+.screens-phone .screens-pins[data-commenting] {
+  touch-action: pan-y;
+}
+.screens-full .screens-pins[data-commenting] {
+  touch-action: pan-x;
+}
+:is(.screens-phone, .screens-full, .screens-player[data-full]) .screens-pin::after {
+  content: "";
+  position: absolute;
+  inset: -11px;
+}
+
+/* ━━ One screen alone, edge to edge ━━ */
+.screens-full {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  overflow: auto hidden;
+  overscroll-behavior: contain;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+  background: var(--matter-solid-sunken);
+  -webkit-user-select: none;
+  user-select: none;
+}
+/* The design's own scrollers aren't the page's: Matter would fade them over the bar, and keep
+   from them the finger that goes across to the next screen. */
+:is(.screens-full, .screens-player[data-full]) .screens-art [data-layer] {
+  mask-image: none;
+}
+.screens-full .screens-full-page .screens-art [data-layer] {
+  touch-action: auto;
+}
+.screens-full-page {
+  flex: 0 0 100%;
+  height: 100%;
+  overflow: auto;
+  scroll-snap-align: start;
+  scroll-snap-stop: always;
+  scrollbar-width: none;
+}
+
+/* ━━ Try it, filling the phone ━━ */
+.screens-review[data-hand] .screens-review-play {
+  position: static;
+}
+.screens-player[data-full] {
+  padding: 0;
+  background: var(--matter-solid-sunken);
+}
+.screens-player[data-full] .screens-player-room {
+  align-items: flex-start;
+  padding: 0;
+  overflow: auto;
+  scrollbar-width: none;
+}
+/* In a chat card Stop stands on the corner: a design wide enough to meet it starts below. */
+.screens-player[data-variant="card"][data-under-stop] .screens-player-room {
+  padding-top: 52px;
+}
+/* Pointed at, all of it is in reach: it stands clear of the head and scrolls clear of the bar. */
+.screens-player[data-full][data-noting] .screens-player-room {
+  padding-block: var(--matter-head-room) var(--matter-bar-room);
+}
+.screens-player[data-full] .screens-pins[data-commenting] {
+  touch-action: pan-y;
+}
+.screens-player[data-full] .screens-player-device {
+  margin: 0 auto;
+  box-shadow: none;
+}
+
+.screens-player[data-full] .screens-journeys {
+  top: 0;
+  padding-block: var(--matter-head-room) var(--matter-bar-room);
+  background: var(--matter-solid-window);
+}
+.screens-player[data-full] .screens-journeys-body {
+  padding-inline: var(--matter-gutter);
+}
+.screens-player[data-full] .screens-journeys-head {
+  padding-inline: var(--matter-gutter) 8px;
+}
+.screens-player[data-full] .screens-journeys-title {
+  font-size: var(--matter-size-title);
+}
+.screens-player[data-full] .screens-journeys-pick {
+  min-height: var(--matter-row-tall);
+  padding-inline: 0;
+}
+.screens-player[data-full] .screens-journeys-pick .screens-row-title {
+  font-size: var(--matter-size-body);
+}
+.screens-player[data-full]
+  .screens-journeys
+  :is(.screens-row-meta, .screens-journeys-status, .screens-journeys-step, .screens-journeys-why) {
+  font-size: var(--matter-size-small);
+}
+
+/* ━━ Find, under the head ━━ */
+.screens-editor[data-hand] .screens-find {
+  top: calc(var(--matter-head-room) + 4px);
+}
+/* The words have a line of their own, what steps through them the next. */
+.screens-editor[data-hand] .screens-find-row {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.screens-editor[data-hand] .screens-find-field {
+  flex-basis: 100%;
+  margin: 0;
+}
+.screens-editor[data-hand] .screens-find-place {
+  margin-inline-end: auto;
+}
+.screens-editor[data-hand] :is(.screens-find-place, .screens-find-where) {
+  color: var(--matter-text-secondary);
+  font-size: var(--matter-size-small);
+}
+
+/* ━━ A change that waits, and its cards ━━ */
+.screens-editor[data-hand] :is(.screens-proposal, .screens-version-bar) {
+  position: static;
+  z-index: auto;
+  flex: none;
+  max-width: none;
+  padding: 8px var(--matter-gutter) 12px;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  font-size: var(--matter-size-small);
+}
+.screens-editor[data-hand] .screens-proposal-who {
+  font-size: var(--matter-size-body);
+}
+.screens-editor[data-hand] .screens-deck-overlay {
+  position: static;
+  flex: 1;
+  min-height: 0;
+  padding: 0;
+  background: none;
+}
+.screens-editor[data-hand] .screens-compare {
+  padding: 0 var(--matter-gutter) calc(var(--matter-bar-room) + 8px);
+  position: static;
+  flex: 1;
+  min-height: 0;
+  background: none;
+}
+/* A card is one page that scrolls: what changed in words, then the picture. */
+.screens-deck-overlay > .screens-deck[data-place="window"][data-paged] {
+  max-width: none;
+  margin: 0;
+  padding: 8px 0 calc(var(--matter-bar-room) + 8px);
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+.screens-deck[data-paged] > :not(.screens-card, .screens-deck-stage) {
+  flex: none;
+  margin-inline: var(--matter-gutter);
+}
+.screens-deck[data-paged] .screens-deck-head {
+  min-height: var(--matter-target);
+  margin-top: 0;
+}
+.screens-deck[data-paged] .screens-deck-nav {
+  flex: 1;
+}
+.screens-deck[data-paged] .screens-deck-count {
+  margin-inline-end: auto;
+  color: var(--matter-text-secondary);
+  font-size: var(--matter-size-caption);
+}
+.screens-deck[data-paged] .screens-deck-title {
+  margin-block: 4px;
+  font-size: var(--matter-size-title);
+  text-wrap: pretty;
+}
+.screens-deck[data-paged] :is(.screens-deck-look, .screens-deck-brings) {
+  margin-block: 0 8px;
+  font-size: var(--matter-size-small);
+}
+.screens-deck-done[data-paged] .screens-deck-title {
+  margin-block: 12px 4px;
+}
+.screens-deck-done[data-paged] :is(.screens-deck-summary-title, .screens-deck-done-status) {
+  font-size: var(--matter-size-small);
+}
+.screens-deck-done[data-paged] .screens-deck-summary-verdict {
+  font-size: var(--matter-size-body);
+}
+.screens-deck-done[data-paged] :is(.screens-deck-summary-comment, .screens-deck-copy-box) {
+  padding: 0;
+  background: none;
+  box-shadow: none;
+  font-size: var(--matter-size-small);
+}
+.screens-deck[data-paged] .screens-deck-stage {
+  flex: 1 0 360px;
+  border-radius: 0;
+  box-shadow: none;
+}
+.screens-deck[data-paged] .screens-deck-tools {
+  display: none;
+}
+/* The comment stands over the picture, on the line of its two sides. */
+.screens-deck[data-paged] > :is(.screens-card, .screens-deck-stage) {
+  order: 1;
+}
+.screens-deck-comment {
+  all: unset;
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100% - 180px);
+  min-height: var(--matter-target);
+  color: var(--matter-text-secondary);
+  font-size: var(--matter-size-small);
+}
+.screens-deck-comment > svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+}
+.screens-deck-comment > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.screens-deck-comment:focus-visible {
+  border-radius: var(--matter-radius-small);
+  box-shadow: var(--matter-focus-ring);
+}
+.screens-deck[data-paged] > .screens-card {
+  flex: none;
+  margin-top: calc(-1 * var(--matter-target));
+}
+.screens-card-sides {
+  position: sticky;
+  z-index: 2;
+  top: 0;
+  display: flex;
+  justify-content: flex-end;
+  width: fit-content;
+  margin-inline: auto var(--matter-gutter);
+}
+/* They stand over the picture as it scrolls under them, on a ground of their own. */
+.screens-card-sides > * {
+  border-radius: 999px;
+  background: var(--matter-solid-window);
+}
+.screens-card-absent {
+  margin: 0;
+  padding: 24px var(--matter-gutter);
+  color: var(--matter-text-secondary);
+  font-size: var(--matter-size-body);
+}
+.screens-dock-ways {
+  display: contents;
+}
+/* Answers in the bar's one shape, with no box in it. */
+.screens-deck-answer,
+.screens-dock-ways .screens-player-hint {
+  flex: 1;
+  border-color: transparent;
+  background: none;
+  font-size: var(--matter-size-body);
+}
+.screens-deck-answer.screens-deck-answer[aria-pressed="true"] {
+  border-color: transparent;
+  background: var(--matter-press);
+  color: var(--matter-text);
+}
+
+/* ━━ Pages a step away: Components, Design, Versions ━━ */
+.screens-sheet[data-hand] {
+  position: static;
+  flex: 1;
+  padding: 0;
+  background: none;
+}
+.screens-sheet[data-hand] .screens-sheet-head {
+  height: auto;
+  min-height: 0;
+  padding: 0 var(--matter-gutter);
+  border-block: 0;
+  background: none;
+}
+.screens-sheet[data-hand] .screens-sheet-tabs:empty {
+  display: none;
+}
+.screens-sheet[data-hand] .screens-sheet-tab {
+  min-height: var(--matter-target);
+  font-size: var(--matter-size-small);
+}
+.screens-sheet[data-hand] .screens-sheet-body {
+  padding: 8px var(--matter-gutter) calc(var(--matter-bar-room) + 8px);
+}
+.screens-sheet[data-hand] .screens-sheet-empty {
+  padding: 8px 0;
+  border: 0;
+  align-items: start;
+  color: var(--matter-text-secondary);
+  font-size: var(--matter-size-body);
+  text-align: start;
+}
+.screens-editor[data-hand] .screens-design-head {
+  justify-content: flex-end;
+  border: 0;
+}
+.screens-editor[data-hand] .screens-design-head-title {
+  display: none;
+}
+.screens-editor[data-hand] :is(.screens-layers, .screens-layers ul) {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.screens-editor[data-hand] .screens-layers ul {
+  padding-inline-start: 16px;
+}
+.screens-editor[data-hand] .screens-layers :is(.screens-row, .screens-row-pick) {
+  min-height: var(--matter-target);
+}
+.screens-editor[data-hand] .screens-layers .screens-row-pick {
+  font-size: var(--matter-size-small);
+}
+.screens-editor[data-hand] .screens-versions-list {
+  margin-top: 0;
+  padding: 0 0 calc(var(--matter-bar-room) + 8px);
+}
+.screens-editor[data-hand] .screens-versions-list ul {
+  gap: 0;
+}
+.screens-editor[data-hand] .screens-version {
+  justify-content: center;
+  min-height: var(--matter-row-tall);
+  padding: 8px var(--matter-gutter);
+  border-radius: 0;
+}
+.screens-editor[data-hand] .screens-version-title {
+  font-size: var(--matter-size-body);
+}
+.screens-editor[data-hand] .screens-version-note {
+  font-size: var(--matter-size-small);
+}
+.screens-editor[data-hand] :is(.screens-version-meta, .screens-version-now) {
+  color: var(--matter-text-secondary);
+  font-size: var(--matter-size-caption);
+}
+.screens-editor[data-hand] .screens-versions-empty {
+  margin: 8px var(--matter-gutter);
+  color: var(--matter-text-secondary);
+  font-size: var(--matter-size-body);
+}

@@ -23,6 +23,8 @@ export type PinInput = {
 };
 
 export type NotesApi = {
+  /** Whose notes these are: the file, on its computer. */
+  readonly key: string;
   readonly notes: readonly Note[];
   readonly review: NotesLive["review"];
   readonly loaded: boolean;
@@ -89,6 +91,7 @@ export function useNotes(file: string | undefined): NotesApi {
 
   return useMemo(
     () => ({
+      key: key ?? "",
       notes: live ? parseNotes(live.notes) : [],
       review: live?.review ?? null,
       loaded: live !== undefined,

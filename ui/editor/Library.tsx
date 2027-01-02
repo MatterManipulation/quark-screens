@@ -8,8 +8,25 @@ import {
   useNavigate,
   useUnreached,
 } from "@matter/sdk/window";
-import { Button, Icon, ListState, SearchField, Tooltip, useSidebar } from "@matter/ui";
-import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import {
+  Button,
+  Icon,
+  ListState,
+  SearchField,
+  Tooltip,
+  useInHand,
+  useSidebar,
+  WindowDock,
+} from "@matter/ui";
+import {
+  type ReactNode,
+  type RefObject,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import type { Op } from "../../src/model/edit.js";
 import type { DesignFile, Node, Screen } from "../../src/model/types.js";
 import {
@@ -18,6 +35,7 @@ import {
   type FileSummary,
   Library as LibraryService,
 } from "../../src/service.js";
+import { Cover } from "../phone/Cover.js";
 import type { views } from "../views.js";
 import { ShareReview } from "./comments/ShareReview.js";
 import { ExportDialog } from "./export/ExportDialog.js";
@@ -43,7 +61,7 @@ export type FilesState = {
   readonly trash: readonly DeletedSummary[];
 };
 
-type RowAct =
+export type FileAct =
   | "rename"
   | "copy"
   | "version"
@@ -80,7 +98,38 @@ type Props = {
   readonly locked?: string;
   readonly showingComponents?: boolean;
   readonly onComponents?: () => void;
+  /** In the hand, the open file's acts for its own page's "…". */
+  readonly fileAct?: RefObject<((act: FileAct) => void) | undefined>;
 };
+
+/** What can be done to a file: its row's menu, and in the hand its own page's "…" too. */
+export function fileGroups(file: FileSummary, own: boolean, onAct: (act: FileAct) => void) {
+  return [
+    [
+      { label: "Rename…", icon: "edit" as const, onSelect: () => onAct("rename") },
+      { label: "Duplicate", icon: "copy" as const, onSelect: () => onAct("copy") },
+      { label: "Save a version…", icon: "history" as const, onSelect: () => onAct("version") },
+      ...(own
+        ? [{ label: "Versions…", icon: "history" as const, onSelect: () => onAct("versions") }]
+        : []),
+      { label: "Share for review…", icon: "share" as const, onSelect: () => onAct("review") },
+      ...(own
+        ? [
+            { label: "Export…", icon: "file" as const, onSelect: () => onAct("export") },
+            { label: "Save a copy…", icon: "arrowDown" as const, onSelect: () => onAct("save") },
+          ]
+        : []),
+    ],
+    [
+      {
+        label: file.archived ? "Restore from archive" : "Archive",
+        icon: "folder" as const,
+        onSelect: () => onAct("archive"),
+      },
+      { label: "Delete", icon: "delete" as const, danger: true, onSelect: () => onAct("delete") },
+    ],
+  ];
+}
 
 function FileRow({
   file,
@@ -101,7 +150,7 @@ function FileRow({
   away: boolean;
   changed: boolean;
   onOpen: () => void;
-  onAct: (act: RowAct) => void;
+  onAct: (act: FileAct) => void;
   onMenu: (open: boolean) => void;
   children?: ReactNode;
 }) {
@@ -143,47 +192,7 @@ function FileRow({
             />
           </Tooltip>
         )}
-        {!away && (
-          <RowMenu
-            label={label}
-            onOpen={onMenu}
-            groups={[
-              [
-                { label: "Rename…", icon: "edit", onSelect: () => onAct("rename") },
-                { label: "Duplicate", icon: "copy", onSelect: () => onAct("copy") },
-                { label: "Save a version…", icon: "history", onSelect: () => onAct("version") },
-                ...(own
-                  ? [
-                      {
-                        label: "Versions…",
-                        icon: "history" as const,
-                        onSelect: () => onAct("versions"),
-                      },
-                    ]
-                  : []),
-                { label: "Share for review…", icon: "share", onSelect: () => onAct("review") },
-                ...(own
-                  ? [
-                      { label: "Export…", icon: "file" as const, onSelect: () => onAct("export") },
-                      {
-                        label: "Save a copy…",
-                        icon: "arrowDown" as const,
-                        onSelect: () => onAct("save"),
-                      },
-                    ]
-                  : []),
-              ],
-              [
-                {
-                  label: file.archived ? "Restore from archive" : "Archive",
-                  icon: "folder",
-                  onSelect: () => onAct("archive"),
-                },
-                { label: "Delete", icon: "delete", danger: true, onSelect: () => onAct("delete") },
-              ],
-            ]}
-          />
-        )}
+        {!away && <RowMenu label={label} onOpen={onMenu} groups={fileGroups(file, own, onAct)} />}
       </div>
       {children}
     </li>
@@ -251,6 +260,9 @@ function ComputerLibrary({
   locked,
   showingComponents,
   onComponents,
+  fileAct,
+  assets,
+  client,
 }: {
   readonly name: string;
   readonly own: boolean;
@@ -283,7 +295,12 @@ function ComputerLibrary({
   readonly locked?: string;
   readonly showingComponents?: boolean;
   readonly onComponents?: () => void;
+  readonly fileAct?: Props["fileAct"];
+  /** Where its designs' pictures are, for their covers. */
+  readonly assets: string;
+  readonly client: QuarkClient;
 }) {
+  const inHand = useInHand();
   const computer = useComputer();
   const away = computer?.reached === false;
   const navigate = useNavigate<typeof views>();
@@ -361,7 +378,7 @@ function ComputerLibrary({
     openFile(id, screenId);
   };
 
-  const handleAct = async (file: FileSummary, act: RowAct) => {
+  const handleAct = async (file: FileSummary, act: FileAct) => {
     if (away) return;
     if (act === "export") return ownRef.current ? onExport(file) : undefined;
     if (act === "save") return ownRef.current ? onSaveCopy(file) : undefined;
@@ -389,12 +406,31 @@ function ComputerLibrary({
     if (ownRef.current && file.id === currentRef.current) {
       const next = filesRef.current.find((item) => item.id !== file.id && !item.archived)?.id;
       onDeletedCurrent(next);
+      sidebar.showList();
     }
     onSay(`Moved ${file.title} to Deleted`);
   };
 
+  const openOne = own ? files.find((file) => file.id === current) : undefined;
+  useLayoutEffect(() => {
+    if (fileAct && own) fileAct.current = (act) => openOne && void handleAct(openOne, act);
+  });
+
   const rows = (list: readonly FileSummary[]) =>
     list.map((file) => {
+      if (inHand)
+        return (
+          <Cover
+            key={file.id}
+            file={file}
+            active={own && file.id === current}
+            assets={assets}
+            client={own ? client : undefined}
+            groups={away ? undefined : fileGroups(file, own, (act) => void handleAct(file, act))}
+            onOpen={() => openFile(file.id)}
+            onMenu={(open) => onMenu(file.id, open)}
+          />
+        );
       const active = own && file.id === current;
       const expanded = active ? collapsedId !== file.id : undefined;
       return (
@@ -448,20 +484,26 @@ function ComputerLibrary({
     <div className="screens-computer" data-away={away || undefined}>
       {visible.length === 0 ? (
         named ? (
-          <ListState tone="muted">{needle ? "No matching files." : "No files yet."}</ListState>
+          <ListState tone="muted" className="screens-empty">
+            {needle ? "No matching files." : "No files yet."}
+          </ListState>
         ) : needle ? (
-          <ListState>
+          <ListState className="screens-empty">
             {unreachedCount > 0
               ? `No file on this computer is called “${query.trim()}”.`
               : `No file is called “${query.trim()}”.`}
           </ListState>
         ) : unreachedCount === 0 ? (
-          <ListState>No files yet. Add one with +, or ask Matter to design one.</ListState>
+          <ListState className="screens-empty">
+            No files yet. Add one with +, or ask Matter to design one.
+          </ListState>
         ) : (
-          <ListState tone="muted">No files on this computer yet.</ListState>
+          <ListState tone="muted" className="screens-empty">
+            No files on this computer yet.
+          </ListState>
         )
       ) : (
-        <ul className="screens-files">{rows(visible)}</ul>
+        <ul className={inHand ? "screens-covers" : "screens-files"}>{rows(visible)}</ul>
       )}
       {archived.length > 0 && (
         <div className="screens-archived">
@@ -478,7 +520,9 @@ function ComputerLibrary({
             />
             Archived
           </button>
-          {showArchived && <ul className="screens-files">{rows(archived)}</ul>}
+          {showArchived && (
+            <ul className={inHand ? "screens-covers" : "screens-files"}>{rows(archived)}</ul>
+          )}
         </div>
       )}
       <LibraryDeleted
@@ -626,6 +670,30 @@ export function Library(props: Props) {
     props.onFile(id);
   };
 
+  // In the hand a computer with nothing in it, Deleted included, is listed only for its New
+  // file: the window's own has the bar's, one away none. It is while a file is made there, as
+  // its part holds the dialog and the call, and where no other is, to say so.
+  const inHand = useInHand();
+  const kept = props.everywhere.filter(
+    ({ on, own, read }) =>
+      on === creatingOn ||
+      read.state !== "ready" ||
+      read.value.files.length + read.value.trash.length > 0 ||
+      !(own || unreached.some((each) => each.on === on)),
+  );
+  const listed = inHand && kept.length ? kept : props.everywhere;
+  const search = (
+    <SearchField
+      label="Search files"
+      placeholder="Search"
+      variant="quiet"
+      value={query}
+      onValue={setQuery}
+    />
+  );
+  const cannotCreate = ownAway || !ownReady;
+  const create = () => ownEntry && ownReady && setCreatingOn(ownEntry.on);
+
   const menuLabel =
     named && computer?.name
       ? `Open or restore a file on ${computer.name}`
@@ -634,25 +702,20 @@ export function Library(props: Props) {
   return (
     <nav
       className="screens-library"
+      data-hand={inHand || undefined}
       aria-label="Design files"
       onPointerEnter={() => setPointing(true)}
       onPointerLeave={() => setPointing(false)}
     >
       <div className="screens-library-head">
-        <SearchField
-          label="Search files"
-          placeholder="Search"
-          variant="quiet"
-          value={query}
-          onValue={setQuery}
-        />
-        {!named && (
+        {!inHand && search}
+        {!named && !inHand && (
           <Tooltip label="New file">
             <Button
               icon={<Icon name="add" />}
               aria-label="New file"
-              disabled={ownAway || !ownReady}
-              onClick={() => ownEntry && ownReady && setCreatingOn(ownEntry.on)}
+              disabled={cannotCreate}
+              onClick={create}
             />
           </Tooltip>
         )}
@@ -667,7 +730,7 @@ export function Library(props: Props) {
         />
       </div>
       <OnEach
-        of={props.everywhere}
+        of={listed}
         beside={(each) => <ComputerAdd name={each.name} onAdd={() => setCreatingOn(each.on)} />}
       >
         {(each) => (
@@ -703,9 +766,25 @@ export function Library(props: Props) {
             locked={props.locked}
             showingComponents={props.showingComponents}
             onComponents={props.onComponents}
+            fileAct={props.fileAct}
+            assets={each.value.assets}
+            client={props.client}
           />
         )}
       </OnEach>
+      {inHand && (
+        <WindowDock
+          label="Designs"
+          lead={{
+            label: "New file",
+            icon: "add",
+            disabled: cannotCreate,
+            onSelect: () => create(),
+          }}
+        >
+          {search}
+        </WindowDock>
+      )}
       {activeRestore && (
         <LibrarySafety key={ownOn} onClose={() => setRestoringOn(undefined)} onBack={openBrought} />
       )}

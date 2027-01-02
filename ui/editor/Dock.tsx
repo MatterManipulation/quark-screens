@@ -67,11 +67,10 @@ function moreGroups({ canInsert, onInsert }: Pick<Adds, "canInsert" | "onInsert"
   ];
 }
 
-/** What Add offers: a screen, the primary layers, then shapes and controls. */
-function addGroups({ canInsert, onAddScreen, onInsert }: Adds): MenuGroups {
+/** The layers there are to add: the primary ones, then shapes and controls. */
+export function layerGroups({ canInsert, onInsert }: Pick<Adds, "canInsert" | "onInsert">) {
   const disabled = canInsert ? undefined : "Add a screen first";
   return [
-    [{ label: "Screen", onSelect: onAddScreen }],
     inserts.map((item) => ({
       label: item.label,
       disabled,
@@ -80,6 +79,12 @@ function addGroups({ canInsert, onAddScreen, onInsert }: Adds): MenuGroups {
     ...moreGroups({ canInsert, onInsert }),
   ];
 }
+
+/** What Add offers: a screen, then the layers. */
+const addGroups = (adds: Adds): MenuGroups => [
+  [{ label: "Screen", onSelect: adds.onAddScreen }],
+  ...layerGroups(adds),
+];
 
 function MoreMenu(props: Pick<Adds, "canInsert" | "onInsert">) {
   const menu = useActionMenu();

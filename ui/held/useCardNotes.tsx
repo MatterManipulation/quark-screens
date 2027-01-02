@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { notesAt } from "../../src/model/comments.js";
 import type { Screen } from "../../src/model/types.js";
+import { noteDraft } from "../drafts.js";
 import { Composer } from "../editor/comments/Composer.js";
 import { type Draft, PinLayer } from "../editor/comments/PinLayer.js";
 import { draftWords } from "../editor/comments/useBoardComments.js";
@@ -54,6 +55,11 @@ export function useCardNotes({ file, rev, mode, screen, state, doc }: Options) {
         </p>
         <Composer
           key={`${draft.box.x}/${draft.box.y}/${draft.layer}`}
+          draft={noteDraft(api.key, {
+            screen: screen.id,
+            ...(state && { state }),
+            ...(draft.layer && { layer: draft.layer }),
+          })}
           label="Note"
           placeholder="Add a note"
           send="Pin note"
@@ -71,7 +77,7 @@ export function useCardNotes({ file, rev, mode, screen, state, doc }: Options) {
               box: draft.box,
             });
             if ("problem" in done) return done.problem;
-            setDraft(undefined);
+            setDraft((now) => (now === draft ? undefined : now));
             setPinned(done.n);
             return undefined;
           }}
@@ -81,6 +87,7 @@ export function useCardNotes({ file, rev, mode, screen, state, doc }: Options) {
 
   /** For the card's player: a note on the step it plays. */
   const comment: PlayComment = {
+    key: api.key,
     notes: api.notes,
     onPin: async (note) => {
       const done = await api.pin({ ...note, version: rev, from: "card" });

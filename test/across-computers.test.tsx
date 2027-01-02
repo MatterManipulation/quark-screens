@@ -4,12 +4,13 @@
 // no mutation acts, and switching computers with the same file ID ("sample") never leaks
 // the previous computer's open design.
 import { useComputer, useEverywhere } from "@matter/sdk/window";
-import { testClient, testPeers, testWindowPort } from "@matter/testing";
+import { testClient, testFrame, testPeers, testWindowPort } from "@matter/testing";
 import { SidebarLayout } from "@matter/ui";
 import { act, Suspense, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { partsOf } from "../src/model/parts.js";
+import { stillOf } from "../src/model/still.js";
 import type { DesignFile } from "../src/model/types.js";
 import {
   type DeletedSummary,
@@ -26,6 +27,10 @@ import { type Design as DesignHandle, useDesign } from "../ui/editor/useDesign.j
 import { views } from "../ui/views.js";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+globalThis.IntersectionObserver ??= class {
+  observe() {}
+  disconnect() {}
+} as unknown as typeof IntersectionObserver;
 if (typeof globalThis.ResizeObserver === "undefined") {
   globalThis.ResizeObserver = class {
     observe() {}
@@ -96,12 +101,13 @@ afterEach(async () => {
 function LibraryHarness({
   current,
   onFile,
+  client = testClient(),
 }: {
   current?: string;
   onFile: (id: string, screen?: string) => void;
+  client?: ReturnType<typeof testClient>;
 }) {
   const everywhere = useEverywhere(LibraryService.files);
-  const client = testClient();
   return (
     <SidebarLayout
       sidebar={
@@ -132,22 +138,34 @@ function LibraryHarness({
   );
 }
 
-async function mountTwoComputers() {
+async function mountTwoComputers({
+  hand = false,
+  own = [summary("sample", "Sprout", 100)],
+  ownTrash = [],
+  theirs = [
+    summary("desktop", "Matter for Desktop", 300),
+    summary("planto", "Planto", 200),
+    summary("sample", "Sprout", 100),
+  ],
+  client,
+}: {
+  readonly hand?: boolean;
+  readonly own?: readonly FileSummary[];
+  readonly ownTrash?: readonly DeletedSummary[];
+  readonly theirs?: readonly FileSummary[];
+  readonly client?: ReturnType<typeof testClient>;
+} = {}) {
   const mac = testWindowPort();
   const spark = testWindowPort();
   mac.set(LibraryService.files, {
-    files: [summary("sample", "Sprout", 100)],
+    files: own,
     assets: "/mac/assets",
-    trash: [],
+    trash: ownTrash,
   });
   spark.set(LibraryService.files, {
-    files: [
-      summary("desktop", "Matter for Desktop", 300),
-      summary("planto", "Planto", 200),
-      summary("sample", "Sprout", 100),
-    ],
+    files: theirs,
     assets: "/spark/assets",
-    trash: [deleted("old-1", "Old Draft")],
+    trash: theirs.length > 0 ? [deleted("old-1", "Old Draft")] : [],
   });
   const peers = testPeers(
     [
@@ -157,15 +175,18 @@ async function mountTwoComputers() {
     { views },
   );
   const pickedOwn: Array<{ id: string; screen?: string }> = [];
-  const win = peers.window(
+  const library = (
     <Suspense>
       <LibraryHarness
         current="sample"
+        client={client}
         onFile={(id, screen) => pickedOwn.push({ id, ...(screen && { screen }) })}
       />
-    </Suspense>,
-    { at: { view: "main", params: {} } },
+    </Suspense>
   );
+  const win = peers.window(hand ? testFrame({ hand }).wrap(library) : library, {
+    at: { view: "main", params: {} },
+  });
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
@@ -236,6 +257,101 @@ test("creating a file via another computer's + calls Design.create on that compu
     on: "Spark",
     how: "navigate",
   });
+});
+
+test("in the hand New file opens its dialog though this computer, empty, isn't listed", async () => {
+  const { container, mac, pickedOwn } = await mountTwoComputers({ hand: true, own: [] });
+  mac.on(Design.create, () => ({ file: "new-mac", screen: "screen-1" }));
+  expect(container.textContent).not.toContain("MacBook Pro");
+  const add = [...document.querySelectorAll("button")].find(
+    (each) => (each.getAttribute("aria-label") ?? each.textContent) === "New file",
+  );
+  await act(async () => add?.click());
+  const form = document.querySelector<HTMLFormElement>("form");
+  expect(form).not.toBeNull();
+  await act(async () => {
+    form?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+  });
+  expect(mac.callsOf(Design.create)).toHaveLength(1);
+  expect(pickedOwn).toEqual([{ id: "new-mac", screen: "screen-1" }]);
+  expect(document.querySelector("form")).toBeNull();
+});
+
+test("in the hand a computer whose last file was deleted keeps its Deleted list and New file", async () => {
+  const { container } = await mountTwoComputers({
+    hand: true,
+    own: [],
+    ownTrash: [deleted("sample", "Sprout")],
+  });
+  expect(container.textContent).toContain("MacBook Pro");
+  const named = [...container.querySelectorAll("button")].map(
+    (each) => each.getAttribute("aria-label") ?? each.textContent?.trim(),
+  );
+  expect(named.filter((each) => each === "Deleted")).toHaveLength(2);
+  expect(named).toContain("New file on MacBook Pro");
+});
+
+test("in the hand another computer with nothing in it stays listed for its New file while it is reached", async () => {
+  const { container, peers } = await mountTwoComputers({ hand: true, theirs: [] });
+  const add = () => container.querySelector('[aria-label="New file on Spark"]');
+  expect(container.textContent).toContain("Sprout");
+  expect(add()).not.toBeNull();
+  let back = () => {};
+  await act(async () => {
+    back = peers.away("Spark");
+  });
+  expect(container.textContent).toContain("Sprout");
+  expect(container.textContent).not.toContain("Spark");
+  await act(async () => back());
+  expect(add()).not.toBeNull();
+});
+
+test("in the hand a cover asks this computer for the pictures of its own designs alone", async () => {
+  vi.stubGlobal(
+    "IntersectionObserver",
+    class {
+      constructor(seen: (entries: readonly { isIntersecting: boolean }[]) => void) {
+        queueMicrotask(() => act(() => seen([{ isIntersecting: true }])));
+      }
+      observe() {}
+      disconnect() {}
+    },
+  );
+  vi.stubGlobal(
+    "FontFace",
+    class {
+      load = () => Promise.resolve();
+    },
+  );
+  Object.defineProperty(document, "fonts", { value: { add() {} }, configurable: true });
+  const asked: string[] = [];
+  const client = testClient({
+    fileUrl: (path: string) => {
+      asked.push(path);
+      return path;
+    },
+  });
+  const { mac, spark } = await mountTwoComputers({
+    hand: true,
+    client,
+    theirs: [summary("sample", "Sprout")],
+  });
+  const plain = design("Sprout");
+  const page = plain.pages[0];
+  const home = page?.screens[0];
+  if (!page || !home) throw new Error("The design has a screen");
+  const leaf = { id: "leaf", type: "image" as const, src: "leaf", w: 10, h: 10 };
+  const pictured: DesignFile = {
+    ...plain,
+    assets: { leaf: { name: "leaf.png", type: "image/png", bytes: 1, w: 10, h: 10 } },
+    pages: [{ ...page, screens: [{ ...home, root: { ...home.root, children: [leaf] } }] }],
+  };
+  await act(async () => {
+    for (const run of [mac, spark])
+      run.set(LibraryService.still, stillOf(pictured, undefined), { file: "sample" });
+  });
+  expect(new Set(asked)).toEqual(new Set(["/mac/assets/leaf.png"]));
+  vi.unstubAllGlobals();
 });
 
 test("restoring a deleted file on another computer runs on that computer and navigates there", async () => {

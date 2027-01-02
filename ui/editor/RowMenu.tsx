@@ -5,10 +5,13 @@ import { useEffect, useRef } from "react";
 
 export function RowMenu({
   label,
+  name,
   groups,
   onOpen,
 }: {
   label: string;
+  /** Whose menu it is, which heads its sheet on a phone. */
+  name?: string;
   groups: Parameters<typeof ActionMenu>[0]["groups"];
   onOpen?: (open: boolean) => void;
 }) {
@@ -30,7 +33,7 @@ export function RowMenu({
           {...menu.button}
         />
       </Tooltip>
-      <ActionMenu menu={menu} label={label} groups={groups} />
+      <ActionMenu menu={menu} label={label} name={name} groups={groups} />
     </>
   );
 }

@@ -17,15 +17,8 @@ import {
   validateAnswer,
   verdictLabel,
 } from "../ui/deck/state.js";
-import {
-  clearDeck,
-  deckKeyOf,
-  dispatchDeck,
-  getDeckDraft,
-  getDeckSnapshot,
-  setDeckDraft,
-  syncDeck,
-} from "../ui/deck/store.js";
+import { clearDeck, deckKeyOf, dispatchDeck, getDeckSnapshot, syncDeck } from "../ui/deck/store.js";
+import { cardDraft, draftAt, writeDraft } from "../ui/drafts.js";
 
 const cards: readonly CardWire[] = [
   {
@@ -157,7 +150,7 @@ describe("Done state and crop rect helpers", () => {
     expect(shouldKeepDone(settledGone, { id: "pr2", rev: 1 })).toBe(false);
   });
 
-  test("shared deck store keeps answers and drafts across mounts and clears when the revision moves", () => {
+  test("shared deck store keeps answers across mounts and clears them when the revision moves, never a comment", () => {
     const key = deckKeyOf("f-store", "pr1", 2);
     syncDeck("f-store", key, cards);
     dispatchDeck("f-store", key, cards, {
@@ -167,7 +160,8 @@ describe("Done state and crop rect helpers", () => {
       words: "Looks sharp",
       count: cards.length,
     });
-    setDeckDraft("f-store", key, cards, "screen:ask", "Tighter gap");
+    const draft = cardDraft("f-store", "pr1", "screen:ask");
+    writeDraft(draft, "Tighter gap");
 
     // Re-syncing for a second mount with initialCard moves index without dropping card 1 or drafts.
     syncDeck("f-store", key, cards, "screen:ask");
@@ -178,14 +172,15 @@ describe("Done state and crop rect helpers", () => {
       verdict: "keep",
       words: "Looks sharp",
     });
-    expect(getDeckDraft("f-store", key, "screen:ask")).toBe("Tighter gap");
+    expect(draftAt(draft)).toBe("Tighter gap");
 
-    // Moving to a new revision clears the old entry.
+    // Moving to a new revision clears the old entry; a comment not sent stays with its card.
     const nextKey = deckKeyOf("f-store", "pr1", 3);
     syncDeck("f-store", nextKey, cards);
     expect(getDeckSnapshot("f-store", nextKey).answers).toEqual({});
-    expect(getDeckDraft("f-store", nextKey, "screen:ask")).toBeUndefined();
+    expect(draftAt(draft)).toBe("Tighter gap");
     clearDeck("f-store");
+    expect(draftAt(draft)).toBeUndefined();
   });
 
   test("Done summary, footer copy and copyable feedback match Decisions 7 and 8", () => {

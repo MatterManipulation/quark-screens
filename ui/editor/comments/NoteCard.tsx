@@ -9,6 +9,8 @@ import { Composer } from "./Composer.js";
 
 type Props = {
   readonly note: Note;
+  /** Where the words of a reply are kept as they are typed. */
+  readonly reply: string;
   readonly doc: DesignFile | undefined;
   readonly active: boolean;
   readonly cropUrl: (id: string) => string;
@@ -34,6 +36,7 @@ export function whereWords(doc: DesignFile | undefined, note: Note): string {
 
 export function NoteCard({
   note,
+  reply,
   doc,
   active,
   cropUrl,
@@ -120,6 +123,7 @@ export function NoteCard({
       )}
       {replying ? (
         <Composer
+          draft={reply}
           label={`Reply to note ${note.n}`}
           placeholder="Reply"
           send="Reply"

@@ -4,7 +4,16 @@
 // Discard and Keep all (Decision 9).
 // For named options: a segmented choice picks one; Compare sets it side by side against now,
 // Keep keeps it, Discard all drops them all.
-import { Button, ConfirmModal, ProblemNotice, Segmented, useWindowKeys } from "@matter/ui";
+import {
+  Button,
+  ConfirmModal,
+  ProblemNotice,
+  Segmented,
+  useEscapeToClose,
+  useInHand,
+  useWindowKeys,
+  WindowDock,
+} from "@matter/ui";
 import { useEffect, useLayoutEffect, useRef } from "react";
 import type { DesignFile } from "../../src/model/types.js";
 import type { OpenFile, PartWire } from "../../src/service.js";
@@ -37,6 +46,8 @@ type Props = {
   /** True while the deck is submitting or showing Done after the proposal left `open`. */
   readonly holdingDeck?: boolean;
   readonly onHoldChange?: (holding: boolean) => void;
+  /** In the hand, Try it or Comment was opened over it and has the page's bar. */
+  readonly barTaken?: boolean;
 };
 
 const none: readonly PartWire[] = [];
@@ -55,6 +66,7 @@ export function ProposalBar({
   initialCard,
   holdingDeck = false,
   onHoldChange,
+  barTaken = false,
 }: Props) {
   const proposal = open.proposals[0];
   const option = pickedOption(proposal, picked);
@@ -71,6 +83,10 @@ export function ProposalBar({
     if (comparing && !deck && !holdingDeck && event.key === "Escape") setComparing(false);
   });
 
+  const inHand = useInHand();
+  const done = () => setComparing(false);
+  useEscapeToClose(done, inHand && comparing && Boolean(proposal) && !showDeck);
+
   useEffect(() => {
     if (!deck && !holdingDeck) clearDeck(open.id);
   }, [open.id, deck, holdingDeck]);
@@ -80,12 +96,21 @@ export function ProposalBar({
 
   if (!proposal && !holdingDeck) return null;
 
-  const done = () => setComparing(false);
   // Measured on what Keep would make, so a token the person changed since is not the agent's.
   // Read only where it is said: it looks through every screen for each colour changed.
   const said = option && proposed && !showDeck && !(deck && proposal?.note);
   const what = said ? changedIn(option, current, proposed) : "";
   const cardCount = deck?.cards.length ?? 0;
+  const several = choices.length > 1;
+  const keepWords = several ? `Keep ${option?.name}` : "Keep";
+  const dropWords = several ? "Discard all" : "Discard";
+  const unsaved = saved ? undefined : "Saving your last change first";
+  const keepIt = async () => {
+    if (await keep({})) done();
+  };
+  const dropIt = async () => {
+    if (await discard()) done();
+  };
 
   // Keep `<Deck>` in one stable Fragment slot so clearing `proposal` after the last answer
   // never remounts `<Deck>` or interrupts its `Library.answer` call. The bar steps aside while
@@ -105,38 +130,31 @@ export function ProposalBar({
                   {proposal.by.name}
                 </span>
               </div>
-              <div className="screens-proposal-acts">
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  disabled={busy}
-                  onClick={async () => {
-                    if (await discard()) done();
-                  }}
-                >
-                  Discard
-                </Button>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  busy={busy}
-                  disabled={!saved}
-                  title={!saved ? "Saving your last change first" : undefined}
-                  onClick={async () => {
-                    if (await keep({})) done();
-                  }}
-                >
-                  Keep all
-                </Button>
-                <Button
-                  size="sm"
-                  variant="primary"
-                  aria-pressed={comparing}
-                  onClick={() => setComparing(!comparing)}
-                >
-                  Review
-                </Button>
-              </div>
+              {!inHand && (
+                <div className="screens-proposal-acts">
+                  <Button size="sm" variant="ghost" disabled={busy} onClick={dropIt}>
+                    Discard
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    busy={busy}
+                    disabled={!saved}
+                    title={unsaved}
+                    onClick={keepIt}
+                  >
+                    Keep all
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    aria-pressed={comparing}
+                    onClick={() => setComparing(!comparing)}
+                  >
+                    Review
+                  </Button>
+                </div>
+              )}
             </>
           ) : (
             <>
@@ -163,40 +181,64 @@ export function ProposalBar({
                   onChange={onPick}
                 />
               )}
-              <div className="screens-proposal-acts">
+              {!inHand && (
+                <div className="screens-proposal-acts">
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    aria-pressed={comparing}
+                    onClick={() => setComparing(!comparing)}
+                  >
+                    Compare
+                  </Button>
+                  <Button size="sm" variant="ghost" disabled={busy} onClick={dropIt}>
+                    {dropWords}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    busy={busy}
+                    disabled={!saved}
+                    title={unsaved}
+                    onClick={keepIt}
+                  >
+                    {keepWords}
+                  </Button>
+                </div>
+              )}
+            </>
+          )}
+          {inHand &&
+            !barTaken &&
+            (deck ? (
+              <WindowDock
+                label="Waiting change"
+                lead={{ label: "Review", waiting: true, onSelect: () => setComparing(true) }}
+              />
+            ) : (
+              <WindowDock
+                label="Waiting change"
+                lead={{
+                  label: keepWords,
+                  icon: "check",
+                  waiting: true,
+                  busy,
+                  disabled: unsaved,
+                  onSelect: () => void keepIt(),
+                }}
+              >
                 <Button
-                  size="sm"
-                  variant="ghost"
-                  aria-pressed={comparing}
+                  className="screens-deck-answer"
+                  active={comparing}
                   onClick={() => setComparing(!comparing)}
                 >
                   Compare
                 </Button>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  disabled={busy}
-                  onClick={async () => {
-                    if (await discard()) done();
-                  }}
-                >
-                  {choices.length > 1 ? "Discard all" : "Discard"}
+                <Button className="screens-deck-answer" disabled={busy} onClick={dropIt}>
+                  {dropWords}
                 </Button>
-                <Button
-                  size="sm"
-                  variant="primary"
-                  busy={busy}
-                  disabled={!saved}
-                  title={!saved ? "Saving your last change first" : undefined}
-                  onClick={async () => {
-                    if (await keep({})) done();
-                  }}
-                >
-                  {choices.length > 1 ? `Keep ${option.name}` : "Keep"}
-                </Button>
-              </div>
-            </>
-          )}
+              </WindowDock>
+            ))}
           {ask.kind === "failed" && <ProblemNotice problem={{ message: ask.message }} />}
         </section>
       )}
@@ -211,6 +253,12 @@ export function ProposalBar({
             initialCard={initialCard}
             onClose={done}
             onHoldChange={onHoldChange}
+            more={[
+              [
+                { label: "Keep everything", disabled: unsaved ?? busy, onSelect: keepIt },
+                { label: "Discard", danger: true, disabled: busy, onSelect: dropIt },
+              ],
+            ]}
           />
         </div>
       ) : (

@@ -5,6 +5,7 @@ import "./editor/editor.css";
 import "./held/held.css";
 import "./play/play.css";
 import "./review/review.css";
+import "./phone/phone.css";
 import { defineUi } from "@matter/sdk/window";
 import { CaptureController } from "./art/capture.js";
 import { EditorPlace } from "./editor/Editor.js";

@@ -1,4 +1,15 @@
-import { Button, Icon, ListState, Segmented, Switch, Tooltip, useEscapeToClose } from "@matter/ui";
+import {
+  Button,
+  Icon,
+  ListState,
+  Segmented,
+  Switch,
+  Tooltip,
+  useEscapeToClose,
+  useInHand,
+  WindowActions,
+  WindowDock,
+} from "@matter/ui";
 import {
   type FocusEvent,
   type MouseEvent,
@@ -17,6 +28,8 @@ import { underOf } from "../../src/model/under.js";
 import { extraWidths, widthLabel } from "../../src/model/widths.js";
 import { Art, type Play } from "../art/Art.js";
 import { Glyph } from "../editor/glyph.js";
+import { useBare } from "../phone/FullStage.js";
+import { onPhone, usePhoneRoom } from "../phone/room.js";
 import { useArrivalKey, useReplayEnter } from "./arrival.js";
 import { JourneyControls } from "./journeys/JourneyControls.js";
 import { JourneyPanel } from "./journeys/JourneyPanel.js";
@@ -48,6 +61,8 @@ export type PlayerProps = {
 
 /** How long the pressable parts stay lit after a press that led nowhere. */
 const HINT_MS = 900;
+/** From this width to its height a design in a phone's card would reach under Stop, at its corner. */
+const REACHES_STOP = 2 / 3;
 
 const nothing: ReadonlySet<string> = new Set();
 
@@ -98,11 +113,23 @@ export function Player({
   const room = useRef<HTMLDivElement>(null);
   const art = useRef<HTMLElement>(null);
   const space = useRoom(room);
+  // In the hand it fills the phone, over the head, the bar and all.
+  const inHand = useInHand();
+  const full = inHand && variant === "window" && onStop !== undefined;
+  const phone = usePhoneRoom(room);
   // Whether the keyboard's focus is in the player, so a step that removes the focused
   // part (a pressed layer, a way-on button) hands it to the new screen, not the page.
   const focused = useRef(false);
 
-  useEscapeToClose(() => onStop?.(), Boolean(onStop) && !journeys.naming);
+  // In the hand Back ends a recording first, and asks what to call it: it isn't lost. A journey
+  // played back it stops, as that has the screen, its steps listed again once it ends.
+  const leave = () => {
+    if (full && journeys.recording) journeys.stopRecording();
+    else if (full && journeys.replaying) journeys.playback.stop();
+    else onStop?.();
+  };
+  const listing = full && journeys.open && !journeys.recording && !journeys.replaying;
+  useEscapeToClose(leave, Boolean(onStop) && !journeys.naming);
 
   useEffect(() => {
     if (!hinting) return;
@@ -118,8 +145,23 @@ export function Player({
   const [typing, setTyping] = useState<string>();
   const hug = screen?.h === "hug";
   const measured = useHeight(art, now?.key);
-  const height = hug ? measured : (screen?.h as number | undefined);
-  const scale = screen ? fitScale(space, width ?? screen.w, height) : 1;
+  const filled = useMemo(
+    () =>
+      full && phone && screen && width !== undefined
+        ? onPhone({ ...screen, w: width }, phone)
+        : undefined,
+    [full, phone, screen, width],
+  );
+  const drawn = filled?.screen ?? screen;
+  const height = hug ? measured : (drawn?.h as number | undefined);
+  const scale = filled?.scale ?? (screen ? fitScale(space, width ?? screen.w, height) : 1);
+
+  const underStop =
+    inHand &&
+    variant === "card" &&
+    screen !== undefined &&
+    height !== undefined &&
+    (width ?? screen.w) > height * REACHES_STOP;
 
   const stepKey = now?.key;
   // Restart counts, so restarting on the start screen draws it afresh.
@@ -192,6 +234,10 @@ export function Player({
     (animating || (isOverlayKind && targetIsOverlay && activeTransition.dir === "forward"))
       ? screenById(file, activeTransition.from.screen)
       : undefined;
+  const fromDrawn = useMemo(
+    () => (full && phone && fromScreen ? onPhone(fromScreen, phone).screen : fromScreen),
+    [full, phone, fromScreen],
+  );
   const fromTree =
     fromScreen && activeTransition ? stateTree(fromScreen, activeTransition.from.state) : undefined;
   const fromOverlayInfo = fromTree ? findOverlayInfo(fromTree) : undefined;
@@ -240,6 +286,7 @@ export function Player({
   const missed = (event: MouseEvent) => {
     if ((event.target as HTMLElement).closest("input, textarea, [role=switch], [role=tab]")) return;
     if (now && !now.finished && now.pressable.size) setHinting((n) => n + 1);
+    setTapped((on) => !on);
   };
 
   const title = now
@@ -250,14 +297,44 @@ export function Player({
   const notes = usePlayNotes(
     comment,
     state && screen ? { state, screen, title, mode: shown ?? "light", width, height } : undefined,
+    full,
   );
+  // Begun to comment, Back leaves it whole: there is no playing before that to return to.
+  useEscapeToClose(notes.toggle, full && notes.on && !comment?.startOn);
+  // In the hand its bar comes with a tap that presses nothing, and for a step no press leads on
+  // from; the next step takes it away.
+  const [tapped, setTapped] = useState(false);
+  useEffect(() => setTapped(false), [stepKey]);
+  const waits =
+    !now ||
+    now.finished ||
+    now.deadEnd ||
+    (!now.pressable.size && now.prompts.length > 0 && !now.timers.length);
+  useEscapeToClose(() => journeys.setOpen(false), listing && !journeys.naming);
+  useBare(full && !tapped && !waits && !notes.on && !listing && !journeys.naming, leave);
   useEffect(() => setNoting(notes.on), [notes.on]);
 
+  const ways = now && (
+    <WayOn
+      now={now}
+      autoPlay={autoPlay}
+      counting={player.counting}
+      onFollow={player.follow}
+      onTimer={player.skipTimer}
+      onBack={player.back}
+      onRestart={restart}
+      onHint={() => setHinting((n) => n + 1)}
+      most={space && space.w < NARROW_PLAYER ? WAYS_NARROW : WAYS_WIDE}
+    />
+  );
   return (
     <section
       className="screens-player"
+      data-full={full || undefined}
+      data-noting={(full && notes.on) || undefined}
       data-variant={variant}
-      data-journeys={onEdit && journeys.open ? "" : undefined}
+      data-under-stop={underStop || undefined}
+      data-journeys={onEdit && journeys.open && !full ? "" : undefined}
       aria-label="Try it"
       onFocus={onFocus}
       onBlur={onBlur}
@@ -307,7 +384,7 @@ export function Player({
               >
                 <Art
                   file={file}
-                  screen={fromScreen}
+                  screen={fromDrawn ?? fromScreen}
                   state={activeTransition.from.state}
                   mode={shown ?? "light"}
                   width={playWidth(fromScreen, pickedWidth)}
@@ -335,7 +412,7 @@ export function Player({
             >
               <Art
                 file={file}
-                screen={screen}
+                screen={drawn ?? screen}
                 state={state.step.state}
                 mode={shown ?? "light"}
                 width={width}
@@ -343,7 +420,8 @@ export function Player({
                 play={play}
                 liveMotion
                 inert={now.finished}
-                typing={typing}
+                // The phone's own keyboard is up, so none is drawn.
+                typing={full ? undefined : typing}
                 hideUnder={holdBackdrop}
               />
             </section>
@@ -352,7 +430,7 @@ export function Player({
         )}
       </div>
       {notes.composer}
-      {now && screen && !notes.composer && (
+      {now && screen && !full && !notes.composer && (
         // biome-ignore lint/a11y/noStaticElementInteractions: pointer and focus here only pause the timer; the buttons inside are the controls
         <div
           className="screens-player-ways"
@@ -364,87 +442,150 @@ export function Player({
               setChoosing(false);
           }}
         >
-          <WayOn
-            now={now}
-            autoPlay={autoPlay}
-            counting={player.counting}
-            onFollow={player.follow}
-            onTimer={player.skipTimer}
-            onBack={player.back}
-            onRestart={restart}
-            onHint={() => setHinting((n) => n + 1)}
-            most={space && space.w < NARROW_PLAYER ? WAYS_NARROW : WAYS_WIDE}
-          />
+          {ways}
         </div>
       )}
-      <div className="screens-player-bar" role="toolbar" aria-label="Playing">
-        <Tooltip label="Back">
-          <Button
-            icon={<Glyph name="arrow-left" />}
-            aria-label="Back"
-            disabled={!now?.canBack}
-            onClick={player.back}
-          />
-        </Tooltip>
-        <Tooltip label="Restart">
-          <Button
-            icon={<Icon name="restart" />}
-            aria-label="Restart"
-            disabled={!state}
-            onClick={restart}
-          />
-        </Tooltip>
-        <span className="screens-player-title" title={title}>
-          {title}
-        </span>
-        {variant === "window" && modes.length > 1 && shown && (
-          <>
-            <span className="screens-player-rule" />
-            <Segmented
-              label="Mode"
-              className="screens-player-modes"
-              value={shown}
-              options={modes.map((value) => ({ value, label: capital(value) }))}
-              onChange={setShown}
+      {!full && (
+        <div className="screens-player-bar" role="toolbar" aria-label="Playing">
+          <Tooltip label="Back">
+            <Button
+              icon={<Glyph name="arrow-left" />}
+              aria-label="Back"
+              disabled={!now?.canBack}
+              onClick={player.back}
             />
-          </>
-        )}
-        {variant === "window" && widths.length > 1 && width !== undefined && (
-          <>
-            <span className="screens-player-rule" />
-            <Segmented
-              label="Width"
-              className="screens-player-modes"
-              value={String(width)}
-              options={widthOptions(file, widths)}
-              onChange={(value) => setWidth(Number(value))}
+          </Tooltip>
+          <Tooltip label="Restart">
+            <Button
+              icon={<Icon name="restart" />}
+              aria-label="Restart"
+              disabled={!state}
+              onClick={restart}
             />
-          </>
-        )}
-        <span className="screens-player-rule" />
-        <span className="screens-player-auto">
-          <span aria-hidden="true">Auto-play</span>
-          <Switch label="Auto-play" checked={autoPlay} onChange={setAutoPlay} />
-        </span>
-        {/* Comment, Record and Journeys: one group of the bar's own acts. */}
-        {notes.button && (
-          <>
-            <span className="screens-player-rule" />
-            {notes.button}
-          </>
-        )}
-        {onEdit && (
-          <JourneyControls
-            joined={Boolean(notes.button)}
-            recording={journeys.recording}
-            open={journeys.open}
-            onRecord={journeys.record}
-            onStop={journeys.stopRecording}
-            onToggle={() => journeys.setOpen(!journeys.open)}
+          </Tooltip>
+          <span className="screens-player-title" title={title}>
+            {title}
+          </span>
+          {variant === "window" && modes.length > 1 && shown && (
+            <>
+              <span className="screens-player-rule" />
+              <Segmented
+                label="Mode"
+                className="screens-player-modes"
+                value={shown}
+                options={modes.map((value) => ({ value, label: capital(value) }))}
+                onChange={setShown}
+              />
+            </>
+          )}
+          {variant === "window" && widths.length > 1 && width !== undefined && (
+            <>
+              <span className="screens-player-rule" />
+              <Segmented
+                label="Width"
+                className="screens-player-modes"
+                value={String(width)}
+                options={widthOptions(file, widths)}
+                onChange={(value) => setWidth(Number(value))}
+              />
+            </>
+          )}
+          <span className="screens-player-rule" />
+          <span className="screens-player-auto">
+            <span aria-hidden="true">Auto-play</span>
+            <Switch label="Auto-play" checked={autoPlay} onChange={setAutoPlay} />
+          </span>
+          {/* Comment, Record and Journeys: one group of the bar's own acts. */}
+          {notes.button && (
+            <>
+              <span className="screens-player-rule" />
+              {notes.button}
+            </>
+          )}
+          {onEdit && (
+            <JourneyControls
+              joined={Boolean(notes.button)}
+              recording={journeys.recording}
+              open={journeys.open}
+              onRecord={journeys.record}
+              onStop={journeys.stopRecording}
+              onToggle={() => journeys.setOpen(!journeys.open)}
+            />
+          )}
+        </div>
+      )}
+      {full && (
+        <>
+          <WindowActions
+            {...(comment && {
+              actions: [
+                {
+                  label: notes.on ? "Stop commenting" : "Comment on this step",
+                  icon: "conversation",
+                  pressed: notes.on,
+                  onSelect: notes.toggle,
+                },
+              ],
+            })}
+            more={[
+              [
+                { label: "Back a step", disabled: !now?.canBack, onSelect: player.back },
+                { label: "Restart", disabled: !state, onSelect: restart },
+                {
+                  label: "Auto-play",
+                  pressed: autoPlay,
+                  onSelect: () => setAutoPlay((on) => !on),
+                },
+              ],
+              modes.length > 1
+                ? modes.map((value) => ({
+                    kind: "choice" as const,
+                    label: capital(value),
+                    checked: value === shown,
+                    onSelect: () => setShown(value),
+                  }))
+                : [],
+              widths.length > 1
+                ? widthOptions(file, widths).map((option) => ({
+                    kind: "choice" as const,
+                    label: option.label,
+                    checked: option.value === String(width),
+                    onSelect: () => setWidth(Number(option.value)),
+                  }))
+                : [],
+              onEdit
+                ? [
+                    journeys.recording
+                      ? { label: "Stop recording", onSelect: journeys.stopRecording }
+                      : { label: "Record a journey", onSelect: journeys.record },
+                    { label: "Journeys", onSelect: () => journeys.setOpen(true) },
+                  ]
+                : [],
+            ]}
           />
-        )}
-      </div>
-      {onEdit && journeys.open && (
+          {notes.on ? (
+            <WindowDock
+              label="Commenting"
+              lead={{ label: "Done", icon: "check", onSelect: notes.toggle }}
+            >
+              <span>Tap a part to pin a note</span>
+            </WindowDock>
+          ) : (
+            <WindowDock
+              label="Playing"
+              lead={{
+                label: journeys.recording ? "Stop recording" : "Stop trying it",
+                icon: "stop",
+                ...(!journeys.recording && { quiet: true }),
+                onSelect: leave,
+              }}
+            >
+              <div className="screens-dock-ways">{ways}</div>
+            </WindowDock>
+          )}
+        </>
+      )}
+      {onEdit && journeys.open && (listing || !full) && (
         <JourneyPanel
           file={file}
           replay={journeys.playback.replay}

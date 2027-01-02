@@ -97,7 +97,7 @@ export function WayOn({
       ))}
       {more.length > 0 && <MoreWays ways={more} onFollow={onFollow} />}
       {quiet && now.pressable.size > 0 && (
-        <Button size="sm" variant="ghost" onClick={onHint}>
+        <Button size="sm" variant="ghost" className="screens-player-hint" onClick={onHint}>
           Show where to press
         </Button>
       )}

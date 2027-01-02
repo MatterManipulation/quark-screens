@@ -1,8 +1,11 @@
 // On a phone the end panel is a sheet the editor opens when the person asks for it (the
 // design panel from the title's sheet, or a note just pointed at). It must ask from inside
 // the SidebarLayout, so this draws nothing and only asks.
-import { useSidebar } from "@matter/ui";
+import { useInHand, useSidebar } from "@matter/ui";
 import { useEffect, useRef } from "react";
+
+/** How long a page of the hand takes to leave. */
+const PAGE_MS = 320;
 
 type Props = {
   /** Changes each time the panel should open; undefined asks nothing. */
@@ -28,13 +31,18 @@ export function PanelCue({ ask, onAway }: Props) {
     return () => cancelAnimationFrame(frame);
   }, [ask]);
   const wasOpen = useRef(false);
+  const inHand = useInHand();
   useEffect(() => {
     if (!endPanelCollapsed) wasOpen.current = true;
     else if (wasOpen.current) {
       wasOpen.current = false;
-      away.current();
+      if (!inHand) return away.current();
+      // There it is a page, and keeps what it holds until it has slid away.
+      const timer = setTimeout(() => away.current(), PAGE_MS);
+      return () => clearTimeout(timer);
     }
-  }, [endPanelCollapsed]);
+    return undefined;
+  }, [endPanelCollapsed, inHand]);
   return null;
 }
 
